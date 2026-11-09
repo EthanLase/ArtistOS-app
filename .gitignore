@@ -1,0 +1,13 @@
+# Datos y sesiones privadas
+cookies.txt
+artist_os_data.json.bak
+# Binarios locales (modo portable): ffmpeg se coloca junto al proyecto o en ./bin
+ffmpeg.exe
+ffprobe.exe
+bin/
+*.exe
+# Python
+__pycache__/
+venv/
+.venv/
+*.pyc

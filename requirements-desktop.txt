@@ -1,0 +1,6 @@
+# Dependencias extra de LaSelecta en escritorio (descargas y análisis)
+-r requirements.txt
+yt-dlp
+spotdl
+numpy
+librosa

@@ -1,0 +1,215 @@
+"""
+ArtistOS v9 - Capa de datos única.
+
+- Una sola caché en memoria compartida por todos los módulos (sin datos desincronizados).
+- Escritura atómica del JSON.
+- Rutas compatibles con Android (FLET_APP_STORAGE_DATA) y escritorio.
+- Rutas de archivos guardadas de forma relativa a la carpeta de proyectos.
+"""
+import os
+import re
+import json
+import uuid
+import shutil
+import tempfile
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_STORAGE = os.getenv("FLET_APP_STORAGE_DATA")
+
+if _STORAGE:
+    # Android / APK (y flet build en general): almacenamiento privado y escribible
+    BASE_DIR = _STORAGE
+    MUSIC_DIR = os.path.join(BASE_DIR, "Proyectos")
+else:
+    # Escritorio: JSON junto al proyecto (independiente del cwd) y música en Documentos
+    BASE_DIR = APP_DIR
+    MUSIC_DIR = os.path.join(os.path.expanduser("~"), "Documents", "ArtistOS", "Proyectos")
+
+DATA_FILE = os.path.join(BASE_DIR, "artist_os_data.json")
+BUNDLED_FILE = os.path.join(APP_DIR, "artist_os_data.json")
+
+# Estado de UI compartido entre módulos (p. ej. proyecto seleccionado en el Hub)
+STATE = {"project_id": None}
+
+_cache = None
+
+
+def _default():
+    return {"theme_mode": "Oscuro", "projects": [], "events": [], "contacts": [], "finances": []}
+
+
+def new_id(prefix):
+    return f"{prefix}_{uuid.uuid4().hex[:8]}"
+
+
+# ----------------------------------------------------------------- datos
+def get_data():
+    global _cache
+    if _cache is None:
+        os.makedirs(BASE_DIR, exist_ok=True)
+        # Primera ejecución en Android: sembrar con el JSON empaquetado
+        if not os.path.exists(DATA_FILE) and os.path.exists(BUNDLED_FILE) and BUNDLED_FILE != DATA_FILE:
+            try:
+                shutil.copy2(BUNDLED_FILE, DATA_FILE)
+            except OSError:
+                pass
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                _cache = json.load(f)
+            if not isinstance(_cache, dict):
+                raise ValueError("JSON raíz inválido")
+        except FileNotFoundError:
+            _cache = _default()
+        except (OSError, ValueError):
+            # JSON corrupto: guardar copia de seguridad antes de empezar de cero
+            try:
+                shutil.copy2(DATA_FILE, DATA_FILE + ".bak")
+            except OSError:
+                pass
+            _cache = _default()
+        _normalize(_cache)
+    return _cache
+
+
+def save_data():
+    data = get_data()
+    os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(DATA_FILE), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=4)
+        os.replace(tmp, DATA_FILE)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _normalize(data):
+    for key, val in _default().items():
+        if key not in data or (isinstance(val, list) and not isinstance(data[key], list)):
+            data[key] = val
+    for p in data["projects"]:
+        p.setdefault("id", new_id("proj"))
+        p.setdefault("name", "Sin título")
+        p.setdefault("folder", safe_name(p["name"]))
+        p.setdefault("module", "LyriCraft")
+        p.setdefault("status", "Activo")
+        p.setdefault("subfolders", [])
+        p.setdefault("tracks", [])
+        for sub in p["subfolders"]:
+            sub.setdefault("name", "Carpeta")
+            sub.setdefault("tracks", [])
+    for e in data["events"]:
+        e.setdefault("id", new_id("evt"))
+        e.setdefault("contacts_linked", [])
+        e.setdefault("cache", 0.0)
+        e.setdefault("status", "Confirmado")
+    for e in data["events"]:
+        get_finance(e)
+
+
+# ----------------------------------------------------------------- finanzas
+def get_finance(evt):
+    """Devuelve (y crea si falta) el expediente financiero de un evento."""
+    data = get_data()
+    for f in data["finances"]:
+        if f.get("event_id") == evt["id"]:
+            f.setdefault("expenses", [])
+            return f
+    fin = {
+        "id": new_id("fin"),
+        "event_id": evt["id"],
+        "title": f"Finanzas: {evt.get('title', '')}",
+        "income": evt.get("cache", 0.0),
+        "expenses": [],
+    }
+    data["finances"].append(fin)
+    return fin
+
+
+def finance_totals(fin):
+    """(ingresos, gastos, neto). El ingreso sale del caché del evento para no desincronizar."""
+    evt = next((e for e in get_data()["events"] if e.get("id") == fin.get("event_id")), None)
+    income = float(evt.get("cache", 0.0)) if evt else float(fin.get("income", 0.0))
+    total = sum(float(x.get("amount", 0)) for x in fin.get("expenses", []))
+    return income, total, income - total
+
+
+# ----------------------------------------------------------------- proyectos
+def count_tracks(proj):
+    n = len(proj.get("tracks", []))
+    for sub in proj.get("subfolders", []):
+        n += len(sub.get("tracks", []))
+    return n
+
+
+# ----------------------------------------------------------------- archivos / rutas
+def safe_name(name):
+    clean = re.sub(r'[\\/:*?"<>|]', "", str(name or "")).strip().replace(" ", "_")
+    return clean or "Sin_titulo"
+
+
+def ensure_folder(path):
+    try:
+        if path:
+            os.makedirs(path, exist_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _is_inside(path, root):
+    try:
+        return os.path.commonpath([os.path.abspath(path), os.path.abspath(root)]) == os.path.abspath(root)
+    except ValueError:  # discos distintos en Windows
+        return False
+
+
+def to_stored_path(abs_path):
+    """Ruta a guardar en el JSON: relativa a MUSIC_DIR si es posible (con '/')."""
+    if not abs_path:
+        return ""
+    if _is_inside(abs_path, MUSIC_DIR):
+        return os.path.relpath(abs_path, MUSIC_DIR).replace("\\", "/")
+    return abs_path.replace("\\", "/")
+
+
+def resolve_path(stored):
+    """Convierte la ruta guardada en una ruta real existente (o '' si no se encuentra)."""
+    if not stored:
+        return ""
+    p = str(stored).replace("\\", "/")
+    if os.path.isabs(p) or re.match(r"^[A-Za-z]:/", p):
+        if os.path.isfile(p):
+            return p
+    else:
+        cand = os.path.join(MUSIC_DIR, *p.split("/"))
+        if os.path.isfile(cand):
+            return cand
+    # Rutas heredadas (p. ej. C:/Users/x/Documents/ArtistOS/Proyectos/Album/...)
+    if "/Proyectos/" in p:
+        rel = p.split("/Proyectos/", 1)[1]
+        cand = os.path.join(MUSIC_DIR, *rel.split("/"))
+        if os.path.isfile(cand):
+            return cand
+    # Último recurso: buscar por nombre de archivo dentro de la carpeta de proyectos
+    name = os.path.basename(p)
+    if name and os.path.isdir(MUSIC_DIR):
+        for root, _dirs, files in os.walk(MUSIC_DIR):
+            if name in files:
+                return os.path.join(root, name)
+    return ""
+
+
+def import_file(src, dest_folder):
+    """Copia un archivo elegido (p. ej. caché del selector en Android) a la carpeta del tema."""
+    ensure_folder(dest_folder)
+    if _is_inside(src, MUSIC_DIR):
+        return to_stored_path(src)
+    dest = os.path.join(dest_folder, os.path.basename(src))
+    if os.path.abspath(src) != os.path.abspath(dest):
+        shutil.copy2(src, dest)
+    return to_stored_path(dest)
