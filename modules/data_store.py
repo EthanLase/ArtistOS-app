@@ -168,6 +168,11 @@ def _is_inside(path, root):
         return False
 
 
+def is_inside(path, root):
+    """True si 'path' está dentro de la carpeta 'root'."""
+    return _is_inside(path, root)
+
+
 def to_stored_path(abs_path):
     """Ruta a guardar en el JSON: relativa a MUSIC_DIR si es posible (con '/')."""
     if not abs_path:

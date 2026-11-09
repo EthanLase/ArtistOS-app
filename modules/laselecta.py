@@ -19,6 +19,7 @@ import importlib.util
 import flet as ft
 from modules import data_store as ds
 from modules import tracklists as tl
+from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401  (detect_key se reexporta)
 from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import (
@@ -284,8 +285,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     state = {"alive": True, "scanned": False, "analyzing": False, "analysis_cancel": False}
     lib = {"tracks": [], "shown": [], "sort": "title", "asc": True, "filter": ""}
-    pl = {"ctl": None, "path": None, "playing": False, "dragging": False}
-    q = {"items": [], "index": -1, "source": ""}  # cola de reproducción
+    player = get_player(page)  # reproductor global (ver modules/player.py)
     lib_buttons, pl_buttons = {}, {}              # ruta -> [IconButton] para sincronizar iconos
     pick = {"mode": "output"}
     export_ctx = {}
@@ -616,186 +616,24 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         pick["mode"] = "library"
         file_picker.get_directory_path(dialog_title="Carpeta de música para la biblioteca")
 
-    # ============================================================ REPRODUCTOR (común a las 3 pestañas)
-    now_playing = ft.Text("Nada en reproducción", size=13, weight=ft.FontWeight.BOLD,
-                          color=theme["text_primary"], max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
-    queue_text = ft.Text("", size=11, color=theme["text_secondary"], max_lines=1,
-                         overflow=ft.TextOverflow.ELLIPSIS)
-    time_text = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
-    pos_slider = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True)
-    mini_play = ft.IconButton(ft.Icons.PLAY_ARROW, icon_color=theme["accent"], icon_size=30,
-                              tooltip="Reproducir / pausar")
-    prev_btn = ft.IconButton(ft.Icons.SKIP_PREVIOUS, icon_color=theme["text_secondary"], tooltip="Anterior")
-    next_btn = ft.IconButton(ft.Icons.SKIP_NEXT, icon_color=theme["text_secondary"], tooltip="Siguiente")
-
+    # ============================================================ REPRODUCTOR (global: modules/player.py)
     list_view = ft.ListView(expand=True, spacing=6, padding=4)
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
 
     def refresh_play_icons():
+        current = player.current_path
         for buttons in (lib_buttons, pl_buttons):
             for path, group in buttons.items():
-                icon = ft.Icons.PAUSE_CIRCLE if (pl["playing"] and path == pl["path"]) else ft.Icons.PLAY_CIRCLE
+                icon = ft.Icons.PAUSE_CIRCLE if (player.playing and path == current) else ft.Icons.PLAY_CIRCLE
                 for b in group:
                     b.icon = icon
-        mini_play.icon = ft.Icons.PAUSE if pl["playing"] else ft.Icons.PLAY_ARROW
-        _upd(list_view, pl_list, mini_play)
-
-    def reset_slider():
-        pos_slider.value = 0
-        pos_slider.max = 1
-        time_text.value = "0:00 / 0:00"
-        _upd(pos_slider, time_text)
-
-    def stop_player():
-        ctl = pl["ctl"]
-        pl.update(ctl=None, path=None, playing=False, dragging=False)
-        if ctl is not None:
-            try:
-                ctl.pause()
-            except Exception:
-                pass
-            try:
-                page.overlay.remove(ctl)
-            except ValueError:
-                pass
-        now_playing.value = "Nada en reproducción"
-        queue_text.value = ""
-        reset_slider()
-        _upd(now_playing, queue_text)
-
-    def start_audio(t):
-        """Reproduce 't' (sin tocar la cola). Devuelve False si el archivo no existe."""
-        stop_player()
-        if not t.get("path") or not os.path.isfile(t["path"]):
-            return False
-        ctl = ft.Audio(src=t["path"], autoplay=True, on_duration_changed=on_audio_duration,
-                       on_position_changed=on_audio_position, on_state_changed=on_audio_state)
-        pl.update(ctl=ctl, path=t["path"], playing=True)
-        page.overlay.append(ctl)
-        now_playing.value = f"{t['artist']} — {t['title']}" if t["artist"] != "Desconocido" else t["title"]
-        if q["items"] and q["source"]:
-            queue_text.value = f"{q['source']} · {q['index'] + 1}/{len(q['items'])}"
-        refresh_play_icons()
-        page.update()
-        return True
+        _upd(list_view, pl_list)
 
     def play_track(t, queue=None, source="", index=None):
-        """Reproduce un tema; con 'queue' define la cola (siguiente/anterior y avance automático)."""
-        if pl["ctl"] is not None and pl["path"] == t["path"]:
-            toggle_pause()
-            return
-        if queue is not None:
-            q["items"], q["source"] = queue, source
-            q["index"] = index if index is not None else next(
-                (i for i, x in enumerate(queue) if x["path"] == t["path"]), 0)
-        else:
-            q["items"], q["source"], q["index"] = [t], "", 0
-        if not start_audio(t):
+        if not player.play(t, queue, source, index):
             snack(page, "El archivo no existe o se ha movido.")
 
-    def play_relative(delta):
-        i = q["index"] + delta
-        while 0 <= i < len(q["items"]):
-            q["index"] = i
-            if start_audio(q["items"][i]):
-                if q["source"]:
-                    queue_text.value = f"{q['source']} · {i + 1}/{len(q['items'])}"
-                    _upd(queue_text)
-                return
-            i += delta  # salta temas cuyo archivo falta
-        if delta > 0:
-            stop_player()  # fin de la cola
-            refresh_play_icons()
-
-    def toggle_pause(e=None):
-        ctl = pl["ctl"]
-        if ctl is None:
-            return
-        try:
-            if pl["playing"]:
-                ctl.pause()
-            else:
-                ctl.resume()
-            pl["playing"] = not pl["playing"]
-        except Exception as ex:
-            snack(page, f"Error del reproductor: {ex}")
-        refresh_play_icons()
-
-    def on_prev(e):
-        if q["items"] and q["index"] > 0:
-            play_relative(-1)
-        elif pl["ctl"] is not None:
-            try:
-                pl["ctl"].seek(0)
-            except Exception:
-                pass
-
-    def on_next(e):
-        if q["items"]:
-            play_relative(1)
-
-    def on_audio_duration(e):
-        try:
-            ms = int(float(e.data))
-        except (TypeError, ValueError):
-            return
-        if ms > 0:
-            pos_slider.max = ms
-            _upd(pos_slider)
-
-    def on_audio_position(e):
-        if pl["dragging"]:
-            return
-        try:
-            ms = int(float(e.data))
-        except (TypeError, ValueError):
-            return
-        pos_slider.value = min(ms, pos_slider.max)
-        time_text.value = f"{fmt_time(ms / 1000)} / {fmt_time(pos_slider.max / 1000)}"
-        _upd(pos_slider, time_text)
-
-    def on_audio_state(e):
-        if e.control is not pl["ctl"]:
-            return  # evento de un audio ya sustituido
-        st = str(e.data).lower()
-        if st == "playing":
-            pl["playing"] = True
-        elif st == "paused":
-            pl["playing"] = False
-        elif st in ("completed", "stopped"):
-            pl["playing"] = False
-            reset_slider()
-            if st == "completed" and q["items"]:
-                play_relative(1)  # avance automático por la cola
-                return
-        refresh_play_icons()
-
-    def on_slider_start(e):
-        pl["dragging"] = True
-
-    def on_slider_end(e):
-        pl["dragging"] = False
-        if pl["ctl"] is not None:
-            try:
-                pl["ctl"].seek(int(pos_slider.value))
-            except Exception:
-                pass
-
-    mini_play.on_click = toggle_pause
-    prev_btn.on_click = on_prev
-    next_btn.on_click = on_next
-    pos_slider.on_change_start = on_slider_start
-    pos_slider.on_change_end = on_slider_end
-
-    player_bar = ft.Container(
-        content=ft.Row([
-            prev_btn, mini_play, next_btn,
-            ft.Column([now_playing, queue_text, ft.Row([pos_slider, time_text], spacing=6)],
-                      spacing=0, expand=True),
-        ], spacing=0),
-        padding=ft.padding.symmetric(horizontal=10, vertical=4), bgcolor=theme["surface_bg"], border_radius=8,
-        border=ft.border.all(1, theme["border_color"]),
-    )
+    remove_listener = player.add_listener(refresh_play_icons)  # iconos al día aunque se cambie de módulo
 
     # ============================================================ BIBLIOTECA
     count_text = ft.Text("", size=12, color=theme["text_secondary"])
@@ -995,6 +833,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 genre_in.error_text = "Escribe o elige un género"
                 _upd(genre_in)
                 return False
+            if player.current_path == t["path"]:
+                player.stop()  # Windows bloquea escribir etiquetas en un archivo que está sonando
             try:
                 write_genre(t["path"], genre)
             except Exception as ex:
@@ -1163,7 +1003,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         refresh_play_icons()
         _upd(pl_list, pl_info)
 
-    def play_playlist(start=0):
+    def play_playlist(start=0, restart=False):
         p = active_playlist()
         if p is None or not p["tracks"]:
             snack(page, "La tracklist está vacía.")
@@ -1178,9 +1018,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if first is None:
             snack(page, "No hay temas reproducibles desde ese punto.")
             return
-        stop_player()
-        q["items"], q["source"], q["index"] = tracks, f"Tracklist: {p['name']}", first
-        if not start_audio(tracks[first]):
+        if not player.play(tracks[first], queue=tracks, source=f"Tracklist: {p['name']}", index=first,
+                           restart=restart):
             snack(page, "No se pudo reproducir el tema.")
 
     def new_playlist_dialog(e=None):
@@ -1442,7 +1281,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ], wrap=True, spacing=8, run_spacing=6),
             ft.Row([
                 btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, add_tracks_dialog, bgcolor=theme["neutral_btn"]),
-                btn(theme, "Reproducir lista", ft.Icons.PLAY_ARROW, lambda e: play_playlist(0)),
+                btn(theme, "Reproducir lista", ft.Icons.PLAY_ARROW, lambda e: play_playlist(0, restart=True)),
                 btn(theme, "Exportar", ft.Icons.IOS_SHARE, export_dialog, bgcolor=theme["neutral_btn"]),
             ], wrap=True, spacing=8, run_spacing=6),
             pl_info,
@@ -1478,8 +1317,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     def cleanup():
         state["alive"] = False
         state["analysis_cancel"] = True
-        q["items"] = []
-        stop_player()
+        remove_listener()  # la música NO se detiene: el reproductor es global
 
     register_cleanup(page, cleanup)
 
@@ -1489,7 +1327,6 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         padding=0,
         appbar=build_appbar(page, theme, "ArtistOS - LaSelecta (Beats & Descargas)"),
         controls=[ft.Container(
-            content=ft.Column([tabs, ft.Container(player_bar, padding=ft.padding.only(left=15, right=15, bottom=10))],
-                              expand=True, spacing=0),
+            content=tabs,
             expand=True, bgcolor=ft.Colors.with_opacity(0.04, theme["tint"]))],
     )

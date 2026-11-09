@@ -1,6 +1,7 @@
 import flet as ft
 from modules import data_store
-from modules.theme_manager import get_theme_mode
+from modules.theme_manager import get_theme_mode, get_theme_colors
+from modules.player import get_player
 from modules.hub import build_hub_view
 from modules.lyricraft import build_lyricraft_view
 from modules.laselecta import build_laselecta_view
@@ -20,12 +21,18 @@ ROUTES = {
 }
 
 
+# Módulo de cada ruta (para dar a la barra del reproductor la paleta del módulo)
+MODULE_BY_ROUTE = {"/lyricraft": "LyriCraft", "/laselecta": "LaSelecta", "/stagepass": "StagePass",
+                   "/balance": "Balance", "/roster": "Roster"}
+
+
 def main(page: ft.Page):
     page.title = "ArtistOS - Mobile & PC Suite"
     page.padding = 0
     page.data = {"cleanups": []}  # funciones a ejecutar al salir de cada vista
 
     data_store.get_data()  # carga única de datos
+    player = get_player(page)  # reproductor global: sobrevive a los cambios de módulo
 
     file_picker = ft.FilePicker()
     page.overlay.append(file_picker)
@@ -49,6 +56,8 @@ def main(page: ft.Page):
         builder = ROUTES.get(page.route)
         if builder:
             page.views.append(builder(page, file_picker))
+        # Barra del reproductor en la vista visible (la música no se corta al navegar)
+        player.decorate_view(page.views[-1], get_theme_colors(MODULE_BY_ROUTE.get(page.route, "HUB")))
         page.update()
 
     def view_pop(e):

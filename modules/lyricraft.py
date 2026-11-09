@@ -4,6 +4,7 @@ import threading
 import flet as ft
 from modules import data_store as ds
 from modules import library_ops as lo
+from modules.player import get_player
 from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import (
     is_desktop, open_with_system, register_cleanup, snack,
@@ -190,48 +191,40 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
             track_folder = proj_folder
         return proj_folder, track_folder
 
-    # ------------------------------------------------------------ audio (en la app)
-    audio = {"ctl": None}
+    # ------------------------------------------------------------ audio (reproductor GLOBAL)
+    player = get_player(page)
     play_btn = btn(theme, "Play Beat", ft.Icons.PLAY_ARROW)
 
-    def stop_audio():
-        ctl = audio["ctl"]
-        audio["ctl"] = None
-        if ctl is not None:
-            try:
-                ctl.pause()
-            except Exception:
-                pass
-            try:
-                page.overlay.remove(ctl)
-            except ValueError:
-                pass
-        play_btn.text = "Play Beat"
-        play_btn.icon = ft.Icons.PLAY_ARROW
-
-    def on_audio_state(e):
-        if str(e.data).lower() == "completed":
-            stop_audio()
-            refresh()
-
-    def toggle_play(e):
-        if audio["ctl"] is not None:
-            stop_audio()
-            page.update()
-            return
+    def current_beat():
         trk = get_current_track()
         path = ds.resolve_path(trk.get("beat_path", "")) if trk else ""
+        return trk, path
+
+    def refresh_play_btn():
+        _trk, path = current_beat()
+        mine = bool(path) and player.current_path == path
+        play_btn.text = ("Pausar" if player.playing else "Reanudar") if mine else "Play Beat"
+        play_btn.icon = (ft.Icons.PAUSE if player.playing else ft.Icons.PLAY_ARROW)
+        try:
+            play_btn.update()
+        except Exception:
+            pass
+
+    def stop_audio():
+        # El reproductor es global: cambiar de tema NO corta la música; solo se refresca el botón
+        refresh_play_btn()
+
+    def toggle_play(e):
+        trk, path = current_beat()
         if not path:
             snack(page, "Primero carga un archivo de beat válido.")
             return
-        ctl = ft.Audio(src=path, autoplay=True, on_state_changed=on_audio_state)
-        audio["ctl"] = ctl
-        page.overlay.append(ctl)
-        play_btn.text = "Stop"
-        play_btn.icon = ft.Icons.STOP
-        page.update()
+        if not player.play({"path": path, "title": f"{trk.get('title', 'Tema')} · beat", "artist": "Desconocido"},
+                           source="LyriCraft"):
+            snack(page, "No se pudo reproducir el beat.")
 
     play_btn.on_click = toggle_play
+    remove_player_listener = player.add_listener(refresh_play_btn)
 
     # ------------------------------------------------------------ metrónomo
     metro_led = ft.Icon(ft.Icons.CIRCLE, size=14, color=ft.Colors.GREY_500)
@@ -298,6 +291,7 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
             lyrics_field.value = ""
             beat_name_text.value = "Sin beat cargado"
         set_saved()
+        refresh_play_btn()
         refresh()
 
     def select_track(pi, si, ti):
@@ -657,6 +651,8 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
             if not dest_dd.value:
                 snack(page, "No hay otro destino disponible: crea otro álbum o carpeta.")
                 return False
+            if player.current_path and ds.is_inside(player.current_path, ds.MUSIC_DIR):
+                player.stop()  # el archivo sonando podría estar bloqueado y no dejar moverlo
             try:
                 if what_dd.value == "trk":
                     p_s, c_s = dest_dd.value.split(":")
@@ -812,7 +808,7 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
     # ------------------------------------------------------------ limpieza al salir de la vista
     def cleanup():
         metronome.running = False
-        stop_audio()
+        remove_player_listener()
         try:
             flush_pending()
         except Exception:
