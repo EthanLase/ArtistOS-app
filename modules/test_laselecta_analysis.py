@@ -214,6 +214,18 @@ class AnalysisTests(unittest.TestCase):
         time.sleep(0.5)
         self.assertLess(len(self.calls), 4)
 
+    def test_cleanup_removes_player_listener(self):
+        page = Page()
+        player = la.get_player(page)
+        base = len(player.listeners)
+        for _ in range(3):                                  # tres visitas a LaSelecta
+            CLEANUPS.clear()
+            la.build_laselecta_view(page, fake_flet.Ctl())
+            self.assertEqual(len(player.listeners), base + 1)
+            for fn in CLEANUPS:
+                fn()                                        # equivale a salir de la vista
+            self.assertEqual(len(player.listeners), base)
+
     def test_existing_tags_not_overwritten(self):
         view = self.build()
         # simula pistas que ya traen BPM pero no tonalidad (p. ej. leído de etiquetas ID3)
