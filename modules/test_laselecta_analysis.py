@@ -57,6 +57,7 @@ _stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambd
       confirm_dialog=lambda *a, **k: None)
 
 from modules import data_store as ds  # noqa: E402
+ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 from modules import laselecta as la  # noqa: E402
 
 

@@ -15,6 +15,7 @@ os.environ["FLET_APP_STORAGE_DATA"] = os.path.join(TMP, "store")  # JSON real, e
 import fake_flet  # noqa: E402
 ft = fake_flet.install()
 from modules import data_store as ds  # noqa: E402
+ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 from modules import player as player_mod  # noqa: E402
 from modules.player import Player  # noqa: E402
 
