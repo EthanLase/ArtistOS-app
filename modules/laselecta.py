@@ -485,6 +485,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         _upd(list_view, pl_list)
 
     remove_listener = player.add_listener(refresh_play_icons)
+    register_cleanup(page, remove_listener)
 
     # ============================================================ BIBLIOTECA
     count_text = ft.Text("", size=12, color=theme["text_secondary"])
