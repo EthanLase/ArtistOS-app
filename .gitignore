@@ -1,5 +1,7 @@
 # Datos y sesiones privadas
 cookies.txt
+# Datos reales del usuario: nunca se versionan (plantilla: artist_os_data.example.json)
+artist_os_data.json
 artist_os_data.json.bak
 # Binarios locales (modo portable): ffmpeg se coloca junto al proyecto o en ./bin
 ffmpeg.exe

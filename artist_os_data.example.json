@@ -1,0 +1,50 @@
+{
+    "theme_mode": "Oscuro",
+    "projects": [
+        {
+            "id": "proj_demo0001",
+            "name": "Maqueta de ejemplo",
+            "folder": "Maqueta_de_ejemplo",
+            "module": "LyriCraft",
+            "status": "Activo",
+            "subfolders": [],
+            "tracks": []
+        }
+    ],
+    "contacts": [
+        {
+            "id": "cont_demo0001",
+            "name": "Persona de Ejemplo",
+            "role": "Promotor",
+            "phone": "+34 600 000 000",
+            "email": "promotor@example.com"
+        }
+    ],
+    "events": [
+        {
+            "id": "evt_demo0001",
+            "title": "Concierto de ejemplo",
+            "date": "2027-01-15",
+            "venue": "Sala Ficticia (Madrid)",
+            "cache": 300.0,
+            "status": "Confirmado",
+            "contacts_linked": [
+                "cont_demo0001"
+            ]
+        }
+    ],
+    "finances": [
+        {
+            "id": "fin_demo0001",
+            "event_id": "evt_demo0001",
+            "title": "Concierto de ejemplo",
+            "income": 300.0,
+            "expenses": []
+        }
+    ],
+    "player": {
+        "volume": 1.0,
+        "last_volume": 1.0,
+        "repeat": "off"
+    }
+}
