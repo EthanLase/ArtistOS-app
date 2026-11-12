@@ -1,0 +1,142 @@
+--- a/modules/laselecta.py
++++ b/modules/laselecta.py
+@@ -198,6 +198,8 @@
+         cached = cfg.get("analysis", {}).get(_cache_key(path), {})
+         info["bpm"] = info["bpm"] or str(cached.get("bpm", ""))
+         info["key"] = info["key"] or cached.get("key", "")
++        if not info["duration"]:
++            info["duration"] = float(cached.get("duration") or 0.0)
+     if not str(info["bpm"]).isdigit():
+         info["bpm"] = ""
+     return info
+@@ -224,9 +226,29 @@
+         audio.save()
+ 
+ 
+-def write_analysis(cfg, path, bpm, key):
+-    cfg["analysis"][_cache_key(path)] = {"bpm": bpm, "key": key}
+-    if HAVE_MUTAGEN and path.lower().endswith(".mp3"):
++def probe_duration(path):
++    """Duración en segundos (mutagen y, si falla, librosa). 0.0 si no se puede leer."""
++    if HAVE_MUTAGEN:
++        try:
++            audio = mutagen.File(path)
++            if audio is not None and audio.info.length:
++                return float(audio.info.length)
++        except Exception:
++            pass
++    try:
++        import librosa
++        return float(librosa.get_duration(path=path))
++    except Exception:
++        return 0.0
++
++
++def write_analysis(cfg, path, bpm, key, duration=None, tag=True):
++    entry = dict(cfg["analysis"].get(_cache_key(path), {}))
++    entry.update(bpm=bpm, key=key)
++    if duration:
++        entry["duration"] = round(float(duration), 2)
++    cfg["analysis"][_cache_key(path)] = entry
++    if tag and HAVE_MUTAGEN and path.lower().endswith(".mp3"):
+         try:
+             try:
+                 tags = ID3(path)
+@@ -542,6 +564,84 @@
+             render_library()
+         form_dialog(page, theme, f"Editar género: {t['title']}", [genre_in], "Guardar", ok)
+ 
++    # ---- Análisis de BPM / tonalidad / duración (hilo aparte, cancelable, con caché en el JSON)
++    analysis_text.visible = False
++    analyze_btn = btn(theme, "Analizar BPM y tonalidad", ft.Icons.GRAPHIC_EQ, None)
++    cancel_analysis_btn = btn(theme, "Cancelar", ft.Icons.CANCEL, None, bgcolor=theme["danger"], visible=False)
++    if not have_librosa:
++        analyze_btn.disabled = True
++        analyze_btn.tooltip = "Requiere librosa (escritorio): pip install librosa"
++
++    def set_analysis_ui(running):
++        analyze_btn.disabled = running or not have_librosa
++        cancel_analysis_btn.visible = running
++        analysis_bar.visible = running
++        _upd(analyze_btn, cancel_analysis_btn, analysis_bar)
++
++    def set_analysis_progress(frac, text):
++        analysis_bar.value = frac
++        analysis_text.value = text
++        analysis_text.visible = bool(text)
++        _upd(analysis_bar, analysis_text)
++
++    def _analysis_worker(todo):
++        total, done, failed, cancelled = len(todo), 0, 0, False
++        for i, t in enumerate(todo, 1):
++            if state["analysis_cancel"] or not state["alive"]:
++                cancelled = True
++                break
++            set_analysis_progress((i - 1) / total, f"Analizando {i}/{total}: {t['title']}")
++            try:
++                duration = t["duration"] or probe_duration(t["path"])
++                bpm, key = t["bpm"], t["key"]
++                need_tags = not (bpm and key)
++                if need_tags:
++                    new_bpm, new_key = analyze_file(t["path"], duration)
++                    if new_bpm <= 0 or not new_key:
++                        raise ValueError("análisis sin resultado")
++                    bpm, key = bpm or str(new_bpm), key or new_key
++                write_analysis(cfg, t["path"], int(bpm), key, duration, tag=need_tags)
++                t["duration"], t["bpm"], t["key"] = duration, str(bpm), key
++                done += 1
++            except Exception:
++                failed += 1
++        try:
++            ds.save_data()
++        except OSError:
++            pass
++        state.update(analyzing=False, analysis_cancel=False)
++        if not state["alive"]:
++            return
++        msg = (f"Análisis cancelado: {done} de {total} pistas" if cancelled
++               else f"✔ Análisis completado: {done} de {total} pistas")
++        set_analysis_progress(1.0, msg + (f" · {failed} con error" if failed else ""))
++        set_analysis_ui(False)
++        render_library()
++        render_playlist()  # las tracklists leen BPM/tonalidad de la biblioteca
++
++    def start_analysis(e=None):
++        if state["analyzing"]:
++            return
++        if not have_librosa:
++            snack(page, "Instala librosa para analizar BPM y tonalidad (pip install librosa).")
++            return
++        todo = [t for t in lib["shown"] if not (t["bpm"] and t["key"] and t["duration"])]
++        if not todo:
++            snack(page, "Las pistas mostradas ya tienen BPM, tonalidad y duración.")
++            return
++        state.update(analyzing=True, analysis_cancel=False)
++        set_analysis_ui(True)
++        set_analysis_progress(0, f"Preparando análisis de {len(todo)} pistas...")
++        threading.Thread(target=_analysis_worker, args=(todo,), daemon=True).start()
++
++    def cancel_analysis(e=None):
++        state["analysis_cancel"] = True
++        analysis_text.value = "Cancelando al terminar la pista actual..."
++        _upd(analysis_text)
++
++    analyze_btn.on_click = start_analysis
++    cancel_analysis_btn.on_click = cancel_analysis
++
+     # ============================================================ TRACKLIST
+     pl_info = ft.Text("", size=12, color=theme["text_secondary"])
+     pl_dd = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
+@@ -982,8 +1082,10 @@
+     library_tab = ft.Container(
+         content=ft.Column([
+             ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=desktop),
+-                    btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library)], spacing=8),
+-            ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text, analysis_bar, list_view,
++                    btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
++                    analyze_btn, cancel_analysis_btn], spacing=8, run_spacing=6, wrap=True),
++            ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text,
++            analysis_text, analysis_bar, list_view,
+         ], spacing=8), padding=15, expand=True)
+ 
+     tracklist_tab = ft.Container(

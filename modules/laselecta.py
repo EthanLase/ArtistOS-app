@@ -198,6 +198,8 @@ def read_track_info(path, cfg=None):
         cached = cfg.get("analysis", {}).get(_cache_key(path), {})
         info["bpm"] = info["bpm"] or str(cached.get("bpm", ""))
         info["key"] = info["key"] or cached.get("key", "")
+        if not info["duration"]:
+            info["duration"] = float(cached.get("duration") or 0.0)
     if not str(info["bpm"]).isdigit():
         info["bpm"] = ""
     return info
@@ -224,9 +226,29 @@ def write_genre(path, genre):
         audio.save()
 
 
-def write_analysis(cfg, path, bpm, key):
-    cfg["analysis"][_cache_key(path)] = {"bpm": bpm, "key": key}
-    if HAVE_MUTAGEN and path.lower().endswith(".mp3"):
+def probe_duration(path):
+    """Duración en segundos (mutagen y, si falla, librosa). 0.0 si no se puede leer."""
+    if HAVE_MUTAGEN:
+        try:
+            audio = mutagen.File(path)
+            if audio is not None and audio.info.length:
+                return float(audio.info.length)
+        except Exception:
+            pass
+    try:
+        import librosa
+        return float(librosa.get_duration(path=path))
+    except Exception:
+        return 0.0
+
+
+def write_analysis(cfg, path, bpm, key, duration=None, tag=True):
+    entry = dict(cfg["analysis"].get(_cache_key(path), {}))
+    entry.update(bpm=bpm, key=key)
+    if duration:
+        entry["duration"] = round(float(duration), 2)
+    cfg["analysis"][_cache_key(path)] = entry
+    if tag and HAVE_MUTAGEN and path.lower().endswith(".mp3"):
         try:
             try:
                 tags = ID3(path)
@@ -542,6 +564,84 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             render_library()
         form_dialog(page, theme, f"Editar género: {t['title']}", [genre_in], "Guardar", ok)
 
+    # ---- Análisis de BPM / tonalidad / duración (hilo aparte, cancelable, con caché en el JSON)
+    analysis_text.visible = False
+    analyze_btn = btn(theme, "Analizar BPM y tonalidad", ft.Icons.GRAPHIC_EQ, None)
+    cancel_analysis_btn = btn(theme, "Cancelar", ft.Icons.CANCEL, None, bgcolor=theme["danger"], visible=False)
+    if not have_librosa:
+        analyze_btn.disabled = True
+        analyze_btn.tooltip = "Requiere librosa (escritorio): pip install librosa"
+
+    def set_analysis_ui(running):
+        analyze_btn.disabled = running or not have_librosa
+        cancel_analysis_btn.visible = running
+        analysis_bar.visible = running
+        _upd(analyze_btn, cancel_analysis_btn, analysis_bar)
+
+    def set_analysis_progress(frac, text):
+        analysis_bar.value = frac
+        analysis_text.value = text
+        analysis_text.visible = bool(text)
+        _upd(analysis_bar, analysis_text)
+
+    def _analysis_worker(todo):
+        total, done, failed, cancelled = len(todo), 0, 0, False
+        for i, t in enumerate(todo, 1):
+            if state["analysis_cancel"] or not state["alive"]:
+                cancelled = True
+                break
+            set_analysis_progress((i - 1) / total, f"Analizando {i}/{total}: {t['title']}")
+            try:
+                duration = t["duration"] or probe_duration(t["path"])
+                bpm, key = t["bpm"], t["key"]
+                need_tags = not (bpm and key)
+                if need_tags:
+                    new_bpm, new_key = analyze_file(t["path"], duration)
+                    if new_bpm <= 0 or not new_key:
+                        raise ValueError("análisis sin resultado")
+                    bpm, key = bpm or str(new_bpm), key or new_key
+                write_analysis(cfg, t["path"], int(bpm), key, duration, tag=need_tags)
+                t["duration"], t["bpm"], t["key"] = duration, str(bpm), key
+                done += 1
+            except Exception:
+                failed += 1
+        try:
+            ds.save_data()
+        except OSError:
+            pass
+        state.update(analyzing=False, analysis_cancel=False)
+        if not state["alive"]:
+            return
+        msg = (f"Análisis cancelado: {done} de {total} pistas" if cancelled
+               else f"✔ Análisis completado: {done} de {total} pistas")
+        set_analysis_progress(1.0, msg + (f" · {failed} con error" if failed else ""))
+        set_analysis_ui(False)
+        render_library()
+        render_playlist()  # las tracklists leen BPM/tonalidad de la biblioteca
+
+    def start_analysis(e=None):
+        if state["analyzing"]:
+            return
+        if not have_librosa:
+            snack(page, "Instala librosa para analizar BPM y tonalidad (pip install librosa).")
+            return
+        todo = [t for t in lib["shown"] if not (t["bpm"] and t["key"] and t["duration"])]
+        if not todo:
+            snack(page, "Las pistas mostradas ya tienen BPM, tonalidad y duración.")
+            return
+        state.update(analyzing=True, analysis_cancel=False)
+        set_analysis_ui(True)
+        set_analysis_progress(0, f"Preparando análisis de {len(todo)} pistas...")
+        threading.Thread(target=_analysis_worker, args=(todo,), daemon=True).start()
+
+    def cancel_analysis(e=None):
+        state["analysis_cancel"] = True
+        analysis_text.value = "Cancelando al terminar la pista actual..."
+        _upd(analysis_text)
+
+    analyze_btn.on_click = start_analysis
+    cancel_analysis_btn.on_click = cancel_analysis
+
     # ============================================================ TRACKLIST
     pl_info = ft.Text("", size=12, color=theme["text_secondary"])
     pl_dd = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
@@ -584,19 +684,43 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     def playlist_row(i, last, t, playlist):
         missing = t["missing"]
         play_b = ft.IconButton(ft.Icons.PLAY_CIRCLE, icon_color=theme["accent"], icon_size=34, disabled=missing,
-                               on_click=lambda e: player.play(t, runtime_tracks(playlist), f"Tracklist: {playlist['name']}", i))
+                               tooltip="Reproducir desde aquí",
+                               on_click=lambda e: player.play(t, runtime_tracks(playlist),
+                                                              f"Tracklist: {playlist['name']}", i))
         if not missing:
             pl_buttons.setdefault(t["path"], []).append(play_b)
+        chips = track_chips(theme, t)
+
+        def move(delta):
+            if tl.move_entry(playlist, i, delta):
+                ds.save_data()
+                render_playlist()
+
+        def remove():
+            tl.remove_entry(playlist, i)
+            ds.save_data()
+            sync_tracklist_views()
+
         return ft.Container(
             content=ft.Row([
-                ft.Text(f"{i + 1}", size=12, color=theme["text_secondary"], width=24),
+                ft.Text(f"{i + 1}", size=12, color=theme["text_secondary"], width=24,
+                        text_align=ft.TextAlign.CENTER),
                 play_b,
                 ft.Column([
-                    ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-                    ft.Text("⚠️ Archivo no encontrado" if missing else t["artist"], size=12,
+                    ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
+                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text("⚠️ Archivo no encontrado" if missing else t["artist"], size=12, max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
                             color=theme["danger"] if missing else theme["text_secondary"]),
+                    ft.Row(chips, wrap=True, spacing=6, run_spacing=4) if chips else ft.Container(height=0),
                 ], spacing=2, expand=True),
-            ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=18, disabled=(i == 0), tooltip="Subir",
+                              icon_color=theme["text_secondary"], on_click=lambda e: move(-1)),
+                ft.IconButton(ft.Icons.ARROW_DOWNWARD, icon_size=18, disabled=last, tooltip="Bajar",
+                              icon_color=theme["text_secondary"], on_click=lambda e: move(1)),
+                ft.IconButton(ft.Icons.CLOSE, icon_size=18, tooltip="Quitar de la tracklist",
+                              icon_color=theme["danger"], on_click=lambda e: remove()),
+            ], vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
             padding=6, bgcolor=theme["card_bg"], border_radius=8, border=ft.border.all(1, theme["border_color"]),
         )
 
@@ -606,33 +730,244 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         p = active_playlist()
         if p is None:
             pl_info.value = "No hay tracklists creadas."
+            pl_list.controls.append(ft.Text("Pulsa «Nueva» para crear la primera tracklist.", size=12,
+                                            italic=True, color=theme["text_secondary"]))
         else:
             tracks = runtime_tracks(p)
-            pl_info.value = f"{len(tracks)} temas · {tl.fmt_hms(tl.total_duration(tracks))}"
+            n_missing = sum(1 for t in tracks if t["missing"])
+            pl_info.value = (f"{len(tracks)} temas · {tl.fmt_hms(tl.total_duration(tracks))}"
+                             + (f" · ⚠️ {n_missing} sin archivo" if n_missing else ""))
+            if not tracks:
+                pl_list.controls.append(ft.Text("Lista vacía. Usa «Añadir temas» o el menú ⋮ de la biblioteca.",
+                                                size=12, italic=True, color=theme["text_secondary"]))
             for i, t in enumerate(tracks):
                 pl_list.controls.append(playlist_row(i, i == len(tracks) - 1, t, p))
         refresh_play_icons()
         _upd(pl_list, pl_info)
 
+    def sync_tracklist_views():
+        """Tras cualquier cambio en las tracklists: selector, lista y panel Gig Sync quedan coherentes."""
+        refresh_playlist_dd()
+        render_playlist()
+        refresh_sync_dd()
+        render_sync()
+
+    # ---------------- botones de la pestaña Tracklist
+    def play_playlist(start=0, restart=False):
+        p = active_playlist()
+        if p is None or not p["tracks"]:
+            snack(page, "La tracklist está vacía.")
+            return
+        tracks = runtime_tracks(p)
+        start = min(max(start, 0), len(tracks) - 1)
+        first = next((i for i in range(start, len(tracks)) if not tracks[i]["missing"]), None)
+        if first is None:
+            snack(page, "Ningún archivo de la tracklist existe en disco.")
+            return
+        if not player.play(tracks[first], tracks, f"Tracklist: {p['name']}", first, restart=restart):
+            snack(page, "No se pudo reproducir el tema.")
+
+    def new_playlist_dialog(e=None):
+        name_in = field(theme, "Nombre (p. ej. Set sábado, Calentamiento...)", autofocus=True)
+
+        def ok():
+            name = (name_in.value or "").strip()
+            if not name:
+                name_in.error_text = "Obligatorio"
+                _upd(name_in)
+                return False
+            p = tl.create_playlist(cfg, name)
+            cfg["active_playlist"] = p["id"]
+            ds.save_data()
+            sync_tracklist_views()
+
+        form_dialog(page, theme, "Nueva tracklist", [name_in], "Crear", ok)
+
+    def rename_playlist_dialog(e=None):
+        p = active_playlist()
+        if p is None:
+            snack(page, "No hay ninguna tracklist seleccionada.")
+            return
+        name_in = field(theme, "Nuevo nombre...", value=p["name"], autofocus=True)
+
+        def ok():
+            name = (name_in.value or "").strip()
+            if not name:
+                name_in.error_text = "Obligatorio"
+                _upd(name_in)
+                return False
+            p["name"] = name
+            ds.save_data()
+            sync_tracklist_views()
+
+        form_dialog(page, theme, "Renombrar tracklist", [name_in], "Guardar", ok)
+
+    def delete_playlist(e=None):
+        p = active_playlist()
+        if p is None:
+            snack(page, "No hay ninguna tracklist seleccionada.")
+            return
+
+        def do_delete():
+            tl.get_playlists(cfg).remove(p)
+            cfg["active_playlist"] = None  # active_playlist() elegirá la primera que quede
+            ds.save_data()
+            sync_tracklist_views()
+
+        confirm_dialog(page, theme, "Eliminar tracklist",
+                       f"¿Eliminar «{p['name']}»? Los archivos de música no se borran.", do_delete)
+
+    def add_tracks_dialog(e=None):
+        p = active_playlist()
+        if p is None:
+            snack(page, "Crea primero una tracklist con «Nueva».")
+            return
+        if not state["scanned"] and os.path.isdir(cfg["library_dir"]):
+            state["scanned"] = True
+            _scan(cfg["library_dir"])
+        if not lib["tracks"]:
+            snack(page, "La biblioteca está vacía. Descarga música o carga una carpeta.")
+            return
+        selected = set()
+        visible = []
+        sel_text = ft.Text("0 seleccionados", size=12, color=theme["accent"])
+        rows = ft.ListView(spacing=0, padding=0)
+        search = field(theme, "Buscar...", text_size=13, prefix_icon=ft.Icons.SEARCH, content_padding=8)
+
+        def toggle(path, val):
+            (selected.add if val else selected.discard)(path)
+            sel_text.value = f"{len(selected)} seleccionados"
+            _upd(sel_text)
+
+        def build(e=None):
+            rows.controls.clear()
+            visible[:] = sort_tracks(filter_tracks(lib["tracks"], search.value), "title", True)[:250]
+            for t in visible:
+                label = t["title"] if t["artist"] == "Desconocido" else f"{t['artist']} — {t['title']}"
+                extra = " · ".join(x for x in (f"{t['bpm']} BPM" if t["bpm"] else "", t["key"]) if x)
+                rows.controls.append(ft.Checkbox(
+                    label=label + (f"   [{extra}]" if extra else ""), value=t["path"] in selected,
+                    label_style=ft.TextStyle(size=12, color=theme["text_primary"]),
+                    on_change=lambda ev, pth=t["path"]: toggle(pth, ev.control.value)))
+            _upd(rows)
+
+        def select_visible(e):
+            for t in visible:
+                selected.add(t["path"])
+            sel_text.value = f"{len(selected)} seleccionados"
+            build()
+            _upd(sel_text)
+
+        search.on_change = build
+        build()
+
+        def ok():
+            chosen = [t for t in sort_tracks(lib["tracks"], "title", True) if t["path"] in selected]
+            if not chosen:
+                snack(page, "No has seleccionado ningún tema.")
+                return False
+            added, skipped = tl.add_tracks(p, chosen)
+            ds.save_data()
+            sync_tracklist_views()
+            snack(page, f"{added} temas añadidos" + (f" ({skipped} ya estaban)" if skipped else ""))
+
+        form_dialog(page, theme, f"Añadir a «{p['name']}»", [
+            search,
+            ft.Row([sel_text, ft.TextButton("Seleccionar todo lo visible", on_click=select_visible)], wrap=True),
+            ft.Container(rows, height=300, border=ft.border.all(1, theme["border_color"]), border_radius=6),
+        ], "Añadir", ok, width=520)
+
+    def do_export(fmt, dest, tracks):
+        try:
+            if fmt == "m3u8":
+                n = tl.export_m3u8(tracks, dest)
+            elif fmt == "csv":
+                n = tl.export_csv(tracks, dest)
+            else:
+                n = tl.export_serato_crate(tracks, dest)
+        except OSError as ex:
+            snack(page, f"No se pudo exportar: {ex}")
+            return False
+        snack(page, f"Exportados {n} temas → {dest}")
+        return True
+
+    def export_dialog(e=None):
+        p = active_playlist()
+        if p is None or not p["tracks"]:
+            snack(page, "Selecciona una tracklist con temas para exportar.")
+            return
+        fmt_dd = ft.Dropdown(
+            options=[ft.dropdown.Option(key=k, text=v[0]) for k, v in EXPORT_FORMATS.items()],
+            value="m3u8", bgcolor=theme["dropdown_bg"], color=theme["text_primary"],
+            border_color=theme["border_color"])
+        note = ft.Text(EXPORT_FORMATS["m3u8"][2], size=12, color=theme["text_secondary"])
+
+        def on_fmt(ev):
+            note.value = EXPORT_FORMATS[fmt_dd.value][2]
+            _upd(note)
+
+        fmt_dd.on_change = on_fmt
+
+        def ok():
+            fmt = fmt_dd.value
+            ext = EXPORT_FORMATS[fmt][1]
+            tracks = [t for t in runtime_tracks(p) if not t["missing"]]
+            if not tracks:
+                snack(page, "Ningún archivo de la tracklist existe en disco.")
+                return False
+            skipped = len(p["tracks"]) - len(tracks)
+            base = ds.safe_name(p["name"])
+            if fmt == "serato" and desktop:
+                sub = tl.serato_subcrates_dir()
+                if sub:
+                    do_export(fmt, os.path.join(sub, f"{base}.crate"), tracks)
+                    return None
+            if desktop:
+                export_ctx.update(fmt=fmt, ext=ext, tracks=tracks)
+                pick["mode"] = "export"
+                file_picker.save_file(dialog_title="Exportar tracklist", file_name=f"{base}.{ext}",
+                                      allowed_extensions=[ext])
+            else:
+                folder = os.path.join(ds.BASE_DIR, "Exportaciones")
+                ds.ensure_folder(folder)
+                do_export(fmt, os.path.join(folder, f"{base}.{ext}"), tracks)
+            if skipped:
+                snack(page, f"{skipped} temas sin archivo no se incluyen en la exportación.")
+
+        form_dialog(page, theme, f"Exportar «{p['name']}»", [fmt_dd, note], "Exportar", ok)
+
     def pick_playlist_dialog(tracks):
         pls = tl.get_playlists(cfg)
         options = [ft.dropdown.Option(key=p["id"], text=p["name"]) for p in pls]
         options.append(ft.dropdown.Option(key="__new__", text="➕ Nueva tracklist..."))
-        dd = ft.Dropdown(options=options, value=options[0].key if options else "__new__",
-                         bgcolor=theme["dropdown_bg"], color=theme["text_primary"])
-        name_in = field(theme, "Nombre de la tracklist", visible=not options or dd.value == "__new__")
+        current = active_playlist()
+        dd = ft.Dropdown(options=options, value=current["id"] if current else "__new__",
+                         bgcolor=theme["dropdown_bg"], color=theme["text_primary"],
+                         border_color=theme["border_color"])
+        name_in = field(theme, "Nombre de la nueva tracklist", visible=(dd.value == "__new__"))
+
+        def on_dd(ev):  # sin esto el campo de nombre no aparecía al elegir «Nueva tracklist»
+            name_in.visible = dd.value == "__new__"
+            _upd(name_in)
+
+        dd.on_change = on_dd
 
         def ok():
             if dd.value == "__new__":
-                p = tl.create_playlist(cfg, (name_in.value or "Nueva").strip())
+                name = (name_in.value or "").strip()
+                if not name:
+                    name_in.error_text = "Obligatorio"
+                    _upd(name_in)
+                    return False
+                p = tl.create_playlist(cfg, name)
             else:
                 p = tl.find_playlist(cfg, dd.value)
-            tl.add_tracks(p, tracks)
+            added, skipped = tl.add_tracks(p, tracks)
+            cfg["active_playlist"] = p["id"]
             ds.save_data()
-            refresh_playlist_dd()
-            render_playlist()
-            render_sync()
-            snack(page, f"Añadido a «{p['name']}»")
+            sync_tracklist_views()
+            snack(page, f"{added} añadido(s) a «{p['name']}»" + (" (ya estaba)" if skipped and not added else ""))
+
         form_dialog(page, theme, "Añadir a tracklist", [dd, name_in], "Añadir", ok)
 
     # ============================================================ GIG SYNC (Sincronización de Directos)
@@ -648,8 +983,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         pls = tl.get_playlists(cfg)
         sync_pl_dd.options = [ft.dropdown.Option(key=p["id"], text=f"{p['name']} ({len(p['tracks'])})") for p in pls]
         p = active_playlist()
-        if p and not sync_pl_dd.value:
-            sync_pl_dd.value = p["id"]
+        valid = {o.key for o in sync_pl_dd.options}
+        if sync_pl_dd.value not in valid:  # p. ej. se acaba de borrar la tracklist elegida
+            sync_pl_dd.value = p["id"] if p else None
         _upd(sync_pl_dd)
 
     def render_sync(e=None):
@@ -746,15 +1082,27 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     library_tab = ft.Container(
         content=ft.Column([
             ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=desktop),
-                    btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library)], spacing=8),
-            ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text, analysis_bar, list_view,
+                    btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
+                    analyze_btn, cancel_analysis_btn], spacing=8, run_spacing=6, wrap=True),
+            ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text,
+            analysis_text, analysis_bar, list_view,
         ], spacing=8), padding=15, expand=True)
 
     tracklist_tab = ft.Container(
         content=ft.Column([
-            ft.Row([pl_dd, btn(theme, "Nueva", ft.Icons.ADD, lambda _: new_playlist_dialog())], spacing=8),
-            ft.Row([btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, lambda _: add_tracks_dialog()),
-                    btn(theme, "Reproducir", ft.Icons.PLAY_ARROW, lambda _: play_playlist(0))], spacing=8),
+            ft.Row([
+                pl_dd,
+                btn(theme, "Nueva", ft.Icons.ADD, new_playlist_dialog),
+                ft.IconButton(ft.Icons.EDIT, icon_color=theme["text_secondary"], tooltip="Renombrar tracklist",
+                              on_click=rename_playlist_dialog),
+                ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color=theme["danger"], tooltip="Eliminar tracklist",
+                              on_click=delete_playlist),
+            ], wrap=True, spacing=8, run_spacing=6),
+            ft.Row([
+                btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, add_tracks_dialog, bgcolor=theme["neutral_btn"]),
+                btn(theme, "Reproducir lista", ft.Icons.PLAY_ARROW, lambda e: play_playlist(0, restart=True)),
+                btn(theme, "Exportar", ft.Icons.IOS_SHARE, export_dialog, bgcolor=theme["neutral_btn"]),
+            ], wrap=True, spacing=8, run_spacing=6),
             pl_info, pl_list,
         ], spacing=8), padding=15, expand=True)
 

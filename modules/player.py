@@ -11,7 +11,17 @@ Uso desde un módulo:
     remove = player.add_listener(callback)      # avisos de cambio; llamar a remove() al salir de la vista
 """
 import os
+import time
 import flet as ft
+from modules import data_store as ds
+
+REPEAT_MODES = ("off", "queue", "one")
+NARROW_PX = 600  # por debajo de este ancho el volumen/repetición pasan a una segunda fila
+_REPEAT_INFO = {
+    "off": ("REPEAT", "Repetición: desactivada (clic: repetir cola)"),
+    "queue": ("REPEAT_ON", "Repetición: toda la cola (clic: repetir un tema)"),
+    "one": ("REPEAT_ONE_ON", "Repetición: un tema (clic: desactivar)"),
+}
 
 
 def _fmt(ms):
@@ -25,6 +35,13 @@ def _upd(*controls):
             c.update()
         except Exception:
             pass
+
+
+def _clamp01(v, default=1.0):
+    try:
+        return min(1.0, max(0.0, float(v)))
+    except (TypeError, ValueError):
+        return default
 
 
 def get_player(page):
@@ -49,6 +66,14 @@ class Player:
         self.dragging = False
         self.listeners = []
         self.ui = None             # controles de la barra de la vista actual
+        prefs = self._prefs()      # volumen y repetición persistentes (clave "player" del JSON)
+        self.volume = _clamp01(prefs.get("volume"), 1.0)
+        self.last_volume = _clamp01(prefs.get("last_volume"), 1.0) or 1.0
+        if self.volume > 0:
+            self.last_volume = self.volume
+        self.repeat = prefs.get("repeat") if prefs.get("repeat") in REPEAT_MODES else "off"
+        self._t0 = 0.0             # instante en que arrancó el audio actual
+        self._quick = 0            # fines de tema seguidos sin sonar (protección anti-bucle)
 
     # ------------------------------------------------------------ estado público
     @property
@@ -70,6 +95,60 @@ class Player:
             except Exception:
                 pass
 
+    # ------------------------------------------------------------ preferencias (volumen / repetición)
+    @staticmethod
+    def _prefs():
+        try:
+            data = ds.get_data()
+            prefs = data.get("player")
+            if not isinstance(prefs, dict):
+                prefs = data["player"] = {}
+            return prefs
+        except Exception:
+            return {}
+
+    def _save_prefs(self):
+        try:
+            self._prefs().update(volume=round(self.volume, 3), last_volume=round(self.last_volume, 3),
+                                 repeat=self.repeat)
+            ds.save_data()
+        except Exception:
+            pass  # un fallo de disco no debe tumbar el reproductor
+
+    @property
+    def muted(self):
+        return self.volume <= 0
+
+    def set_volume(self, value, save=True, source=None):
+        """Volumen 0..1. Se aplica al audio que suena y a los siguientes (_start lo pasa al ft.Audio)."""
+        self.volume = _clamp01(value, self.volume)
+        if self.volume > 0:
+            self.last_volume = self.volume
+        self._apply_volume()
+        self._apply_prefs_ui(skip=source)
+        if save:
+            self._save_prefs()
+
+    def toggle_mute(self, e=None):
+        """Silencia; al reactivar restaura el último volumen distinto de cero."""
+        self.set_volume(0.0 if self.volume > 0 else (self.last_volume or 1.0))
+
+    def cycle_repeat(self, e=None):
+        """Alterna sin repetición -> repetir cola -> repetir un tema -> sin repetición."""
+        self.repeat = REPEAT_MODES[(REPEAT_MODES.index(self.repeat) + 1) % len(REPEAT_MODES)]
+        self._apply_prefs_ui()
+        self._save_prefs()
+
+    def _apply_volume(self):
+        ctl = self.ctl
+        if ctl is None:
+            return
+        try:
+            ctl.volume = self.volume
+            ctl.update()
+        except Exception:
+            pass
+
     # ------------------------------------------------------------ control
     def play(self, track, queue=None, source="", index=None, restart=False):
         """Reproduce 'track'. Si ya es el tema cargado (y no se pide restart) alterna pausa/reanudar.
@@ -77,6 +156,7 @@ class Player:
         if not restart and self.ctl is not None and self.current_path == track.get("path"):
             self.toggle_pause()
             return True
+        self._quick = 0
         if queue is not None:
             self.queue = list(queue)
             self.source = source
@@ -92,9 +172,10 @@ class Player:
         if not path or not os.path.isfile(path):
             return False
         self._release_audio()
-        ctl = ft.Audio(src=path, autoplay=True, on_duration_changed=self._on_duration,
+        ctl = ft.Audio(src=path, autoplay=True, volume=self.volume, on_duration_changed=self._on_duration,
                        on_position_changed=self._on_position, on_state_changed=self._on_state)
         self.ctl, self.track = ctl, track
+        self._t0 = time.monotonic()
         self.playing, self.duration_ms, self.position_ms = True, 0, 0
         self.page.overlay.append(ctl)
         self._apply_ui()
@@ -153,11 +234,37 @@ class Player:
             i += delta  # salta temas cuyo archivo falta
         return False
 
-    def next(self, e=None, auto=False):
-        if self.queue and self._advance(1):
+    def _wrap(self):
+        """Vuelve al principio de la cola (una sola pasada: sin bucle si todo falta)."""
+        for i in range(len(self.queue)):
+            if self._start(self.queue[i]):
+                self.index = i
+                self._apply_ui()
+                return True
+        return False
+
+    def _on_completed(self):
+        """Fin natural de un tema: aplica el modo de repetición."""
+        repeat = self.repeat
+        # Si los temas "terminan" al instante (archivo roto) no repetir sin fin
+        self._quick = self._quick + 1 if (time.monotonic() - self._t0) < 1.0 else 0
+        if repeat != "off" and self._quick > max(len(self.queue), 1):
+            self.stop()
             return
+        if repeat == "one" and self.track is not None and self._start(self.track):
+            return  # mismo tema desde el principio
+        if self._advance(1):
+            return
+        if repeat != "off" and self._wrap():
+            return  # repetir cola: del último al primero
+        self.stop()  # fin de la cola
+
+    def next(self, e=None, auto=False):
         if auto:
-            self.stop()  # fin de la cola
+            self._on_completed()  # avance automático (respeta la repetición)
+            return
+        if self.queue:
+            self._advance(1)  # manual: igual en todos los modos
 
     def prev(self, e=None):
         if self.queue and self.index > 0 and self.position_ms < 3000 and self._advance(-1):
@@ -216,6 +323,67 @@ class Player:
         original = list(view.controls)
         view.controls = [ft.Column([ft.Column(original, expand=True, spacing=0), bar],
                                    expand=True, spacing=0)]
+        self._hook_resize()
+
+    def _is_narrow(self):
+        w = getattr(self.page, "width", None) or 0
+        return 0 < w < NARROW_PX
+
+    def _hook_resize(self):
+        # main.py limpia page.on_resized en cada cambio de ruta: se encadena con el del módulo, si lo hay
+        prev = getattr(self.page, "on_resized", None)
+
+        def handler(e=None):
+            if prev:
+                try:
+                    prev(e)
+                except Exception:
+                    pass
+            self._relayout()
+        self.page.on_resized = handler
+
+    def _relayout(self):
+        ui = self.ui
+        if not ui:
+            return
+        narrow = self._is_narrow()
+        if narrow == ui["narrow"]:
+            return
+        ui["narrow"] = narrow
+        ui["wide_box"].visible = not narrow
+        ui["narrow_row"].visible = narrow
+        _upd(ui["box"])
+
+    def _repeat_icon(self):
+        name = _REPEAT_INFO[self.repeat][0]
+        icon = getattr(ft.Icons, name, None)
+        return icon or (ft.Icons.REPEAT_ONE if self.repeat == "one" else ft.Icons.REPEAT)
+
+    def _volume_icon(self):
+        if self.volume <= 0:
+            return ft.Icons.VOLUME_OFF
+        return ft.Icons.VOLUME_DOWN if self.volume < 0.5 else ft.Icons.VOLUME_UP
+
+    def _vol_change(self, e):
+        self.set_volume(float(e.control.value) / 100.0, save=False, source=e.control)
+
+    def _vol_end(self, e):
+        self._save_prefs()  # se guarda al soltar, no en cada movimiento del slider
+
+    def _apply_prefs_ui(self, send=True, skip=None):
+        ui = self.ui
+        if not ui or "extras" not in ui:
+            return
+        info = _REPEAT_INFO[self.repeat]
+        for rep, mute, vol in ui["extras"]:
+            rep.icon, rep.tooltip = self._repeat_icon(), info[1]
+            rep.icon_color = ui["dim"] if self.repeat == "off" else ui["accent"]
+            mute.icon = self._volume_icon()
+            mute.tooltip = "Activar sonido" if self.muted else "Silenciar"
+            if vol is not skip:
+                vol.value = round(self.volume * 100)
+            if send:
+                _upd(rep, mute, *(() if vol is skip else (vol,)))
 
     def _build_bar(self, theme):
         ui = {}
@@ -234,12 +402,36 @@ class Player:
         ui["time"] = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
         ui["slider"] = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True,
                                  on_change_start=self._drag_start, on_change_end=self._drag_end)
+        # Repetición + silencio + volumen: una copia para ventana ancha (en línea) y otra para estrecha
+        # (segunda fila). Se mantienen sincronizadas desde _apply_prefs_ui.
+        ui["extras"], ui["accent"], ui["dim"] = [], theme["accent"], theme["text_secondary"]
+
+        def extras(expand_slider):
+            rep = ft.IconButton(self._repeat_icon(), icon_size=20, icon_color=theme["text_secondary"],
+                                on_click=self.cycle_repeat)
+            mute = ft.IconButton(self._volume_icon(), icon_size=20, icon_color=theme["text_secondary"],
+                                 on_click=self.toggle_mute)
+            size = {"expand": True} if expand_slider else {"width": 100}
+            vol = ft.Slider(min=0, max=100, divisions=20, value=round(self.volume * 100), label="{value}%",
+                            active_color=theme["accent"], on_change=self._vol_change,
+                            on_change_end=self._vol_end, **size)
+            ui["extras"].append((rep, mute, vol))
+            return rep, mute, vol
+
+        ui["narrow"] = self._is_narrow()
+        ui["wide_box"] = ft.Row(list(extras(False)), spacing=0, visible=not ui["narrow"],
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        ui["narrow_row"] = ft.Row(list(extras(True)), spacing=0, visible=ui["narrow"],
+                                  vertical_alignment=ft.CrossAxisAlignment.CENTER)
         ui["box"] = ft.Container(
-            content=ft.Row([
-                ui["prev"], ui["play"], ui["next"],
-                ft.Column([ui["title"], ui["sub"], ft.Row([ui["slider"], ui["time"]], spacing=6)],
-                          spacing=0, expand=True),
-                ui["stop"],
+            content=ft.Column([
+                ft.Row([
+                    ui["prev"], ui["play"], ui["next"],
+                    ft.Column([ui["title"], ui["sub"], ft.Row([ui["slider"], ui["time"]], spacing=6)],
+                              spacing=0, expand=True),
+                    ui["wide_box"], ui["stop"],
+                ], spacing=0),
+                ui["narrow_row"],
             ], spacing=0),
             padding=ft.padding.symmetric(horizontal=10, vertical=4),
             margin=ft.margin.only(left=10, right=10, bottom=8, top=4),
@@ -288,5 +480,6 @@ class Player:
         ui["slider"].max = top
         ui["slider"].value = min(self.position_ms, top)
         ui["time"].value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
+        self._apply_prefs_ui(send=False)
         if send:
             _upd(ui["box"])
