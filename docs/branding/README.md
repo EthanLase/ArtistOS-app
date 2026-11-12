@@ -1,0 +1,60 @@
+# Identidad visual de ArtistOS
+
+> Estado a 2026-11-12: **exploración, nada decidido del todo y nada aplicado en la app.**
+> Ningún módulo usa todavía estos archivos, colores ni tipografías.
+
+## Idea general
+
+Un estilo por modo de tema. La forma del logo es la misma en los tres; cambian el color de marca, la tipografía y las esquinas.
+
+| Modo de la app | Estilo | Color de marca | Fondo | Texto | Titulares | Textos y cifras | Esquinas |
+|---|---|---|---|---|---|---|---|
+| Oscuro | Sesión (DAW) | Cian `#19C2C9` | Grafito `#0E1013` / `#1B1D21` | `#E9ECEF` | IBM Plex Sans Condensed 600, mayúsculas | IBM Plex Sans / IBM Plex Mono | Casi rectas (4 px) |
+| Clásico | Cursor | Violeta `#6D4AFF` (texto: `#5B3BE8`) | Papel `#FAFAFB` / `#FFFFFF` | `#17171C` | Space Grotesk 500/700 | Inter | Redondas (12–16 px) |
+| Vintage | Cinta | Ciruela `#6B2D5C` | Crema `#EDE3CF` / `#F7F1E3` | `#2A2024` | Fraunces 700 | DM Mono | Medias (10 px), contorno de 2 px |
+
+Todas las tipografías están en Google Fonts con licencia SIL Open Font License. Para usarlas en la app hay que empaquetar los archivos de fuente (también en el APK); no se ha hecho.
+
+## Colores de módulo
+
+No cambian. Siguen saliendo de `modules/theme_manager.py`. El color de marca se reserva para lo global (logo, Hub, barra del reproductor, búsqueda) y se eligió para no coincidir con ningún módulo:
+
+| Módulo | Familia |
+|---|---|
+| LyriCraft | amarillos / ámbar |
+| LaSelecta | naranjas |
+| StagePass | rojos |
+| Balance | verdes |
+| Roster | azules |
+
+## Logos
+
+Hay dos finalistas. **Falta elegir cuál es el principal.**
+
+| Logo | Qué es | Oscuro | Clásico | Vintage | Icono de app |
+|---|---|---|---|---|---|
+| **Clips** | Una «A» hecha con clips de arreglo de un DAW | [clips-oscuro.svg](logos/clips-oscuro.svg) | [clips-clasico.svg](logos/clips-clasico.svg) | [clips-vintage.svg](logos/clips-vintage.svg) | [icono-clips.svg](logos/icono-clips.svg) |
+| **Disco** | Una «A» dentro de la galleta de un vinilo | [disco-oscuro.svg](logos/disco-oscuro.svg) | [disco-clasico.svg](logos/disco-clasico.svg) | [disco-vintage.svg](logos/disco-vintage.svg) | [icono-disco.svg](logos/icono-disco.svg) |
+
+- Los símbolos tienen fondo transparente y lienzo de 64 × 64.
+- Los iconos de app son de 512 × 512 con fondo a sangre; el símbolo ocupa el 62 % central para caber en la zona segura del icono adaptativo de Android.
+- El icono de app es fijo: vive fuera de la app y no cambia con el modo.
+- El nombre se escribe «ArtistOS», con «OS» en el color de marca. No hay SVG del logotipo porque depende de fuentes que aún no están empaquetadas.
+
+### Pendiente de comprobar
+
+- A 24 px, las cinco barras de Clips quedan justas; puede hacer falta una versión de tres barras para el favicon.
+- Disco es redondo y puede quedar blando en el modo Oscuro; Clips es anguloso y puede chocar con las esquinas del modo Clásico.
+- No se ha probado ningún SVG dentro de Flet 0.25.0 ni como icono real de Android.
+
+## Direcciones descartadas
+
+De las cinco exploradas, se dejaron fuera como estilo principal:
+
+- **Sello**: solo tipográfico, en tinta y papel, sin color de marca.
+- **Bloque**: «A» maciza en fucsia sobre negro; el fucsia quedaba cerca del rojo de StagePass.
+
+## Reglas
+
+- Sin degradados, sombras ni texturas: todo debe poder dibujarse con contenedores planos de Flet.
+- El color de marca nunca sustituye al color de un módulo dentro de ese módulo.
