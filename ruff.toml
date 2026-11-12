@@ -1,0 +1,13 @@
+# Lint mínimo: solo errores reales (sintaxis y pyflakes).
+# Sin reglas de estilo y sin `ruff format`: no se reformatea el código existente.
+target-version = "py315"
+
+[lint]
+select = ["E9", "F"]
+
+# Deuda conocida al montar el CI (2026-11-12). Se ignora por archivo para no
+# tocar código de la app en el mismo cambio; quitar cada línea al limpiarla.
+[lint.per-file-ignores]
+"modules/laselecta.py" = ["F401", "F841"]
+"modules/stagepass.py" = ["F401"]
+"modules/test_laselecta_analysis.py" = ["F841"]
