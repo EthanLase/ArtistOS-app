@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Instalar ruff
+        run: python -m pip install ruff==0.17.5
+      - name: ruff check
+        run: python -m ruff check .
+
+  test:
+    name: Pruebas (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      # Las suites usan modules/fake_flet.py y solo la librería estándar:
+      # no hace falta instalar dependencias. Cada una va en su propio proceso
+      # porque la segunda sustituye módulos en sys.modules.
+      - name: Pruebas del reproductor
+        run: python -m unittest -v modules.test_player
+      - name: Pruebas del análisis de LaSelecta
+        run: python -m unittest -v modules.test_laselecta_analysis
