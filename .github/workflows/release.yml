@@ -1,10 +1,13 @@
 name: Release
 
-# Se dispara al subir un tag vX.Y.Z. Crea la Release en GitHub con las notas
-# generadas a partir de los commits desde el tag anterior.
+# Dos formas de lanzarlo:
+#  - Al subir un tag vX.Y.Z: crea la Release en GitHub con sus notas y le adjunta el APK.
+#  - A mano (pestaña Actions > Release > Run workflow): solo construye el APK y lo deja
+#    como artefacto descargable de la ejecución. No publica nada.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,6 +15,7 @@ permissions:
 jobs:
   release:
     name: Publicar release
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -32,3 +36,57 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --title "ArtistOS $GITHUB_REF_NAME" --notes-file notas.md --verify-tag
+
+  apk:
+    name: Construir APK de Android
+    needs: release
+    # Se ejecuta también en el lanzamiento manual, donde el trabajo anterior se omite.
+    if: ${{ always() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    env:
+      FLET_CLI_NO_RICH_OUTPUT: "1"
+    steps:
+      # Clon limpio: aquí no existen venv/ ni artist_os_data.json, así que el APK
+      # no puede llevar datos reales del usuario.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.24.5"
+          cache: true
+      # Python 3.12 para la herramienta de build (flet-cli 0.25.0 es de esa época).
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Instalar Flet y su herramienta de build
+        run: python -m pip install flet==0.25.0 flet-cli==0.25.0
+      - name: Construir el APK
+        run: flet build apk
+      - name: Nombrar el APK
+        id: apk
+        run: |
+          ls -la build/apk
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            nombre="ArtistOS-v${version}.apk"
+          else
+            nombre="ArtistOS-v${version}-${GITHUB_SHA::7}.apk"
+          fi
+          origen=$(ls build/apk/*.apk | head -n 1)
+          cp "$origen" "$nombre"
+          echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
+      - name: Guardar el APK como artefacto de la ejecución
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.apk.outputs.nombre }}
+          path: ${{ steps.apk.outputs.nombre }}
+          if-no-files-found: error
+      - name: Adjuntar el APK a la Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.nombre }}"
