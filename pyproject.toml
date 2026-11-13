@@ -1,0 +1,8 @@
+# Fuente única de la versión de ArtistOS.
+# `flet build` lee de aquí `project.version` como versión visible de la app.
+# No añadir `dependencies`: mientras no exista, `flet build` sigue usando
+# requirements.txt (comprobado en el código de flet-cli 0.25.0).
+[project]
+name = "artistos"
+version = "0.2.1"
+description = "Suite de gestión y producción para artistas musicales, hecha con Flet"
