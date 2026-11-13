@@ -97,7 +97,10 @@ jobs:
     needs: release
     # Igual que el APK: también corre en el lanzamiento manual.
     if: ${{ always() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
-    runs-on: windows-latest
+    # windows-2022 y no windows-latest: Flutter 3.24.5 necesita Visual Studio 2022 y
+    # no reconoce el de la imagen más nueva (falla con «could not find any instance
+    # of Visual Studio»).
+    runs-on: windows-2022
     defaults:
       run:
         shell: bash
