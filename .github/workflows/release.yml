@@ -1,9 +1,10 @@
 name: Release
 
 # Dos formas de lanzarlo:
-#  - Al subir un tag vX.Y.Z: crea la Release en GitHub con sus notas y le adjunta el APK.
-#  - A mano (pestaña Actions > Release > Run workflow): solo construye el APK y lo deja
-#    como artefacto descargable de la ejecución. No publica nada.
+#  - Al subir un tag vX.Y.Z: crea la Release en GitHub con sus notas y le adjunta el APK
+#    de Android y el .zip de la app de Windows.
+#  - A mano (pestaña Actions > Release > Run workflow): solo construye el APK y la app de Windows y los deja
+#    como artefactos descargables de la ejecución. No publica nada.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -90,3 +91,68 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.nombre }}"
+
+  windows:
+    name: Construir app de Windows
+    needs: release
+    # Igual que el APK: también corre en el lanzamiento manual.
+    if: ${{ always() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      FLET_CLI_NO_RICH_OUTPUT: "1"
+      # La consola de Windows no es UTF-8 por defecto y flet-cli escribe emojis.
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.24.5"
+          cache: true
+      # Misma versión de Python que lleva la app dentro: las dependencias con código
+      # nativo (numpy, librosa...) se instalan para la versión con la que se construye.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Instalar Flet y su herramienta de build
+        run: python -m pip install flet==0.25.0 flet-cli==0.25.0
+      # `flet build` solo lee requirements.txt. En escritorio hacen falta además los
+      # extras de LaSelecta (yt-dlp, numpy, librosa), así que se añaden aquí, solo para
+      # este build. flet-desktop se deja fuera: es el visor de desarrollo, la app
+      # construida no lo usa.
+      - name: Añadir las dependencias de escritorio
+        run: |
+          printf '\n' >> requirements.txt
+          grep -vE '^[[:space:]]*(#|-r|flet-desktop|$)' requirements-desktop.txt >> requirements.txt
+          cat requirements.txt
+      - name: Construir la app de Windows
+        run: flet build windows
+      - name: Nombrar el paquete
+        id: pkg
+        run: |
+          ls -la build/windows
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            nombre="ArtistOS-v${version}-windows"
+          else
+            nombre="ArtistOS-v${version}-${GITHUB_SHA::7}-windows"
+          fi
+          echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
+      # GitHub comprime el artefacto por su cuenta: se sube la carpeta tal cual.
+      - name: Guardar la app como artefacto de la ejecución
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pkg.outputs.nombre }}
+          path: build/windows
+          if-no-files-found: error
+      - name: Adjuntar el .zip a la Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd build/windows && 7z a -tzip "../../${{ steps.pkg.outputs.nombre }}.zip" .)
+          gh release upload "$GITHUB_REF_NAME" "${{ steps.pkg.outputs.nombre }}.zip"
