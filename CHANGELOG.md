@@ -1,0 +1,40 @@
+# Changelog
+
+Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
+
+
+## 0.2.1 - 2026-11-13
+
+### Funciones nuevas
+
+- **player:** volumen con silencio y modos de repetición; feat(laselecta): análisis de BPM/tonalidad/duración (202bdb6)
+
+### Correcciones
+
+- **laselecta:** quita el listener del reproductor al salir de la vista (522e786)
+
+### Build y CI
+
+- añade versión única en pyproject.toml y release automática por tag (d70f2d7)
+- quita spotdl de las dependencias de escritorio (034f1f7)
+- fija dependencias con lockfiles y añade instalación desde cero al CI (542313c)
+- añade GitHub Actions con ruff y las dos suites en Ubuntu y Windows (6ce6d2c)
+
+### Documentación
+
+- **branding:** añade la exploración de identidad visual y los logos finalistas (9eddf26)
+- marca el CI como verificado y actualiza la hoja de ruta (42fba64)
+- anota el arreglo del listener de LaSelecta (551d935)
+- aclara que el CI aún no se ha visto pasar en GitHub (c7f25f4)
+- añade objetivo de portfolio DevOps y hoja de ruta a CLAUDE.md (fd5dcfc)
+- añade CLAUDE.md; test: aísla las pruebas del JSON real (5be80cc)
+
+### Mantenimiento
+
+- **datos:** deja de versionar artist_os_data.json y añade semilla de ejemplo (d91e6a6)
+
+### Otros cambios
+
+- Versión asociada: v0.1.2 (Nueva funcionalidad de sincronización de directos por Tracklist en LaSelecta). (1821b15)
+- Actualización dereproductor unificado (679edfb)
+- v0.1.0: Actualización de módulos y estructura base. primera consolidacion de modulos (de1c676)
