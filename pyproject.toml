@@ -6,3 +6,31 @@
 name = "artistos"
 version = "0.2.1"
 description = "Suite de gestión y producción para artistas musicales, hecha con Flet"
+
+# --- Configuración de `flet build` (APK y escritorio) ---
+# Identificador de la app = org + "." + project.name -> io.github.ethanlase.artistos
+# No cambiarlo una vez instalada en un móvil: Android la trataría como otra app.
+[tool.flet]
+org = "io.github.ethanlase"
+product = "ArtistOS"
+
+# `flet build` empaqueta toda la carpeta del proyecto. Esto deja fuera lo que
+# nunca debe viajar dentro de la app: datos reales, entorno virtual y material de repo.
+[tool.flet.app]
+exclude = [
+    "venv",
+    ".venv",
+    ".git",
+    ".github",
+    ".vscode",
+    "docs",
+    "artist_os_data.json",
+    "artist_os_data.json.bak",
+    "cookies.txt",
+    "CLAUDE.md",
+    "CHANGELOG.md",
+]
+
+# ft.Audio (el reproductor) necesita su paquete Flutter en el build.
+[tool.flet.flutter]
+dependencies = ["flet_audio"]
