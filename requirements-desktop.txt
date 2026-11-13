@@ -1,6 +1,7 @@
 # Dependencias extra de LaSelecta en escritorio (descargas y análisis)
 -r requirements.txt
+# Runtime de escritorio de Flet: si falta, Flet lo descarga solo en el primer arranque
+flet-desktop==0.25.0
 yt-dlp
-spotdl
 numpy
 librosa

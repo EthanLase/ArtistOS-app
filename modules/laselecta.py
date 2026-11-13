@@ -2,7 +2,7 @@
 ArtistOS - LaSelecta (Beats & Descargas & Gig Sync)
 
 Pestañas:
-  1. Descargas   - YouTube / SoundCloud (yt-dlp) y Spotify (spotdl).
+  1. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp).
   2. Biblioteca  - búsqueda, orden (incl. rueda Camelot), análisis BPM/tonalidad, editor de género.
   3. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
   4. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
