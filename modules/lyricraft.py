@@ -4,12 +4,15 @@ import threading
 import flet as ft
 from modules import data_store as ds
 from modules import library_ops as lo
+from modules import applog
 from modules.player import get_player
 from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import (
     is_desktop, open_with_system, register_cleanup, snack,
     btn, field, build_appbar, form_dialog, confirm_dialog,
 )
+
+_log = applog.get_logger("lyricraft")
 
 ALIGN_MAP = {
     "Izquierda": ft.TextAlign.LEFT,
@@ -48,7 +51,7 @@ class MetronomeController:
         try:
             self.led.update()
         except Exception:
-            pass
+            _log.debug("No se pudo refrescar el led del metrónomo", exc_info=True)
 
     def toggle(self):
         if self.running:
@@ -66,6 +69,7 @@ class MetronomeController:
             try:
                 self.led.update()
             except Exception:
+                _log.debug("El led del metrónomo ya no está en pantalla", exc_info=True)
                 self.running = False  # el control ya no está en pantalla
                 break
             next_t += 60.0 / self._bpm()
@@ -208,7 +212,7 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
         try:
             play_btn.update()
         except Exception:
-            pass
+            _log.debug("No se pudo refrescar el botón de play", exc_info=True)
 
     def stop_audio():
         # El reproductor es global: cambiar de tema NO corta la música; solo se refresca el botón
@@ -642,7 +646,7 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
                 try:
                     c.update()
                 except Exception:
-                    pass
+                    _log.debug("No se pudo refrescar un control", exc_info=True)
 
         what_dd.on_change = lambda ev: build_destinations()
         build_destinations(update=False)
@@ -812,7 +816,7 @@ def build_lyricraft_view(page: ft.Page, file_picker: ft.FilePicker):
         try:
             flush_pending()
         except Exception:
-            pass
+            _log.warning("No se pudo guardar la letra pendiente al salir de la vista", exc_info=True)
 
     register_cleanup(page, cleanup)
 

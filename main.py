@@ -2,6 +2,7 @@ import flet as ft
 from modules import data_store
 from modules.theme_manager import get_theme_mode, get_theme_colors
 from modules.player import get_player
+from modules import applog
 from modules.hub import build_hub_view
 from modules.lyricraft import build_lyricraft_view
 from modules.laselecta import build_laselecta_view
@@ -9,6 +10,8 @@ from modules.stagepass import build_stagepass_view
 from modules.balance import build_balance_view
 from modules.roster import build_roster_view
 from modules.settings import build_settings_view
+
+_log = applog.get_logger("main")
 
 # Ruta -> constructor de vista. El Hub siempre es la vista base de la pila.
 ROUTES = {
@@ -30,6 +33,8 @@ def main(page: ft.Page):
     page.title = "ArtistOS - Mobile & PC Suite"
     page.padding = 0
     page.data = {"cleanups": []}  # funciones a ejecutar al salir de cada vista
+    applog.setup()  # a partir de aquí los errores quedan en logs/artistos.log
+    _log.info("Sesión iniciada (plataforma: %s)", getattr(page, "platform", "?"))
 
     data_store.get_data()  # carga única de datos
     player = get_player(page)  # reproductor global: sobrevive a los cambios de módulo
@@ -42,7 +47,7 @@ def main(page: ft.Page):
             try:
                 fn()
             except Exception:
-                pass
+                _log.warning("Falló una función de limpieza de la vista", exc_info=True)
         page.data["cleanups"].clear()
         page.on_resized = None
         file_picker.on_result = None
