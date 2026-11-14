@@ -476,6 +476,151 @@ class ControlRoomTest(unittest.TestCase):
         self.button("Ficha").on_click(None)
         self.assertEqual(self.page.snacks(), ["Crea un álbum primero."])
 
+    # ------------------------------------------------------------ equipo del proyecto (tarea 5)
+    CONTACTS = [{"id": "c_juan", "name": "Juan", "role": "Beatmaker"},
+                {"id": "c_ana", "name": "Ana", "role": "Diseñadora"}]
+
+    def write_with_team(self, team_a=None, contacts=None):
+        data = sample_data()
+        data["contacts"] = self.CONTACTS if contacts is None else contacts
+        if team_a is not None:
+            data["projects"][0]["team"] = team_a
+        self.write(data)
+
+    def open_team(self):
+        self.button("Equipo").on_click(None)
+        dlg = self.last_dialog()
+        (self.team_proj_dd, self.members_col, _div, self.add_dd, self.role_in,
+         self.add_btn, self.team_hint) = dlg.content.controls
+        return dlg
+
+    def member_rows(self):
+        return [r for r in self.members_col.controls if type(r).__name__ == "Row"]
+
+    def member_names(self):
+        return [r.controls[0].value for r in self.member_rows()]
+
+    def add_member(self, cid, role=None):
+        self.add_dd.value = cid
+        self.add_dd.on_change(types.SimpleNamespace(control=self.add_dd))
+        if role is not None:
+            self.role_in.value = role
+        self.add_btn.on_click(None)
+
+    def saved_team(self, idx=0):
+        return self.on_disk()["projects"][idx].get("team")
+
+    def test_anadir_persona_con_rol_propio_del_proyecto(self):
+        self.write_with_team()
+        self.build()
+        self.open_team()
+        self.assertEqual(self.member_names(), [])
+        self.add_dd.value = "c_juan"
+        self.add_dd.on_change(types.SimpleNamespace(control=self.add_dd))
+        self.assertEqual(self.role_in.value, "Beatmaker")  # se propone el rol de Roster
+        self.role_in.value = "Mezcla"
+        self.add_btn.on_click(None)
+        self.assertEqual(self.member_names(), ["Juan"])
+        self.assertEqual([o[2]["key"] for o in self.add_dd.options], ["c_ana"])  # ya no se ofrece a Juan
+        self.accept_dialog()
+        self.assertEqual(self.saved_team(), [{"contact_id": "c_juan", "role": "Mezcla"}])
+        self.assertIn("Equipo guardado.", self.page.snacks())
+
+    def test_rol_vacio_usa_el_de_roster(self):
+        self.write_with_team()
+        self.build()
+        self.open_team()
+        self.add_member("c_ana", role="  ")
+        self.accept_dialog()
+        self.assertEqual(self.saved_team(), [{"contact_id": "c_ana", "role": "Diseñadora"}])
+
+    def test_no_se_puede_anadir_dos_veces_ni_sin_elegir(self):
+        self.write_with_team()
+        self.build()
+        self.open_team()
+        self.add_member("c_juan")
+        self.add_dd.value = "c_juan"  # forzado: el desplegable ya no lo ofrece
+        self.add_btn.on_click(None)
+        self.assertEqual(self.team_hint.value, "Ya está en el equipo.")
+        self.add_dd.value = None
+        self.add_btn.on_click(None)
+        self.assertEqual(self.team_hint.value, "Elige un contacto.")
+        self.assertEqual(self.member_names(), ["Juan"])
+
+    def test_editar_rol_y_quitar_persona(self):
+        self.write_with_team([{"contact_id": "c_juan", "role": "Mezcla"}, {"contact_id": "c_ana", "role": "Portada"}])
+        self.build()
+        self.open_team()
+        self.assertEqual(self.member_names(), ["Juan", "Ana"])
+        role_field = self.member_rows()[0].controls[1]
+        self.assertEqual(role_field.value, "Mezcla")
+        role_field.on_change(types.SimpleNamespace(control=types.SimpleNamespace(value="Máster")))
+        self.member_rows()[1].controls[2].on_click(None)
+        self.assertEqual(self.member_names(), ["Juan"])
+        self.accept_dialog()
+        self.assertEqual(self.saved_team(), [{"contact_id": "c_juan", "role": "Máster"}])
+
+    def test_contactos_que_ya_no_existen_se_ignoran_y_se_limpian_al_guardar(self):
+        self.write_with_team([{"contact_id": "c_borrado", "role": "Fantasma"},
+                              {"contact_id": "c_juan", "role": "Mezcla"}, "basura"])
+        self.build()
+        self.open_team()
+        self.assertEqual(self.member_names(), ["Juan"])
+        self.accept_dialog()
+        self.assertEqual(self.saved_team(), [{"contact_id": "c_juan", "role": "Mezcla"}])
+
+    def test_cambiar_de_proyecto_conserva_el_equipo_de_cada_uno(self):
+        self.write_with_team()
+        self.build()
+        self.open_team()
+        self.add_member("c_juan", "Mezcla")
+        self.team_proj_dd.value = "1"
+        self.team_proj_dd.on_change(types.SimpleNamespace(control=self.team_proj_dd))
+        self.assertEqual(self.member_names(), [])
+        self.add_member("c_juan", "Productor")
+        self.team_proj_dd.value = "0"
+        self.team_proj_dd.on_change(types.SimpleNamespace(control=self.team_proj_dd))
+        self.assertEqual(self.member_names(), ["Juan"])
+        self.accept_dialog()
+        self.assertEqual(self.saved_team(0), [{"contact_id": "c_juan", "role": "Mezcla"}])
+        self.assertEqual(self.saved_team(1), [{"contact_id": "c_juan", "role": "Productor"}])
+
+    def test_sin_contactos_o_con_todos_ya_en_el_equipo(self):
+        self.write_with_team(contacts=[])
+        self.build()
+        self.open_team()
+        self.assertEqual(self.team_hint.value, "No hay contactos: añádelos en Roster.")
+        self.assertTrue(self.add_btn.disabled)
+        self.write_with_team([{"contact_id": "c_juan", "role": "x"}, {"contact_id": "c_ana", "role": "y"}])
+        self.build()
+        self.open_team()
+        self.assertEqual(self.team_hint.value, "Todos los contactos de Roster ya están en este equipo.")
+        self.assertTrue(self.add_dd.disabled)
+
+    def test_equipo_sin_proyectos(self):
+        self.write({"projects": [], "contacts": self.CONTACTS})
+        self.build()
+        self.button("Equipo").on_click(None)
+        self.assertEqual(self.page.snacks(), ["Crea un álbum primero."])
+
+
+class TeamRowsTest(unittest.TestCase):
+    CONTACTS = [{"id": "a", "name": "Ana", "role": "Diseñadora"}, {"id": "j", "name": "Juan", "role": "Beatmaker"}]
+
+    def test_resuelve_nombres_y_roles(self):
+        proj = {"team": [{"contact_id": "j", "role": "Mezcla"}, {"contact_id": "a", "role": ""}]}
+        self.assertEqual(pr.team_rows(proj, self.CONTACTS),
+                         [("j", "Juan", "Mezcla"), ("a", "Ana", "Diseñadora")])
+
+    def test_ignora_huerfanos_duplicados_y_basura(self):
+        proj = {"team": [{"contact_id": "x"}, {"contact_id": "j", "role": "A"}, {"contact_id": "j", "role": "B"},
+                         "texto", None, {"role": "sin id"}]}
+        self.assertEqual(pr.team_rows(proj, self.CONTACTS), [("j", "Juan", "A")])
+
+    def test_team_ausente_o_que_no_es_lista(self):
+        for proj in ({}, {"team": None}, {"team": "c_juan"}, {"team": {"contact_id": "j"}}):
+            self.assertEqual(pr.team_rows(proj, self.CONTACTS), [], proj)
+
 
 class ProjectCardHelpersTest(unittest.TestCase):
     """Validación de la fecha y resumen del árbol, sin interfaz."""

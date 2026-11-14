@@ -38,6 +38,27 @@ def parse_target_date(text):
     return text, None
 
 
+def team_rows(proj, contacts):
+    """Equipo del proyecto listo para mostrar: [(contact_id, nombre, rol)].
+
+    Ignora los contactos que ya no existen en Roster y las entradas mal formadas. Un rol vacío
+    toma el rol general del contacto en Roster.
+    """
+    team = proj.get("team")
+    if not isinstance(team, list):
+        return []
+    by_id = {c.get("id"): c for c in contacts}
+    rows, seen = [], set()
+    for member in team:
+        cid = member.get("contact_id") if isinstance(member, dict) else None
+        contact = by_id.get(cid)
+        if contact is None or cid in seen:
+            continue
+        seen.add(cid)
+        rows.append((cid, contact.get("name", "Contacto"), (member.get("role") or "").strip() or contact.get("role", "")))
+    return rows
+
+
 def project_summary(proj):
     """Línea corta para el árbol: «Estado · AAAA-MM-DD»."""
     return " · ".join(x for x in (proj.get("status") or "", proj.get("target_date") or "") if x)
@@ -443,12 +464,127 @@ def build_producer_tab(page: ft.Page, theme, state):
         form_dialog(page, theme, "Ficha del proyecto",
                     [proj_dd, status_in, ft.Row([date_in, calendar_btn], spacing=4), notes_in], "Guardar", ok)
 
+    # ------------------------------------------------------------ equipo del proyecto (tarea 5)
+    def open_team_dialog(e=None):
+        projects = data["projects"]
+        if not projects:
+            snack(page, "Crea un álbum primero.")
+            return
+        flush_pending()
+        contacts = data["contacts"]
+        by_id = {c.get("id"): c for c in contacts}
+        shown = {"idx": current["proj_idx"] if 0 <= current["proj_idx"] < len(projects) else 0}
+        drafts = {}  # índice de proyecto -> [{"contact_id", "role"}] editado en este diálogo
+
+        def default_role(cid):
+            return by_id.get(cid, {}).get("role") or "Colaborador"
+
+        def members(idx):
+            if idx not in drafts:
+                drafts[idx] = [{"contact_id": cid, "role": role}
+                               for cid, _name, role in team_rows(projects[idx], contacts)]
+            return drafts[idx]
+
+        proj_dd = ft.Dropdown(
+            label="Proyecto", value=str(shown["idx"]),
+            options=[ft.dropdown.Option(key=str(i), text=p.get("name", "Álbum")) for i, p in enumerate(projects)],
+            bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
+        members_col = ft.Column(spacing=4)
+        add_dd = ft.Dropdown(label="Contacto de Roster", bgcolor=theme["dropdown_bg"], color=theme["text_primary"],
+                             border_color=theme["border_color"])
+        role_in = field(theme, "Mezcla, Portada, Productor...", label="Rol en este proyecto")
+        hint = ft.Text("", size=12, color=theme["text_secondary"])
+
+        def refresh_inputs():
+            for c in (proj_dd, members_col, add_dd, role_in, add_btn, hint):
+                try:
+                    c.update()
+                except Exception:
+                    _log.debug("No se pudo refrescar el diálogo de equipo", exc_info=True)
+
+        def set_role(member, value):
+            member["role"] = value or ""
+
+        def remove(cid):
+            drafts[shown["idx"]][:] = [m for m in members(shown["idx"]) if m["contact_id"] != cid]
+            render()
+            refresh_inputs()
+
+        def render():
+            team = members(shown["idx"])
+            members_col.controls = [
+                ft.Row([
+                    ft.Text(by_id[m["contact_id"]].get("name", "Contacto"), width=120, max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS, color=theme["text_primary"]),
+                    field(theme, default_role(m["contact_id"]), value=m["role"], expand=True, dense=True,
+                          on_change=lambda ev, m=m: set_role(m, ev.control.value)),
+                    ft.IconButton(ft.Icons.PERSON_REMOVE, icon_color=theme["danger"], tooltip="Quitar del equipo",
+                                  on_click=lambda ev, cid=m["contact_id"]: remove(cid)),
+                ], spacing=4)
+                for m in team
+            ] or [ft.Text("Nadie en el equipo todavía.", size=12, italic=True, color=theme["text_secondary"])]
+            in_team = {m["contact_id"] for m in team}
+            free = [c for c in contacts if c.get("id") not in in_team]
+            add_dd.options = [ft.dropdown.Option(key=c["id"], text=f"{c.get('name', 'Contacto')} ({c.get('role', '')})")
+                              for c in free]
+            add_dd.value = None
+            role_in.value = ""
+            add_dd.disabled = role_in.disabled = add_btn.disabled = not free
+            if not contacts:
+                hint.value = "No hay contactos: añádelos en Roster."
+            elif not free:
+                hint.value = "Todos los contactos de Roster ya están en este equipo."
+            else:
+                hint.value = ""
+
+        def on_project(ev):
+            shown["idx"] = int(proj_dd.value)
+            render()
+            refresh_inputs()
+
+        def on_contact(ev):
+            if add_dd.value:
+                role_in.value = default_role(add_dd.value)  # se puede cambiar por el de este proyecto
+                refresh_inputs()
+
+        def on_add(ev):
+            cid = add_dd.value
+            if not cid or cid not in by_id:
+                hint.value = "Elige un contacto."
+                refresh_inputs()
+                return
+            if any(m["contact_id"] == cid for m in members(shown["idx"])):
+                hint.value = "Ya está en el equipo."
+                refresh_inputs()
+                return
+            members(shown["idx"]).append({"contact_id": cid, "role": (role_in.value or "").strip()})
+            render()
+            refresh_inputs()
+
+        proj_dd.on_change = on_project
+        add_dd.on_change = on_contact
+        add_btn = btn(theme, "Añadir al equipo", ft.Icons.PERSON_ADD, on_add)
+
+        def ok():
+            for idx, team in drafts.items():
+                projects[idx]["team"] = [{"contact_id": m["contact_id"],
+                                          "role": (m["role"] or "").strip() or default_role(m["contact_id"])}
+                                         for m in team]
+            ds.save_data()
+            snack(page, "Equipo guardado.")
+
+        render()
+        form_dialog(page, theme, "Equipo del proyecto",
+                    [proj_dd, members_col, ft.Divider(height=8, color=theme["border_color"]),
+                     add_dd, role_in, add_btn, hint], "Guardar", ok, width=440)
+
     small = dict(height=36)
     hier_buttons = ft.Row([
         btn(theme, "+ Álbum", ft.Icons.CREATE_NEW_FOLDER, add_album, **small),
         btn(theme, "+ Carpeta", ft.Icons.FOLDER, add_folder, **small),
         btn(theme, "+ Tema", ft.Icons.NOTE_ADD, add_track, **small),
         btn(theme, "Ficha", ft.Icons.INFO_OUTLINE, open_project_card, bgcolor=theme["neutral_btn"], **small),
+        btn(theme, "Equipo", ft.Icons.GROUPS, open_team_dialog, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Renombrar", ft.Icons.EDIT, rename_item, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Mover", ft.Icons.DRIVE_FILE_MOVE, move_item, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Eliminar tema", ft.Icons.DELETE, delete_track, bgcolor=theme["danger"], **small),
