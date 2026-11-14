@@ -246,8 +246,7 @@ class ControlRoomTest(unittest.TestCase):
     def test_eliminar_el_ultimo_tema_deja_seleccionado_el_anterior(self):
         self.build()
         self.track_tile("Outro").on_click(None)
-        self.button("Eliminar tema").on_click(None)
-        self.accept_dialog()
+        self.delete("trk")
         self.assertEqual(self.title_field.value, "Intro")
         self.assertNotIn("Outro", self.tree_titles())
 
@@ -258,20 +257,108 @@ class ControlRoomTest(unittest.TestCase):
         self.assertTrue(self.lyrics_field.disabled)
         self.assertEqual(self.tree_titles(), [])
         self.button("+ Tema").on_click(None)
-        self.button("Eliminar tema").on_click(None)
+        self.button("Eliminar").on_click(None)
         self.button("Mover").on_click(None)
         self.change_tab(cr.TAB_LYRICRAFT)
-        self.assertEqual(self.page.snacks(), ["Crea un álbum primero.", "No hay ningún tema seleccionado.",
+        self.assertEqual(self.page.snacks(), ["Crea un álbum primero.", "No hay nada que eliminar.",
                                               "No hay ningún álbum."])
 
     def test_eliminar_el_unico_tema_deja_el_editor_vacio(self):
         self.write({"projects": [{"id": "p", "name": "P", "tracks": [{"title": "Solo"}], "subfolders": []}]})
         self.build()
         self.track_tile("Solo").on_click(None)
-        self.button("Eliminar tema").on_click(None)
-        self.accept_dialog()
+        self.delete("trk")
         self.assertTrue(self.lyrics_field.disabled)
         self.assertEqual(self.tree_titles(), [])
+
+    # ------------------------------------------------------------ eliminar (tarea 6)
+    def open_delete(self):
+        self.button("Eliminar").on_click(None)
+        dlg = self.last_dialog()
+        self.what_dd = dlg.content.controls[0]
+        return dlg
+
+    def delete(self, key, confirm=True):
+        """Elige qué eliminar, pulsa «Continuar» y, si confirm, «Eliminar» en la confirmación."""
+        self.open_delete()
+        self.what_dd.value = key
+        self.accept_dialog()
+        confirm_dlg = self.last_dialog()
+        if confirm:
+            confirm_dlg.actions[1].on_click(None)
+        return confirm_dlg
+
+    def album_titles(self):
+        return [c.title.value for c in self.tree().controls if type(c).__name__ == "ExpansionTile"]
+
+    def test_el_desplegable_ofrece_tema_carpeta_y_todos_los_albumes(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)
+        self.open_delete()
+        self.assertEqual([o[2]["key"] for o in self.what_dd.options], ["trk", "sub", "proj:0", "proj:1"])
+        self.assertEqual(self.what_dd.value, "trk")
+        self.assertEqual([o[2]["text"] for o in self.what_dd.options],
+                         ["Tema: Demo 1", "Carpeta: Demos (1 tema)", "Álbum: Álbum A (3 temas)",
+                          "Álbum: Single B (0 temas)"])
+
+    def test_sin_tema_seleccionado_solo_ofrece_albumes(self):
+        self.write({"projects": [{"id": "p", "name": "P", "tracks": [], "subfolders": []}]})
+        self.build()
+        self.open_delete()
+        self.assertEqual([o[2]["key"] for o in self.what_dd.options], ["proj:0"])
+
+    def test_la_confirmacion_avisa_de_las_letras_que_se_pierden(self):
+        self.build()
+        dlg = self.delete("proj:0", confirm=False)
+        self.assertIn("«Álbum A» (3 temas)? Se perderán 2 letras.", dlg.content.value)
+        self.assertIn("no se borran", dlg.content.value)
+        self.assertEqual(len(self.on_disk()["projects"]), 2)  # sin confirmar no se borra nada
+
+    def test_eliminar_carpeta_pasa_sus_temas_a_la_raiz_y_sigue_en_el_mismo_tema(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)
+        self.type_lyrics("letra sin guardar")
+        dlg = self.delete("sub", confirm=False)
+        self.assertIn("Sus temas (1 tema) pasan a la raíz", dlg.content.value)
+        dlg.actions[1].on_click(None)
+        proj = self.on_disk()["projects"][0]
+        self.assertEqual(proj["subfolders"], [])
+        self.assertEqual([t["title"] for t in proj["tracks"]], ["Intro", "Outro", "Demo 1"])
+        self.assertEqual(proj["tracks"][2]["lyrics"], "letra sin guardar")
+        self.assertEqual(self.title_field.value, "Demo 1")
+        self.assertEqual(self.lyrics_field.value, "letra sin guardar")
+        self.assertIn("Carpeta «Demos» eliminada. 1 tema pasa a la raíz.", self.page.snacks())
+
+    def test_eliminar_el_album_seleccionado_pasa_al_anterior(self):
+        self.build()
+        self.track_tile("Intro").on_click(None)
+        self.delete("proj:1")  # otro álbum: la selección no se mueve
+        self.assertEqual(self.album_titles(), ["Álbum A"])
+        self.assertEqual(self.title_field.value, "Intro")
+        self.delete("proj:0")  # el último que queda
+        self.assertEqual(self.on_disk()["projects"], [])
+        self.assertEqual(self.tree_titles(), [])
+        self.assertTrue(self.lyrics_field.disabled)
+        self.assertEqual(self.track_dd.options, [])
+
+    def test_eliminar_un_album_anterior_mantiene_el_tema_seleccionado(self):
+        data = sample_data()
+        data["projects"].reverse()  # Single B primero, Álbum A después
+        self.write(data)
+        self.build()
+        self.track_tile("Outro").on_click(None)
+        self.delete("proj:0")
+        self.assertEqual(self.album_titles(), ["Álbum A"])
+        self.assertEqual(self.title_field.value, "Outro")
+        self.assertEqual(self.lyrics_field.value, "barra final")
+
+    def test_eliminar_el_album_abierto_desde_el_hub_lo_olvida(self):
+        ds.STATE["project_id"] = "proj_b"
+        self.build()
+        self.delete("proj:0")
+        self.assertEqual(ds.STATE["project_id"], "proj_b")
+        self.delete("proj:0")
+        self.assertIsNone(ds.STATE["project_id"])
 
     # ------------------------------------------------------------ selector de tema (tarea 3)
     def side_tiles(self):
@@ -645,6 +732,67 @@ class ProjectCardHelpersTest(unittest.TestCase):
                          "Mezcla · 2027-03-01")
         self.assertEqual(pr.project_summary({"status": "Activo", "target_date": ""}), "Activo")
         self.assertEqual(pr.project_summary({}), "")
+
+
+class DeleteHelpersTest(unittest.TestCase):
+    """Índices de la selección tras eliminar, sin interfaz."""
+
+    @staticmethod
+    def sel(p, s, t):
+        return {"proj_idx": p, "sub_idx": s, "trk_idx": t}
+
+    def test_quitar_album_ajusta_la_seleccion(self):
+        for p_idx, before, after in [
+            (2, self.sel(1, 0, 3), self.sel(1, 0, 3)),        # posterior: no cambia
+            (0, self.sel(1, 0, 3), self.sel(0, 0, 3)),        # anterior: baja un índice
+            (1, self.sel(1, 0, 3), self.sel(0, None, 0)),     # el seleccionado: pasa al anterior
+            (0, self.sel(0, None, 2), self.sel(0, None, 0)),  # el primero: pasa al nuevo primero
+        ]:
+            projects = [{"name": "A"}, {"name": "B"}, {"name": "C"}]
+            gone = pr.remove_album(projects, before, p_idx)
+            self.assertEqual(before, after, p_idx)
+            self.assertNotIn(gone, projects)
+
+    def test_quitar_el_ultimo_album_deja_la_lista_vacia(self):
+        projects, current = [{"name": "A"}], self.sel(0, 1, 4)
+        pr.remove_album(projects, current, 0)
+        self.assertEqual((projects, current), ([], self.sel(0, None, 0)))
+
+    def proj(self):
+        return {"tracks": [{"title": "r1"}],
+                "subfolders": [{"name": "X", "tracks": [{"title": "x1"}, {"title": "x2"}]},
+                               {"name": "Y", "tracks": [{"title": "y1"}]},
+                               {"name": "Vacía", "tracks": []}]}
+
+    def test_quitar_carpeta_con_el_tema_seleccionado(self):
+        proj, current = self.proj(), self.sel(0, 0, 1)
+        self.assertEqual(pr.remove_folder(proj, current, 0, selected_here=True), 2)
+        self.assertEqual([t["title"] for t in proj["tracks"]], ["r1", "x1", "x2"])
+        self.assertEqual(current, self.sel(0, None, 2))  # sigue en x2
+        self.assertEqual([s["name"] for s in proj["subfolders"]], ["Y", "Vacía"])
+
+    def test_quitar_carpeta_anterior_o_posterior_a_la_seleccionada(self):
+        proj, current = self.proj(), self.sel(0, 1, 0)
+        pr.remove_folder(proj, current, 0, selected_here=True)
+        self.assertEqual(current, self.sel(0, 0, 0))  # Y pasa a ser la 0
+        pr.remove_folder(proj, current, 1, selected_here=True)  # la vacía, posterior
+        self.assertEqual(current, self.sel(0, 0, 0))
+        self.assertEqual(proj["subfolders"][0]["tracks"][0]["title"], "y1")
+
+    def test_quitar_carpeta_vacia_seleccionada_o_de_otro_album(self):
+        proj, current = self.proj(), self.sel(0, 2, 0)
+        self.assertEqual(pr.remove_folder(proj, current, 2, selected_here=True), 0)
+        self.assertEqual(current, self.sel(0, None, 0))
+        current = self.sel(3, 0, 1)
+        pr.remove_folder(proj, current, 0, selected_here=False)
+        self.assertEqual(current, self.sel(3, 0, 1))
+
+    def test_singular_y_plural(self):
+        self.assertEqual([pr.count_text(n, "tema", "temas") for n in (0, 1, 2)], ["0 temas", "1 tema", "2 temas"])
+
+    def test_contar_letras(self):
+        tracks = [{"lyrics": "a"}, {"lyrics": "  "}, {}, {"lyrics": None}]
+        self.assertEqual(pr.lyrics_count(tracks), 1)
 
 
 class TrackChoicesTest(unittest.TestCase):

@@ -59,6 +59,53 @@ def team_rows(proj, contacts):
     return rows
 
 
+def all_tracks(proj):
+    """Temas de la raíz y de todas las carpetas del álbum."""
+    return proj["tracks"] + [t for sub in proj["subfolders"] for t in sub["tracks"]]
+
+
+def count_text(n, one, many):
+    """«1 tema», «3 temas»."""
+    return f"{n} {one if n == 1 else many}"
+
+
+def lyrics_count(tracks):
+    """Cuántos de esos temas tienen letra (se perderían al borrarlos)."""
+    return sum(1 for t in tracks if (t.get("lyrics") or "").strip())
+
+
+def remove_album(projects, current, p_idx):
+    """Quita el álbum p_idx y deja `current` apuntando a algo válido (o a nada).
+
+    La selección se queda donde estaba si era otro álbum (ajustando el índice) y pasa al
+    álbum anterior si era este. Devuelve el álbum quitado.
+    """
+    proj = projects.pop(p_idx)
+    sel = current["proj_idx"]
+    if sel > p_idx:
+        current["proj_idx"] = sel - 1
+    elif sel == p_idx:
+        current.update(proj_idx=max(0, p_idx - 1), sub_idx=None, trk_idx=0)
+    return proj
+
+
+def remove_folder(proj, current, s_idx, selected_here):
+    """Quita la carpeta s_idx del álbum y pasa sus temas al final de la raíz.
+
+    `selected_here` indica si la selección está en este álbum. Si estaba dentro de la carpeta,
+    sigue en el mismo tema, ahora en la raíz. Devuelve cuántos temas se movieron.
+    """
+    sub = proj["subfolders"].pop(s_idx)
+    base = len(proj["tracks"])
+    proj["tracks"].extend(sub["tracks"])
+    if selected_here and current["sub_idx"] is not None:
+        if current["sub_idx"] == s_idx:
+            current.update(sub_idx=None, trk_idx=base + current["trk_idx"] if sub["tracks"] else 0)
+        elif current["sub_idx"] > s_idx:
+            current["sub_idx"] -= 1
+    return len(sub["tracks"])
+
+
 def project_summary(proj):
     """Línea corta para el árbol: «Estado · AAAA-MM-DD»."""
     return " · ".join(x for x in (proj.get("status") or "", proj.get("target_date") or "") if x)
@@ -352,23 +399,78 @@ def build_producer_tab(page: ft.Page, theme, state):
 
         form_dialog(page, theme, "Mover", [what_dd, dest_dd, hint], "Mover", ok)
 
-    def delete_track(e=None):
-        trk = get_current_track()
-        if not trk:
-            snack(page, "No hay ningún tema seleccionado.")
+    def delete_item(e=None):
+        """Elimina el tema seleccionado, su carpeta o cualquier álbum (tarea 6).
+
+        Las letras solo viven en el JSON: borrar un tema o un álbum las pierde. Los archivos del
+        disco no se tocan nunca. Una carpeta no borra temas: los pasa a la raíz del álbum.
+        """
+        projects = data["projects"]
+        if not projects:
+            snack(page, "No hay nada que eliminar.")
             return
+        flush_pending()
+        proj = get_current_project()
+        trk = get_current_track()
+        s_idx = current["sub_idx"]
+        sub = proj["subfolders"][s_idx] if proj and s_idx is not None and 0 <= s_idx < len(proj["subfolders"]) \
+            else None
 
-        def do_delete():
-            tracks = get_track_list()
-            tracks.remove(trk)
-            current["trk_idx"] = max(0, current["trk_idx"] - 1)
+        targets = {}  # clave -> (texto del desplegable, texto de confirmación)
+        if trk:
+            lost = " Su letra se perderá." if lyrics_count([trk]) else ""
+            targets["trk"] = (f"Tema: {trk.get('title', 'Tema')}",
+                              f"¿Eliminar el tema «{trk.get('title', 'Tema')}»?{lost}")
+        if sub:
+            n = count_text(len(sub["tracks"]), "tema", "temas")
+            moved = f" Sus temas ({n}) pasan a la raíz de «{proj.get('name', 'Álbum')}», con sus letras." \
+                if sub["tracks"] else " Está vacía."
+            targets["sub"] = (f"Carpeta: {sub.get('name', 'Carpeta')} ({n})",
+                              f"¿Eliminar la carpeta «{sub.get('name', 'Carpeta')}»?{moved}")
+        for p_i, p in enumerate(projects):
+            tracks = all_tracks(p)
+            n = count_text(len(tracks), "tema", "temas")
+            with_lyrics = lyrics_count(tracks)
+            lost = f" Se perderán {count_text(with_lyrics, 'letra', 'letras')}." if with_lyrics else ""
+            targets[f"proj:{p_i}"] = (f"Álbum: {p.get('name', 'Álbum')} ({n})",
+                                      f"¿Eliminar el álbum «{p.get('name', 'Álbum')}» ({n})?{lost}")
+
+        what_dd = ft.Dropdown(label="Qué eliminar", value=next(iter(targets)),
+                              options=[ft.dropdown.Option(key=k, text=v[0]) for k, v in targets.items()],
+                              bgcolor=theme["dropdown_bg"], color=theme["text_primary"],
+                              border_color=theme["border_color"])
+        hint = ft.Text("Los archivos del disco (beats, proyectos del DAW) no se borran.", size=12,
+                       color=theme["text_secondary"])
+
+        def do_delete(key):
+            if key == "trk":
+                get_track_list().remove(trk)
+                current["trk_idx"] = max(0, current["trk_idx"] - 1)
+                msg = f"Tema «{trk.get('title', 'Tema')}» eliminado."
+            elif key == "sub":
+                moved = remove_folder(proj, current, s_idx, selected_here=True)
+                msg = f"Carpeta «{sub.get('name', 'Carpeta')}» eliminada."
+                if moved:
+                    msg += f" {count_text(moved, 'tema pasa', 'temas pasan')} a la raíz."
+            else:
+                gone = remove_album(projects, current, int(key.split(":")[1]))
+                if ds.STATE.get("project_id") == gone.get("id"):
+                    ds.STATE["project_id"] = None  # el Hub ya no puede volver a abrirlo
+                msg = f"Álbum «{gone.get('name', 'Álbum')}» eliminado."
             ds.save_data()
-            render_tree()
+            state.tree_changed()
             update_editor_fields()
+            snack(page, msg)
 
-        confirm_dialog(page, theme, "Eliminar tema",
-                       f"¿Eliminar «{trk.get('title')}» del proyecto? Los archivos del disco no se borran.",
-                       do_delete)
+        def ok():
+            key = what_dd.value
+            if key not in targets:
+                return False
+            confirm_dialog(page, theme, "Eliminar",
+                           targets[key][1] + " Los archivos del disco no se borran.",
+                           lambda: do_delete(key))
+
+        form_dialog(page, theme, "Eliminar", [what_dd, hint], "Continuar", ok)
 
     # ------------------------------------------------------------ layout
     # ------------------------------------------------------------ ficha del proyecto (tarea 4)
@@ -587,7 +689,7 @@ def build_producer_tab(page: ft.Page, theme, state):
         btn(theme, "Equipo", ft.Icons.GROUPS, open_team_dialog, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Renombrar", ft.Icons.EDIT, rename_item, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Mover", ft.Icons.DRIVE_FILE_MOVE, move_item, bgcolor=theme["neutral_btn"], **small),
-        btn(theme, "Eliminar tema", ft.Icons.DELETE, delete_track, bgcolor=theme["danger"], **small),
+        btn(theme, "Eliminar", ft.Icons.DELETE, delete_item, bgcolor=theme["danger"], **small),
     ], wrap=True, spacing=6, run_spacing=6)
 
     panel = ft.Container(
