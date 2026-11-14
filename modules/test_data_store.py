@@ -99,6 +99,60 @@ class CargaTest(Base):
         self.assertEqual(ds.finance_totals(fin), (300.0, 0, 300.0))
 
 
+class FichaProyectoTest(Base):
+    """Claves de ControlRoom › Producer: se añaden con valor por defecto, sin migración."""
+
+    def proyecto_antiguo(self):
+        return {"schema_version": 1, "projects": [
+            {"id": "proj_a", "name": "Álbum", "tracks": [{"title": "Intro"}, {"title": "Outro"}],
+             "subfolders": [{"name": "Demos", "tracks": [{"title": "Demo 1"}]}]},
+            {"id": "proj_b", "name": "Single", "tracks": [{"title": "Single"}]},
+        ]}
+
+    def todos_los_temas(self, data):
+        return [t for p in data["projects"]
+                for t in p["tracks"] + [t for s in p["subfolders"] for t in s["tracks"]]]
+
+    def test_proyecto_antiguo_recibe_la_ficha_vacia(self):
+        self.write(self.proyecto_antiguo())
+        proj = ds.get_data()["projects"][0]
+        self.assertEqual(proj["target_date"], "")
+        self.assertEqual(proj["notes"], "")
+        self.assertEqual(proj["team"], [])
+
+    def test_temas_sin_id_reciben_uno_unico_en_raiz_y_subcarpetas(self):
+        self.write(self.proyecto_antiguo())
+        ids = [t["id"] for t in self.todos_los_temas(ds.get_data())]
+        self.assertEqual(len(ids), 4)
+        self.assertTrue(all(i.startswith("track_") for i in ids))
+        self.assertEqual(len(set(ids)), 4)
+
+    def test_no_se_pisan_los_valores_existentes(self):
+        team = [{"contact_id": "c_1", "role": "Mezcla"}]
+        self.write({"projects": [{
+            "name": "Álbum", "target_date": "2027-03-01", "notes": "Hablar con el manager", "team": team,
+            "tracks": [{"id": "track_fijo", "title": "Intro"}],
+            "subfolders": [{"name": "Demos", "tracks": [{"id": "track_demo", "title": "Demo"}]}],
+        }]})
+        proj = ds.get_data()["projects"][0]
+        self.assertEqual(proj["target_date"], "2027-03-01")
+        self.assertEqual(proj["notes"], "Hablar con el manager")
+        self.assertEqual(proj["team"], team)
+        self.assertEqual(proj["tracks"][0]["id"], "track_fijo")
+        self.assertEqual(proj["subfolders"][0]["tracks"][0]["id"], "track_demo")
+
+    def test_no_sube_la_version_ni_migra_y_los_ids_se_conservan_al_guardar(self):
+        self.write(self.proyecto_antiguo())
+        ids = [t["id"] for t in self.todos_los_temas(ds.get_data())]
+        ds.save_data()
+        disco = self.on_disk()
+        self.assertEqual(disco["schema_version"], 1)
+        self.assertFalse(os.path.exists(ds.DATA_FILE + ".v1.bak"))
+        self.assertEqual(disco["projects"][0]["team"], [])
+        ds._cache = None  # recarga: los ids guardados no cambian
+        self.assertEqual([t["id"] for t in self.todos_los_temas(ds.get_data())], ids)
+
+
 class EsquemaTest(Base):
     def test_json_antiguo_sin_version_pasa_a_la_actual_sin_perder_datos(self):
         self.write({"theme_mode": "Vintage", "contacts": [{"name": "Ana"}], "player": {"volume": 0.5}})
