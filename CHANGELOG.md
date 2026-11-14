@@ -3,6 +3,24 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.3.0 - 2026-11-14
+
+### Funciones nuevas
+
+- **data_store:** añade schema_version al JSON y pruebas de la capa de datos (ff57ec4)
+- **applog:** registra en un archivo los errores que antes se tragaban (f3929fc)
+
+### Build y CI
+
+- fija el build de Windows a windows-2022 (ef2b8f3)
+- añade el build de la app de Windows al workflow de release (6ae68f4)
+- añade el build del APK de Android al workflow de release (b27228c)
+
+### Documentación
+
+- anota el build de Windows y la prueba del APK en un móvil real (6fd03c2)
+- marca el build del APK como verificado en CI (a771df3)
+
 ## 0.2.1 - 2026-11-13
 
 ### Funciones nuevas
