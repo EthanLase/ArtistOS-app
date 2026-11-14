@@ -146,9 +146,17 @@ def _normalize(data):
         p.setdefault("status", "Activo")
         p.setdefault("subfolders", [])
         p.setdefault("tracks", [])
+        # Ficha del proyecto (ControlRoom › Producer). Claves nuevas con valor por defecto:
+        # no exigen subir SCHEMA_VERSION.
+        p.setdefault("target_date", "")  # "AAAA-MM-DD" o ""
+        p.setdefault("notes", "")
+        p.setdefault("team", [])  # [{"contact_id": ..., "role": ...}]
         for sub in p["subfolders"]:
             sub.setdefault("name", "Carpeta")
             sub.setdefault("tracks", [])
+        # Los temas antiguos no siempre tienen id; otros módulos los enlazarán por id.
+        for trk in p["tracks"] + [t for sub in p["subfolders"] for t in sub["tracks"]]:
+            trk.setdefault("id", new_id("track"))
     for e in data["events"]:
         e.setdefault("id", new_id("evt"))
         e.setdefault("contacts_linked", [])
