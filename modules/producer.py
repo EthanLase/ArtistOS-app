@@ -1,10 +1,12 @@
-"""Pestaña Producer de ControlRoom: estructura álbum → carpeta → tema.
+"""Pestaña Producer de ControlRoom: estructura álbum → carpeta → tema y ficha del proyecto.
 
 El árbol y los diálogos se movieron tal cual desde lyricraft.py (tarea 2 del backlog de
 ControlRoom). Lo que cambia: el tema seleccionado vive en ControlRoomState y, al tocar un tema,
-se abre la pestaña LyriCraft.
+se abre la pestaña LyriCraft. La ficha (estado, fecha objetivo, notas) es la tarea 4.
 """
 import os
+import re
+from datetime import date, datetime
 import flet as ft
 from modules import data_store as ds
 from modules import library_ops as lo
@@ -13,6 +15,32 @@ from modules.player import get_player
 from modules.ui_helpers import snack, btn, field, form_dialog, confirm_dialog
 
 _log = applog.get_logger("producer")
+
+DEFAULT_STATUS = "Activo"
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_target_date(text):
+    """Valida la fecha objetivo. Devuelve (valor_a_guardar, error).
+
+    "" (o solo espacios) borra la fecha. Solo se acepta exactamente AAAA-MM-DD y una fecha
+    que exista; date.fromisoformat sola admitiría otros formatos (20270301, 2027-W09...).
+    """
+    text = (text or "").strip()
+    if not text:
+        return "", None
+    if not _ISO_DATE.fullmatch(text):
+        return None, "Usa el formato AAAA-MM-DD"
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return None, "Esa fecha no existe"
+    return text, None
+
+
+def project_summary(proj):
+    """Línea corta para el árbol: «Estado · AAAA-MM-DD»."""
+    return " · ".join(x for x in (proj.get("status") or "", proj.get("target_date") or "") if x)
 
 
 def build_producer_tab(page: ft.Page, theme, state):
@@ -74,10 +102,12 @@ def build_producer_tab(page: ft.Page, theme, state):
                     controls=sub_tiles, initially_expanded=True,
                     icon_color=theme["accent"], collapsed_icon_color=theme["text_secondary"],
                 ))
+            summary = project_summary(proj)
             tree_view.controls.append(ft.ExpansionTile(
                 leading=ft.Icon(ft.Icons.ALBUM, color=theme["accent"]),
                 title=ft.Text(proj.get("name", "Álbum"), size=14, weight=ft.FontWeight.BOLD,
                               color=theme["text_primary"]),
+                subtitle=ft.Text(summary, size=11, color=theme["text_secondary"]) if summary else None,
                 controls=tiles, initially_expanded=(p_i == current["proj_idx"]),
                 icon_color=theme["accent"], collapsed_icon_color=theme["text_secondary"],
             ))
@@ -320,11 +350,105 @@ def build_producer_tab(page: ft.Page, theme, state):
                        do_delete)
 
     # ------------------------------------------------------------ layout
+    # ------------------------------------------------------------ ficha del proyecto (tarea 4)
+    first_day, last_day = datetime(1900, 1, 1), datetime(2100, 12, 31)  # rango del calendario
+
+    def open_project_card(e=None):
+        projects = data["projects"]
+        if not projects:
+            snack(page, "Crea un álbum primero.")
+            return
+        flush_pending()
+        shown = {"idx": current["proj_idx"] if 0 <= current["proj_idx"] < len(projects) else 0}
+        drafts = {}  # índice de proyecto -> valores ya validados en este diálogo, sin guardar aún
+
+        proj_dd = ft.Dropdown(
+            label="Proyecto", value=str(shown["idx"]),
+            options=[ft.dropdown.Option(key=str(i), text=p.get("name", "Álbum")) for i, p in enumerate(projects)],
+            bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
+        status_in = field(theme, "Activo, Mezcla, Publicado...", label="Estado")
+        date_in = field(theme, "AAAA-MM-DD (vacío = sin fecha)", label="Fecha objetivo", expand=True)
+        notes_in = field(theme, "Notas para el manager...", label="Notas", multiline=True, min_lines=3, max_lines=6)
+
+        def values_of(idx):
+            if idx in drafts:
+                return drafts[idx]
+            p = projects[idx]
+            return {"status": p.get("status", DEFAULT_STATUS), "target_date": p.get("target_date", ""),
+                    "notes": p.get("notes", "")}
+
+        def load(idx):
+            v = values_of(idx)
+            status_in.value, date_in.value, notes_in.value = v["status"], v["target_date"], v["notes"]
+            date_in.error_text = None
+
+        def keep_draft():
+            """Pasa al borrador lo escrito para el proyecto mostrado. False si la fecha no vale."""
+            value, error = parse_target_date(date_in.value)
+            date_in.error_text = error
+            if error:
+                return False
+            drafts[shown["idx"]] = {"status": (status_in.value or "").strip() or DEFAULT_STATUS,
+                                    "target_date": value, "notes": notes_in.value or ""}
+            return True
+
+        def refresh_inputs():
+            for c in (proj_dd, status_in, date_in, notes_in):
+                try:
+                    c.update()
+                except Exception:
+                    _log.debug("No se pudo refrescar la ficha", exc_info=True)
+
+        def on_project(ev):
+            new = int(proj_dd.value)
+            if new != shown["idx"]:
+                if keep_draft():
+                    shown["idx"] = new
+                    load(new)
+                else:
+                    proj_dd.value = str(shown["idx"])  # no se cambia de proyecto con una fecha no válida
+            refresh_inputs()
+
+        proj_dd.on_change = on_project
+
+        def on_pick(ev):
+            if picker.value:
+                date_in.value = picker.value.date().isoformat()
+                date_in.error_text = None
+                refresh_inputs()
+
+        picker = ft.DatePicker(first_date=first_day, last_date=last_day, help_text="Fecha objetivo",
+                               cancel_text="Cancelar", confirm_text="Aceptar", on_change=on_pick)
+
+        def open_calendar(ev):
+            value, _error = parse_target_date(date_in.value)
+            initial = datetime.fromisoformat(value) if value else None
+            # Una fecha inicial fuera de [first_date, last_date] hace fallar el calendario
+            picker.value = initial if initial and first_day <= initial <= last_day else None
+            page.open(picker)
+
+        def ok():
+            if not keep_draft():
+                refresh_inputs()
+                return False
+            for idx, values in drafts.items():
+                projects[idx].update(values)
+            ds.save_data()
+            render_tree()
+            snack(page, "Ficha guardada.")
+
+        load(shown["idx"])
+        calendar_btn = ft.IconButton(ft.Icons.CALENDAR_MONTH, icon_color=theme["accent"],
+                                     tooltip="Elegir en el calendario", on_click=open_calendar)
+        form_dialog(page, theme, "Ficha del proyecto",
+                    [proj_dd, status_in, ft.Row([date_in, calendar_btn], spacing=4), notes_in], "Guardar", ok)
+
     small = dict(height=36)
     hier_buttons = ft.Row([
         btn(theme, "+ Álbum", ft.Icons.CREATE_NEW_FOLDER, add_album, **small),
         btn(theme, "+ Carpeta", ft.Icons.FOLDER, add_folder, **small),
         btn(theme, "+ Tema", ft.Icons.NOTE_ADD, add_track, **small),
+        btn(theme, "Ficha", ft.Icons.INFO_OUTLINE, open_project_card, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Renombrar", ft.Icons.EDIT, rename_item, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Mover", ft.Icons.DRIVE_FILE_MOVE, move_item, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Eliminar tema", ft.Icons.DELETE, delete_track, bgcolor=theme["danger"], **small),

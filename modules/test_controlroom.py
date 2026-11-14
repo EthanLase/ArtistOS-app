@@ -10,6 +10,7 @@ import sys
 import tempfile
 import types
 import unittest
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -26,6 +27,7 @@ ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra
 ds.MUSIC_DIR = os.path.join(TMP, "Proyectos")
 from modules import controlroom as cr  # noqa: E402
 from modules import lyricraft as lc  # noqa: E402
+from modules import producer as pr  # noqa: E402
 
 
 class Page:
@@ -362,6 +364,142 @@ class ControlRoomTest(unittest.TestCase):
         self.assertIn("Producer", self.side_list.controls[0].value)
         self.assertTrue(self.track_dd.disabled)
         self.assertIsNone(self.track_dd.value)
+
+    # ------------------------------------------------------------ ficha del proyecto (tarea 4)
+    def open_card(self):
+        self.button("Ficha").on_click(None)
+        dlg = self.last_dialog()
+        self.proj_dd, self.status_in, date_row, self.notes_in = dlg.content.controls
+        self.date_in, self.calendar_btn = date_row.controls
+        return dlg
+
+    def switch_project(self, idx):
+        self.proj_dd.value = str(idx)
+        self.proj_dd.on_change(types.SimpleNamespace(control=self.proj_dd))
+
+    def album_subtitles(self):
+        return {c.title.value: (c.subtitle.value if c.subtitle else None)
+                for c in self.tree().controls if type(c).__name__ == "ExpansionTile"}
+
+    def test_la_ficha_guarda_estado_fecha_y_notas(self):
+        self.build()
+        self.open_card()
+        self.assertEqual((self.proj_dd.value, self.status_in.value, self.date_in.value), ("0", "Activo", ""))
+        self.status_in.value = "Mezcla"
+        self.date_in.value = "2027-03-01"
+        self.notes_in.value = "Cerrar fechas de estudio"
+        self.accept_dialog()
+        proj = self.on_disk()["projects"][0]
+        self.assertEqual((proj["status"], proj["target_date"], proj["notes"]),
+                         ("Mezcla", "2027-03-01", "Cerrar fechas de estudio"))
+        self.assertIn("Ficha guardada.", self.page.snacks())
+        self.assertEqual(self.album_subtitles()["Álbum A"], "Mezcla · 2027-03-01")
+        self.assertEqual(self.album_subtitles()["Single B"], "Activo")
+
+    def test_fecha_no_valida_no_se_guarda_y_avisa(self):
+        self.build()
+        self.open_card()
+        self.date_in.value = "2027-02-30"
+        self.notes_in.value = "no debe guardarse"
+        self.accept_dialog()
+        self.assertEqual(self.date_in.error_text, "Esa fecha no existe")
+        proj = self.on_disk()["projects"][0]  # el archivo de ejemplo no lleva esas claves
+        self.assertEqual((proj.get("target_date", ""), proj.get("notes", "")), ("", ""))
+        self.assertNotIn("Ficha guardada.", self.page.snacks())
+
+    def test_vaciar_la_fecha_la_borra_y_estado_vacio_vuelve_a_activo(self):
+        data = sample_data()
+        data["projects"][0].update(status="Máster", target_date="2027-01-15")
+        self.write(data)
+        self.build()
+        self.open_card()
+        self.assertEqual((self.status_in.value, self.date_in.value), ("Máster", "2027-01-15"))
+        self.status_in.value = "   "
+        self.date_in.value = ""
+        self.accept_dialog()
+        proj = self.on_disk()["projects"][0]
+        self.assertEqual((proj["status"], proj["target_date"]), ("Activo", ""))
+
+    def test_cambiar_de_proyecto_conserva_lo_escrito_en_cada_uno(self):
+        self.build()
+        self.open_card()
+        self.notes_in.value = "nota A"
+        self.switch_project(1)
+        self.assertEqual(self.notes_in.value, "")
+        self.notes_in.value = "nota B"
+        self.date_in.value = "2026-12-31"
+        self.switch_project(0)
+        self.assertEqual(self.notes_in.value, "nota A")
+        self.accept_dialog()
+        a, b = self.on_disk()["projects"]
+        self.assertEqual((a["notes"], b["notes"], b["target_date"]), ("nota A", "nota B", "2026-12-31"))
+
+    def test_no_se_cambia_de_proyecto_con_una_fecha_no_valida(self):
+        self.build()
+        self.open_card()
+        self.date_in.value = "mañana"
+        self.switch_project(1)
+        self.assertEqual(self.proj_dd.value, "0")
+        self.assertEqual(self.date_in.error_text, "Usa el formato AAAA-MM-DD")
+
+    def test_el_calendario_rellena_la_fecha(self):
+        self.build()
+        self.open_card()
+        self.date_in.value = "2027-03-01"
+        self.calendar_btn.on_click(None)
+        picker = self.page.opened[-1]
+        self.assertEqual(type(picker).__name__, "DatePicker")
+        self.assertEqual(picker.value, datetime(2027, 3, 1))
+        picker.value = datetime(2027, 5, 20, 0, 0)
+        picker.on_change(None)
+        self.assertEqual(self.date_in.value, "2027-05-20")
+        self.accept_dialog()
+        self.assertEqual(self.on_disk()["projects"][0]["target_date"], "2027-05-20")
+
+    def test_el_calendario_no_recibe_fechas_fuera_de_su_rango(self):
+        self.build()
+        self.open_card()
+        for text in ("1800-01-01", "texto", ""):
+            self.date_in.value = text
+            self.calendar_btn.on_click(None)
+            self.assertIsNone(self.page.opened[-1].value, text)
+
+    def test_abrir_la_ficha_guarda_la_letra_pendiente(self):
+        self.build()
+        self.type_lyrics("antes de la ficha")
+        self.open_card()
+        self.assertEqual(self.on_disk()["projects"][0]["tracks"][0]["lyrics"], "antes de la ficha")
+
+    def test_ficha_sin_proyectos(self):
+        self.write({"projects": []})
+        self.build()
+        self.button("Ficha").on_click(None)
+        self.assertEqual(self.page.snacks(), ["Crea un álbum primero."])
+
+
+class ProjectCardHelpersTest(unittest.TestCase):
+    """Validación de la fecha y resumen del árbol, sin interfaz."""
+
+    def test_fechas_validas_y_vacias(self):
+        self.assertEqual(pr.parse_target_date("2027-03-01"), ("2027-03-01", None))
+        self.assertEqual(pr.parse_target_date(" 2024-02-29 "), ("2024-02-29", None))
+        for empty in ("", "   ", None):
+            self.assertEqual(pr.parse_target_date(empty), ("", None))
+
+    def test_fechas_que_no_existen(self):
+        for text in ("2027-02-30", "2025-02-29", "2027-13-01", "2027-00-10"):
+            self.assertEqual(pr.parse_target_date(text), (None, "Esa fecha no existe"), text)
+
+    def test_formatos_no_admitidos(self):
+        # date.fromisoformat aceptaría algunos de estos: por eso se valida el formato antes
+        for text in ("20270301", "2027-W09", "2027-3-1", "01/03/2027", "2027-03-01T10:00", "mañana"):
+            self.assertEqual(pr.parse_target_date(text), (None, "Usa el formato AAAA-MM-DD"), text)
+
+    def test_resumen_del_proyecto(self):
+        self.assertEqual(pr.project_summary({"status": "Mezcla", "target_date": "2027-03-01"}),
+                         "Mezcla · 2027-03-01")
+        self.assertEqual(pr.project_summary({"status": "Activo", "target_date": ""}), "Activo")
+        self.assertEqual(pr.project_summary({}), "")
 
 
 class TrackChoicesTest(unittest.TestCase):
