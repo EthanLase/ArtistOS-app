@@ -1,7 +1,8 @@
-"""Pestaña LyriCraft de ControlRoom: barra de beat/DAW/metrónomo y editor de la letra.
+"""Pestaña LyriCraft de ControlRoom: selector de tema, barra de beat/DAW/metrónomo y editor.
 
 Trabaja sobre el tema seleccionado en ControlRoomState (modules/controlroom.py); el árbol y
 los diálogos de álbum/carpeta/tema están en la pestaña Producer (modules/producer.py).
+El selector es una lista lateral en pantallas anchas y un desplegable arriba en el móvil.
 """
 import os
 import time
@@ -19,6 +20,35 @@ ALIGN_MAP = {
     "Centro": ft.TextAlign.CENTER,
     "Derecha": ft.TextAlign.RIGHT,
 }
+MOBILE_BREAKPOINT = 700  # por debajo: desplegable arriba en lugar de lista lateral
+
+
+def track_choices(projects):
+    """Todos los temas en el orden del árbol de Producer: [(clave, título, ruta)].
+
+    clave = "álbum:carpeta:tema" con índices, y "-" como carpeta para la raíz del álbum.
+    ruta = «Álbum» o «Álbum › Carpeta».
+    """
+    out = []
+    for pi, proj in enumerate(projects):
+        name = proj.get("name", "Álbum")
+        for ti, trk in enumerate(proj.get("tracks", [])):
+            out.append((f"{pi}:-:{ti}", trk.get("title", "Tema"), name))
+        for si, sub in enumerate(proj.get("subfolders", [])):
+            path = f"{name} › {sub.get('name', 'Carpeta')}"
+            for ti, trk in enumerate(sub.get("tracks", [])):
+                out.append((f"{pi}:{si}:{ti}", trk.get("title", "Tema"), path))
+    return out
+
+
+def choice_key(proj_idx, sub_idx, trk_idx):
+    return f"{proj_idx}:{'-' if sub_idx is None else sub_idx}:{trk_idx}"
+
+
+def parse_choice(key):
+    """Inverso de choice_key: (álbum, carpeta o None, tema)."""
+    pi, si, ti = key.split(":")
+    return int(pi), None if si == "-" else int(si), int(ti)
 
 
 class MetronomeController:
@@ -373,6 +403,73 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
             page.set_clipboard(trk.get("lyrics", ""))
             snack(page, "Exportado a la carpeta del tema y letra copiada al portapapeles.")
 
+    # ------------------------------------------------------------ selector de tema
+    # Dos vistas del mismo dato: lista lateral (ancho) y desplegable (móvil). No se mueven
+    # controles entre contenedores: solo se cambia cuál es visible.
+    sel_bg = "#e5d5b5" if vintage else ft.Colors.with_opacity(0.15, theme["dark_accent"])
+    side_list = ft.ListView(expand=True, spacing=2, padding=4)
+    track_dd = ft.Dropdown(
+        hint_text="Elige un tema", content_padding=5, bgcolor=theme["dropdown_bg"],
+        color=theme["text_primary"], border_color=theme["border_color"], visible=False)
+
+    def selected_key():
+        if get_current_track() is None:
+            return None
+        cur = state.current
+        return choice_key(cur["proj_idx"], cur["sub_idx"], cur["trk_idx"])
+
+    def choose(key):
+        if key and key != selected_key():
+            state.select(*parse_choice(key))
+
+    def side_tile(key, title, path, sel):
+        return ft.Container(
+            content=ft.ListTile(
+                dense=True,
+                title=ft.Text(title, size=13, color=theme["text_primary"], max_lines=1,
+                              overflow=ft.TextOverflow.ELLIPSIS,
+                              weight=ft.FontWeight.BOLD if sel else ft.FontWeight.NORMAL),
+                subtitle=ft.Text(path, size=11, color=theme["text_secondary"], max_lines=1,
+                                 overflow=ft.TextOverflow.ELLIPSIS),
+                selected=sel,
+                on_click=lambda e: choose(key),
+            ),
+            bgcolor=sel_bg if sel else None,
+            border_radius=4,
+        )
+
+    def render_choices():
+        choices = track_choices(state.data["projects"])
+        current_key = selected_key()
+        side_list.controls = [side_tile(k, t, p, k == current_key) for k, t, p in choices]
+        if not choices:
+            side_list.controls = [ft.Text("Sin temas: créalos en la pestaña Producer.", size=12, italic=True,
+                                          color=theme["text_secondary"])]
+        track_dd.options = [ft.dropdown.Option(key=k, text=f"{p} › {t}") for k, t, p in choices]
+        track_dd.value = current_key
+        track_dd.disabled = not choices
+        track_dd.hint_text = "Elige un tema" if choices else "Sin temas: créalos en Producer"
+        if ready["v"]:
+            for c in (side_list, track_dd):
+                try:
+                    c.update()
+                except Exception:
+                    _log.debug("No se pudo refrescar el selector de temas", exc_info=True)
+
+    track_dd.on_change = lambda e: choose(e.control.value)
+    state.on_tree(render_choices)
+    state.on_selection(render_choices)
+
+    side_panel = ft.Container(
+        content=ft.Column([
+            ft.Text("Temas", size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
+            ft.Divider(height=8, color=theme["border_color"]),
+            side_list,
+        ], expand=True),
+        width=240, bgcolor=theme["surface_bg"], padding=10, border_radius=8,
+        border=ft.border.all(1.5, theme["border_color"]),
+    )
+
     # ------------------------------------------------------------ layout
     top_toolbar = ft.Row([
         ft.Row([
@@ -399,6 +496,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     editor_area = ft.Container(
         content=ft.Column([
+            track_dd,
             top_toolbar,
             format_toolbar,
             ft.Divider(height=5, color=theme["border_color"]),
@@ -415,6 +513,26 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         border=ft.border.all(1.5, theme["border_color"]),
     )
 
+    body = ft.Row([side_panel, editor_area], expand=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
+    layout = {"mobile": None}
+
+    def is_mobile():
+        return (page.width or 1000) < MOBILE_BREAKPOINT
+
+    def apply_layout():
+        mobile = is_mobile()
+        layout["mobile"] = mobile
+        side_panel.visible = not mobile
+        track_dd.visible = mobile
+
+    def on_resized(e):
+        if is_mobile() != layout["mobile"]:
+            apply_layout()
+            page.update()
+
+    # main.run_cleanups lo anula al cambiar de ruta, y Player.decorate_view se encadena después
+    page.on_resized = on_resized
+
     # ------------------------------------------------------------ limpieza al salir de la vista
     def cleanup():
         metronome.running = False
@@ -427,6 +545,8 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     register_cleanup(page, cleanup)
 
     # ------------------------------------------------------------ arranque
+    apply_layout()
+    render_choices()
     update_editor_fields()
     ready["v"] = True
-    return editor_area
+    return body

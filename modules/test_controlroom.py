@@ -25,6 +25,7 @@ from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra
 ds.MUSIC_DIR = os.path.join(TMP, "Proyectos")
 from modules import controlroom as cr  # noqa: E402
+from modules import lyricraft as lc  # noqa: E402
 
 
 class Page:
@@ -103,10 +104,13 @@ class ControlRoomTest(unittest.TestCase):
         self.view = cr.build_controlroom_view(self.page, fake_flet.Ctl())
         self.tabs = self.view.controls[0].content
         self.producer = self.tabs.tabs[0].content.content
-        editor = self.tabs.tabs[1].content.content.content.controls
-        self.title_field = editor[1].controls[1]
-        self.lyrics_field = editor[3]
-        self.save_label = editor[4].controls[0].controls[1]
+        self.side_panel, editor_area = self.tabs.tabs[1].content.content.controls
+        self.side_list = self.side_panel.content.controls[2]
+        editor = editor_area.content.controls
+        self.track_dd = editor[0]
+        self.title_field = editor[2].controls[1]
+        self.lyrics_field = editor[4]
+        self.save_label = editor[5].controls[0].controls[1]
         return self.view
 
     def tree(self):
@@ -266,6 +270,120 @@ class ControlRoomTest(unittest.TestCase):
         self.accept_dialog()
         self.assertTrue(self.lyrics_field.disabled)
         self.assertEqual(self.tree_titles(), [])
+
+    # ------------------------------------------------------------ selector de tema (tarea 3)
+    def side_tiles(self):
+        return [c.content for c in self.side_list.controls if type(c.content).__name__ == "ListTile"]
+
+    def side_titles(self):
+        return [t.title.value for t in self.side_tiles()]
+
+    def side_selected(self):
+        return [t.title.value for t in self.side_tiles() if t.selected]
+
+    def dd_texts(self):
+        return [opt[2]["text"] for opt in self.track_dd.options]
+
+    def resize(self, width):
+        self.page.width = width
+        self.page.on_resized(None)
+
+    def test_en_pc_hay_lista_lateral_y_en_movil_desplegable(self):
+        self.build()
+        self.assertTrue(self.side_panel.visible)
+        self.assertFalse(self.track_dd.visible)
+        self.resize(360)
+        self.assertFalse(self.side_panel.visible)
+        self.assertTrue(self.track_dd.visible)
+        self.resize(1200)
+        self.assertTrue(self.side_panel.visible)
+        self.assertFalse(self.track_dd.visible)
+
+    def test_movil_desde_el_principio(self):
+        page = Page()
+        page.width = 360
+        self.build(page)
+        self.assertFalse(self.side_panel.visible)
+        self.assertTrue(self.track_dd.visible)
+
+    def test_la_lista_y_el_desplegable_muestran_todos_los_temas_en_orden(self):
+        self.build()
+        self.assertEqual(self.side_titles(), ["Intro", "Outro", "Demo 1"])
+        self.assertEqual(self.dd_texts(), ["Álbum A › Intro", "Álbum A › Outro", "Álbum A › Demos › Demo 1"])
+        self.assertEqual(self.side_selected(), ["Intro"])
+        self.assertEqual(self.track_dd.value, "0:-:0")
+
+    def test_tocar_un_tema_en_la_lista_lo_carga_y_guarda_el_anterior(self):
+        self.build()
+        self.type_lyrics("cambio en Intro")
+        self.side_tiles()[2].on_click(None)
+        self.assertEqual(self.title_field.value, "Demo 1")
+        self.assertEqual(self.on_disk()["projects"][0]["tracks"][0]["lyrics"], "cambio en Intro")
+        self.assertEqual(self.side_selected(), ["Demo 1"])
+        self.assertEqual(self.track_dd.value, "0:0:0")
+        self.assertIn("Demo 1", [c.title.value for c in walk(self.tree()) if type(c).__name__ == "ListTile"
+                                 and c.selected])
+
+    def test_elegir_en_el_desplegable_carga_el_tema(self):
+        self.build()
+        self.track_dd.value = "0:-:1"
+        self.track_dd.on_change(types.SimpleNamespace(control=self.track_dd))
+        self.assertEqual(self.lyrics_field.value, "barra final")
+        self.assertEqual(self.side_selected(), ["Outro"])
+
+    def test_elegir_el_tema_actual_no_hace_nada(self):
+        self.build()
+        self.type_lyrics("sin guardar aún")
+        self.side_tiles()[0].on_click(None)
+        self.assertEqual(self.save_label.value, "Cambios pendientes...")
+        self.assertEqual(self.lyrics_field.value, "sin guardar aún")
+
+    def test_elegir_en_producer_actualiza_el_selector(self):
+        self.build()
+        self.track_tile("Outro").on_click(None)
+        self.assertEqual(self.side_selected(), ["Outro"])
+        self.assertEqual(self.track_dd.value, "0:-:1")
+
+    def test_cambios_en_producer_y_en_el_titulo_actualizan_el_selector(self):
+        self.build()
+        self.button("+ Tema").on_click(None)
+        self.last_dialog().content.controls[0].value = "Bonus"
+        self.accept_dialog()
+        self.assertEqual(self.side_titles(), ["Intro", "Outro", "Bonus", "Demo 1"])
+        self.assertEqual(self.side_selected(), ["Bonus"])
+        self.title_field.value = "Bonus track"
+        self.title_field.on_change(None)
+        self.assertIn("Álbum A › Bonus track", self.dd_texts())
+
+    def test_sin_temas_el_selector_lo_explica_y_el_desplegable_queda_desactivado(self):
+        self.write({"projects": [{"id": "p", "name": "Vacío", "tracks": [], "subfolders": [{"name": "Demos"}]}]})
+        self.build()
+        self.assertEqual(self.side_titles(), [])
+        self.assertIn("Producer", self.side_list.controls[0].value)
+        self.assertTrue(self.track_dd.disabled)
+        self.assertIsNone(self.track_dd.value)
+
+
+class TrackChoicesTest(unittest.TestCase):
+    """Las opciones del selector, sin interfaz."""
+
+    def test_orden_raiz_primero_y_luego_carpetas(self):
+        self.assertEqual(lc.track_choices(sample_data()["projects"]), [
+            ("0:-:0", "Intro", "Álbum A"),
+            ("0:-:1", "Outro", "Álbum A"),
+            ("0:0:0", "Demo 1", "Álbum A › Demos"),
+        ])
+
+    def test_vacios_y_valores_por_defecto(self):
+        self.assertEqual(lc.track_choices([]), [])
+        projects = [{"name": "Vacío", "tracks": [], "subfolders": [{"name": "Nada", "tracks": []}]},
+                    {"subfolders": [{"tracks": [{}]}]}]
+        self.assertEqual(lc.track_choices(projects), [("1:0:0", "Tema", "Álbum › Carpeta")])
+
+    def test_la_clave_va_y_vuelve(self):
+        for key in ("0:-:0", "3:2:7"):
+            self.assertEqual(lc.choice_key(*lc.parse_choice(key)), key)
+        self.assertEqual(lc.parse_choice("1:-:4"), (1, None, 4))
 
 
 class ControlRoomStateTest(unittest.TestCase):
