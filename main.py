@@ -4,7 +4,7 @@ from modules.theme_manager import get_theme_mode, get_theme_colors
 from modules.player import get_player
 from modules import applog
 from modules.hub import build_hub_view
-from modules.lyricraft import build_lyricraft_view
+from modules.controlroom import build_controlroom_view
 from modules.laselecta import build_laselecta_view
 from modules.stagepass import build_stagepass_view
 from modules.balance import build_balance_view
@@ -15,7 +15,9 @@ _log = applog.get_logger("main")
 
 # Ruta -> constructor de vista. El Hub siempre es la vista base de la pila.
 ROUTES = {
-    "/lyricraft": lambda page, fp: build_lyricraft_view(page, fp),
+    "/controlroom": lambda page, fp: build_controlroom_view(page, fp),
+    # Alias: el Hub construye la ruta de un proyecto con su campo "module", que vale "LyriCraft"
+    "/lyricraft": lambda page, fp: build_controlroom_view(page, fp),
     "/laselecta": lambda page, fp: build_laselecta_view(page, fp),
     "/stagepass": lambda page, fp: build_stagepass_view(page, fp),
     "/balance": lambda page, fp: build_balance_view(page, fp),
@@ -25,8 +27,8 @@ ROUTES = {
 
 
 # Módulo de cada ruta (para dar a la barra del reproductor la paleta del módulo)
-MODULE_BY_ROUTE = {"/lyricraft": "LyriCraft", "/laselecta": "LaSelecta", "/stagepass": "StagePass",
-                   "/balance": "Balance", "/roster": "Roster"}
+MODULE_BY_ROUTE = {"/controlroom": "LyriCraft", "/lyricraft": "LyriCraft", "/laselecta": "LaSelecta",
+                   "/stagepass": "StagePass", "/balance": "Balance", "/roster": "Roster"}
 
 
 def main(page: ft.Page):

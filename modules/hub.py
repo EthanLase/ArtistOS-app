@@ -3,7 +3,7 @@ from modules import data_store as ds
 from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import btn, field, snack, confirm_dialog
 
-OPENABLE = {"/lyricraft", "/laselecta", "/stagepass", "/balance", "/roster"}
+OPENABLE = {"/controlroom", "/lyricraft", "/laselecta", "/stagepass", "/balance", "/roster"}
 
 
 def build_hub_view(page: ft.Page):
@@ -70,7 +70,7 @@ def build_hub_view(page: ft.Page):
             projects_col.update()
 
     modules = [
-        {"name": "LyriCraft", "icon": ft.Icons.EDIT_NOTE, "desc": "Letras y DAWs", "route": "/lyricraft",
+        {"name": "ControlRoom", "icon": ft.Icons.EDIT_NOTE, "desc": "Producción y letras", "route": "/controlroom",
          "color": "#b45309" if vintage else ft.Colors.YELLOW_ACCENT, "tint": "#ffd600"},
         {"name": "LaSelecta", "icon": ft.Icons.MUSIC_NOTE, "desc": "Descargas & Beats", "route": "/laselecta",
          "color": "#c2410c" if vintage else ft.Colors.ORANGE_ACCENT, "tint": "#ff6d00"},

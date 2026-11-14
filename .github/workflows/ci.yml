@@ -73,3 +73,5 @@ jobs:
         run: python -m unittest -v modules.test_data_store
       - name: Pruebas del registro de errores
         run: python -m unittest -v modules.test_applog
+      - name: Pruebas de ControlRoom
+        run: python -m unittest -v modules.test_controlroom
