@@ -36,9 +36,19 @@ STATE = {"project_id": None}
 
 _cache = None
 
+# Versión del formato del JSON. Se sube en 1 cada vez que cambia la forma de los datos
+# de un modo que _normalize no puede arreglar solo (renombrar o reestructurar claves).
+# Los archivos anteriores a este campo cuentan como versión 0.
+SCHEMA_VERSION = 1
+
+# Migraciones: versión de origen -> función que deja los datos en la versión siguiente.
+# De 0 a 1 no hay nada que transformar: solo se añade el campo.
+_MIGRATIONS = {}
+
 
 def _default():
-    return {"theme_mode": "Oscuro", "projects": [], "events": [], "contacts": [], "finances": []}
+    return {"schema_version": SCHEMA_VERSION, "theme_mode": "Oscuro",
+            "projects": [], "events": [], "contacts": [], "finances": []}
 
 
 def new_id(prefix):
@@ -71,8 +81,41 @@ def get_data():
             except OSError:
                 _log.warning("No se pudo guardar la copia .bak de %s", DATA_FILE, exc_info=True)
             _cache = _default()
+        try:
+            _migrate(_cache)
+        except Exception:
+            # Una migración a medias no debe quedar en memoria: un guardado posterior
+            # la escribiría encima del archivo bueno.
+            _log.error("Falló la migración del JSON; no se carga nada", exc_info=True)
+            _cache = None
+            raise
         _normalize(_cache)
     return _cache
+
+
+def _migrate(data):
+    """Lleva los datos recién leídos a SCHEMA_VERSION aplicando las migraciones en orden."""
+    version = data.get("schema_version", 0)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+        _log.warning("schema_version no válido (%r): se trata como 0", version)
+        version = 0
+    if version > SCHEMA_VERSION:
+        # Archivo escrito por una app más nueva: no se toca el número ni se transforma nada.
+        _log.warning("El JSON es de la versión de esquema %s y esta app solo conoce la %s",
+                     version, SCHEMA_VERSION)
+        return
+    pending = [v for v in range(version, SCHEMA_VERSION) if v in _MIGRATIONS]
+    if pending:
+        # Copia del archivo tal como estaba antes de transformarlo
+        backup = f"{DATA_FILE}.v{version}.bak"
+        try:
+            shutil.copy2(DATA_FILE, backup)
+        except OSError:
+            _log.warning("No se pudo guardar la copia previa a la migración en %s", backup, exc_info=True)
+    for v in pending:
+        _MIGRATIONS[v](data)
+        _log.info("Datos migrados de la versión de esquema %s a la %s", v, v + 1)
+    data["schema_version"] = SCHEMA_VERSION
 
 
 def save_data():

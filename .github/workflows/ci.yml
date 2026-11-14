@@ -69,5 +69,7 @@ jobs:
         run: python -m unittest -v modules.test_player
       - name: Pruebas del análisis de LaSelecta
         run: python -m unittest -v modules.test_laselecta_analysis
+      - name: Pruebas de la capa de datos
+        run: python -m unittest -v modules.test_data_store
       - name: Pruebas del registro de errores
         run: python -m unittest -v modules.test_applog
