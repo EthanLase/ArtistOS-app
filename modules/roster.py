@@ -4,6 +4,17 @@ from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import btn, field, build_appbar, form_dialog, confirm_dialog
 
 
+def unlink_contact(data, contact_id):
+    """Quita un contacto de los bolos (StagePass) y de los equipos de proyecto (ControlRoom)."""
+    for evt in data["events"]:
+        if contact_id in evt.get("contacts_linked", []):
+            evt["contacts_linked"].remove(contact_id)
+    for proj in data["projects"]:
+        team = proj.get("team")
+        if isinstance(team, list):
+            team[:] = [m for m in team if not (isinstance(m, dict) and m.get("contact_id") == contact_id)]
+
+
 def build_roster_view(page: ft.Page, file_picker: ft.FilePicker):
     theme = get_theme_colors("Roster")
     data = ds.get_data()
@@ -85,14 +96,12 @@ def build_roster_view(page: ft.Page, file_picker: ft.FilePicker):
     def delete_contact(contact):
         def do_delete():
             data["contacts"].remove(contact)
-            for evt in data["events"]:  # quitar vínculos huérfanos en StagePass
-                if contact["id"] in evt.get("contacts_linked", []):
-                    evt["contacts_linked"].remove(contact["id"])
+            unlink_contact(data, contact["id"])  # sin vínculos huérfanos en bolos ni proyectos
             ds.save_data()
             render_contacts()
 
         confirm_dialog(page, theme, "Eliminar contacto",
-                       f"¿Eliminar a «{contact.get('name')}»? También se desvinculará de los bolos.", do_delete)
+                       f"¿Eliminar a «{contact.get('name')}»? También se desvinculará de los bolos y de los proyectos.", do_delete)
 
     render_contacts()
     ready["v"] = True
