@@ -26,6 +26,7 @@ exclude = [
     "docs",
     "artist_os_data.json",
     "artist_os_data.json.bak",
+    "logs",
     "cookies.txt",
     "CLAUDE.md",
     "CHANGELOG.md",

@@ -12,6 +12,9 @@ import json
 import uuid
 import shutil
 import tempfile
+from modules import applog
+
+_log = applog.get_logger("data_store")
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _STORAGE = os.getenv("FLET_APP_STORAGE_DATA")
@@ -52,7 +55,7 @@ def get_data():
             try:
                 shutil.copy2(BUNDLED_FILE, DATA_FILE)
             except OSError:
-                pass
+                _log.warning("No se pudo copiar la semilla de datos a %s", DATA_FILE, exc_info=True)
         try:
             with open(DATA_FILE, "r", encoding="utf-8") as f:
                 _cache = json.load(f)
@@ -61,11 +64,12 @@ def get_data():
         except FileNotFoundError:
             _cache = _default()
         except (OSError, ValueError):
+            _log.warning("No se pudo leer %s: se guarda una copia .bak y se empieza con datos vacíos", DATA_FILE, exc_info=True)
             # JSON corrupto: guardar copia de seguridad antes de empezar de cero
             try:
                 shutil.copy2(DATA_FILE, DATA_FILE + ".bak")
             except OSError:
-                pass
+                _log.warning("No se pudo guardar la copia .bak de %s", DATA_FILE, exc_info=True)
             _cache = _default()
         _normalize(_cache)
     return _cache

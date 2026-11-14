@@ -20,6 +20,7 @@ import importlib.util
 import flet as ft
 from modules import data_store as ds
 from modules import tracklists as tl
+from modules import applog
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
 from modules.theme_manager import get_theme_colors
@@ -27,6 +28,8 @@ from modules.ui_helpers import (
     is_desktop, open_with_system, register_cleanup, snack,
     btn, field, build_appbar, form_dialog, confirm_dialog,
 )
+
+_log = applog.get_logger("laselecta")
 
 try:
     import mutagen
@@ -171,6 +174,7 @@ def read_track_info(path, cfg=None):
                     try:
                         v = audio.get(k)
                     except Exception:
+                        _log.debug("No se pudo leer una etiqueta de %s", path, exc_info=True)
                         return ""
                     return str(v[0]).strip() if v else ""
 
@@ -181,9 +185,9 @@ def read_track_info(path, cfg=None):
                 try:
                     info["duration"] = float(audio.info.length)
                 except Exception:
-                    pass
+                    _log.debug("No se pudo leer la duración de %s", path, exc_info=True)
         except Exception:
-            pass
+            _log.debug("mutagen no pudo abrir %s", path, exc_info=True)
         if path.lower().endswith(".mp3"):
             try:
                 tags = ID3(path)
@@ -192,7 +196,7 @@ def read_track_info(path, cfg=None):
                 if "TKEY" in tags:
                     info["key"] = str(tags["TKEY"]).strip()
             except Exception:
-                pass
+                _log.debug("No se pudieron leer las etiquetas ID3 de %s", path, exc_info=True)
 
     if cfg:
         cached = cfg.get("analysis", {}).get(_cache_key(path), {})
@@ -234,11 +238,12 @@ def probe_duration(path):
             if audio is not None and audio.info.length:
                 return float(audio.info.length)
         except Exception:
-            pass
+            _log.debug("mutagen no pudo medir la duración de %s", path, exc_info=True)
     try:
         import librosa
         return float(librosa.get_duration(path=path))
     except Exception:
+        _log.debug("librosa no pudo medir la duración de %s", path, exc_info=True)
         return 0.0
 
 
@@ -260,7 +265,7 @@ def write_analysis(cfg, path, bpm, key, duration=None, tag=True):
             tags.add(TKEY(encoding=3, text=[key]))
             tags.save(path, v2_version=3)
         except Exception:
-            pass
+            _log.warning("No se pudieron escribir las etiquetas BPM/tonalidad en %s", path, exc_info=True)
 
 
 def _upd(*controls):
@@ -268,7 +273,7 @@ def _upd(*controls):
         try:
             c.update()
         except Exception:
-            pass
+            _log.debug("No se pudo refrescar un control", exc_info=True)
 
 
 def pill(theme, text, color):
@@ -402,6 +407,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 ydl.download([url])
             result = "ok"
         except Exception as ex:
+            _log.warning("Falló la descarga", exc_info=True)
             log(f"❌ Error: {ex}", theme["danger"])
         finally:
             _DL.update(running=False, cancel=False, proc=None)
@@ -539,6 +545,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                         tracks.append(read_track_info(os.path.join(root, f), cfg))
             lib["tracks"] = tracks
         except Exception:
+            _log.warning("Falló el escaneo de la biblioteca en %s", folder, exc_info=True)
             lib["tracks"] = []
         render_library()
 
@@ -605,6 +612,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 t["duration"], t["bpm"], t["key"] = duration, str(bpm), key
                 done += 1
             except Exception:
+                _log.warning("Falló el análisis de %s", t.get("path"), exc_info=True)
                 failed += 1
         try:
             ds.save_data()

@@ -14,6 +14,9 @@ import os
 import time
 import flet as ft
 from modules import data_store as ds
+from modules import applog
+
+_log = applog.get_logger("player")
 
 REPEAT_MODES = ("off", "queue", "one")
 NARROW_PX = 600  # por debajo de este ancho el volumen/repetición pasan a una segunda fila
@@ -34,7 +37,7 @@ def _upd(*controls):
         try:
             c.update()
         except Exception:
-            pass
+            _log.debug("No se pudo refrescar un control", exc_info=True)
 
 
 def _clamp01(v, default=1.0):
@@ -93,7 +96,7 @@ class Player:
             try:
                 fn()
             except Exception:
-                pass
+                _log.warning("Falló un listener del reproductor", exc_info=True)
 
     # ------------------------------------------------------------ preferencias (volumen / repetición)
     @staticmethod
@@ -105,6 +108,7 @@ class Player:
                 prefs = data["player"] = {}
             return prefs
         except Exception:
+            _log.warning("No se pudieron leer las preferencias del reproductor", exc_info=True)
             return {}
 
     def _save_prefs(self):
@@ -113,7 +117,8 @@ class Player:
                                  repeat=self.repeat)
             ds.save_data()
         except Exception:
-            pass  # un fallo de disco no debe tumbar el reproductor
+            # un fallo de disco no debe tumbar el reproductor
+            _log.warning("No se pudieron guardar las preferencias del reproductor", exc_info=True)
 
     @property
     def muted(self):
@@ -147,7 +152,7 @@ class Player:
             ctl.volume = self.volume
             ctl.update()
         except Exception:
-            pass
+            _log.warning("No se pudo aplicar el volumen al audio", exc_info=True)
 
     # ------------------------------------------------------------ control
     def play(self, track, queue=None, source="", index=None, restart=False):
@@ -183,7 +188,7 @@ class Player:
         try:
             self.page.update()
         except Exception:
-            pass
+            _log.debug("No se pudo refrescar la página al empezar a reproducir", exc_info=True)
         return True
 
     def _release_audio(self):
@@ -192,7 +197,7 @@ class Player:
             try:
                 ctl.pause()
             except Exception:
-                pass
+                _log.debug("No se pudo pausar el audio que se sustituye", exc_info=True)
             try:
                 self.page.overlay.remove(ctl)
             except ValueError:
@@ -208,7 +213,7 @@ class Player:
                 self.ctl.resume()
             self.playing = not self.playing
         except Exception:
-            pass
+            _log.warning("No se pudo pausar o reanudar el audio", exc_info=True)
         self._apply_ui()
         self._notify()
 
@@ -222,7 +227,7 @@ class Player:
         try:
             self.page.update()
         except Exception:
-            pass
+            _log.debug("No se pudo refrescar la página al parar", exc_info=True)
 
     def _advance(self, delta):
         i = self.index + delta
@@ -276,7 +281,7 @@ class Player:
             try:
                 self.ctl.seek(int(ms))
             except Exception:
-                pass
+                _log.warning("No se pudo mover la posición del audio", exc_info=True)
 
     # ------------------------------------------------------------ eventos del audio
     def _on_duration(self, e):
@@ -338,7 +343,7 @@ class Player:
                 try:
                     prev(e)
                 except Exception:
-                    pass
+                    _log.warning("Falló el handler de cambio de tamaño del módulo", exc_info=True)
             self._relayout()
         self.page.on_resized = handler
 
