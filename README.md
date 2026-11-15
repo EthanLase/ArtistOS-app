@@ -1,0 +1,124 @@
+# ArtistOS
+
+[![CI](https://github.com/EthanLase/ArtistOS/actions/workflows/ci.yml/badge.svg)](https://github.com/EthanLase/ArtistOS/actions/workflows/ci.yml)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
+[![Flet](https://img.shields.io/badge/Flet-0.25.0-02569B.svg)](https://flet.dev)
+[![Python](https://img.shields.io/badge/Python-3.15-3776AB.svg)](pyproject.toml)
+
+**Suite de gestión y producción para un artista musical**, hecha con [Flet](https://flet.dev) y Python.
+Un único código que corre en **escritorio (Windows)** y empaquetado como **APK de Android**.
+
+> **English summary.** ArtistOS is a personal management and production suite for a hip-hop artist
+> (lyrics, beat library, gigs, finances and contacts), built with Flet and Python from a single codebase
+> that ships as a Windows desktop app and an Android APK. It is also a DevOps portfolio project:
+> everything is built, tested and released from GitHub Actions (lint, tests on Ubuntu and Windows,
+> hash-pinned lockfiles, tag-driven releases with a generated changelog, APK and Windows builds).
+
+## Módulos
+
+| Módulo | Para qué |
+|---|---|
+| **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, metrónomo, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
+| **LaSelecta** | Biblioteca de beats, análisis de BPM y tonalidad, descargas de YouTube y SoundCloud, y tracklists. Un enlace de Spotify no se descarga: se buscan versiones en YouTube y eliges tú (ver [Limitaciones](#limitaciones-conocidas)). |
+| **StagePass** | Bolos, caché y gastos. |
+| **Balance** | Finanzas vinculadas a los bolos. |
+| **Roster** | CRM de contactos; los contactos se pueden vincular a bolos y a proyectos. |
+
+Un **reproductor global** sigue sonando al cambiar de módulo (volumen, silencio y repetición de cola o de un tema). Cada módulo tiene su paleta y la app tiene tres modos de tema: Oscuro, Clásico y Vintage.
+
+## Arquitectura
+
+```mermaid
+flowchart TD
+    main["main.py<br/>enrutador: construye la pila Hub + módulo"] --> hub[Hub]
+    main --> modules["Módulos<br/>ControlRoom · LaSelecta · StagePass · Balance · Roster"]
+    main --> player["Player global<br/>un ft.Audio por reproducción"]
+    modules --> ui["ui_helpers · theme_manager"]
+    modules --> store["data_store<br/>única capa de datos"]
+    hub --> store
+    player --> store
+    store --> json[("artist_os_data.json<br/>schema_version + migraciones")]
+    main -. "errores" .-> log["applog<br/>logs/artistos.log rotativo"]
+    modules -. "errores" .-> log
+    store -. "errores" .-> log
+```
+
+Reglas que sostienen el diseño:
+
+- **Un solo punto de acceso a los datos.** Ningún módulo abre el JSON por su cuenta: todos usan `data_store.get_data()` y `save_data()`. La escritura es atómica, las rutas de archivos se guardan relativas y el JSON lleva `schema_version` con migraciones y copia de seguridad previa.
+- **Los módulos no se llaman entre sí.** Las pestañas de ControlRoom se comunican solo a través de un estado compartido (`ControlRoomState`).
+- **Se pueden probar sin abrir una ventana.** `modules/fake_flet.py` simula Flet y las suites no leen ni escriben los datos reales.
+- **Los errores no se tragan.** `applog` anota cada excepción capturada con su traza, en `logs/artistos.log` (rota a 512 KB).
+
+Las decisiones de diseño están en [docs/adr](docs/adr/) y el diseño de ControlRoom en [docs/modulos/controlroom.md](docs/modulos/controlroom.md).
+
+## Empezar
+
+Requiere Python 3.15 (el que usa el CI) en Windows. Desde la raíz del proyecto:
+
+```bash
+python -m venv venv
+```
+```bash
+venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+```
+```bash
+venv\Scripts\python.exe main.py
+```
+
+`requirements.txt` trae lo mínimo (Flet y `mutagen`). `requirements-desktop.txt` añade `yt-dlp`, `numpy` y `librosa` para las descargas y el análisis de LaSelecta, que en Android no están.
+
+Para instalar **exactamente** lo que prueba el CI, con versiones y hashes fijados:
+
+```bash
+venv\Scripts\python.exe -m pip install --require-hashes -r requirements-desktop.lock.txt
+```
+
+### Pruebas
+
+Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos en `sys.modules`:
+
+```bash
+venv\Scripts\python.exe -m unittest modules.test_player
+```
+
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store` y `test_spotify_match`. Solo necesitan la librería estándar.
+
+## Ingeniería: CI y releases
+
+Todo cambio entra por **rama y pull request**; `main` no recibe commits directos.
+
+| Qué | Cómo |
+|---|---|
+| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las ocho suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check` + importación de todos los módulos con el Flet real). |
+| **Dependencias** | `requirements*.lock.txt` fijan versión y hash de cada paquete, generados con `uv pip compile --universal`. No se editan a mano. |
+| **Versión** | Un único sitio: `project.version` en [pyproject.toml](pyproject.toml). El CI falla si no es `X.Y.Z` o si [CHANGELOG.md](CHANGELOG.md) no tiene su sección. |
+| **Changelog** | Generado con [git-cliff](https://git-cliff.org) a partir de commits convencionales (`feat(...)`, `fix(...)`). |
+| **Release** ([release.yml](.github/workflows/release.yml)) | Al subir un tag `vX.Y.Z`: comprueba que coincide con `pyproject.toml` y que está en `main`, publica la Release con las notas y construye `ArtistOS-vX.Y.Z-windows.zip` y `ArtistOS-vX.Y.Z.apk` con `flet build`. También se puede lanzar a mano para obtener un APK de prueba sin publicar nada. |
+| **Datos privados** | `artist_os_data.json` y `logs/` están fuera de git y de los paquetes (`artist_os_data.example.json` es la plantilla con datos ficticios). |
+
+El APK va firmado con la clave de depuración: se instala, pero no es publicable en Google Play.
+
+## Limitaciones conocidas
+
+- **Spotify:** su audio lleva DRM y `yt-dlp` no lo soporta, así que la app **no lo descarga ni intenta saltarse el cifrado**. En su lugar lee la ficha pública de la canción (título, artista, duración), busca versiones en YouTube, las puntúa por duración, canal y título, y te deja elegir. Solo recomienda una si coincide en duración y título.
+- **Android:** las descargas y el análisis de BPM no funcionan (el APK no lleva `yt-dlp`, `ffmpeg` ni `librosa`); el resto de la app sí.
+- **Windows:** `yt-dlp` suele necesitar `ffmpeg`, que no va incluido; sin él se guarda en el formato original.
+- La app aún no se ha probado en macOS ni Linux.
+
+## Estructura
+
+```
+main.py                 enrutador y arranque
+modules/                un archivo por módulo, más data_store, player, applog y helpers
+modules/test_*.py       pruebas (junto al código, con fake_flet.py)
+docs/adr/               registros de decisiones de arquitectura
+docs/modulos/           diseño y backlog de cada módulo
+docs/branding/          exploración de identidad visual (aún no aplicada)
+.github/workflows/      CI y releases
+.github/scripts/        comprobaciones del CI (versión, importaciones)
+```
+
+## Licencia
+
+[MIT](LICENSE).
