@@ -3,6 +3,32 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.4.0 - 2026-11-15
+
+### Funciones nuevas
+
+- **producer:** eliminar desde el menú «⋮» de cada fila del árbol (1982785)
+- **producer:** eliminar álbum y carpeta (13683d9)
+- **producer:** equipo del proyecto con rol por proyecto (cf074d5)
+- **producer:** ficha del proyecto con estado, fecha objetivo y notas (c629ed5)
+- **lyricraft:** selector de tema en lista lateral y desplegable en móvil (e33ffd3)
+- **data_store:** valores por defecto de la ficha de proyecto e id de tema (d82f8ce)
+
+### Correcciones
+
+- **producer:** elegir el álbum de destino al crear temas y carpetas (57746dc)
+
+### Documentación
+
+- **controlroom:** diseño del módulo, backlog y primeros ADR (0e540dc)
+- añade la licencia MIT (2f06994)
+- anota la release v0.3.0 con los builds adjuntos (3644d58)
+
+### Mantenimiento
+
+- **hub:** el Hub solo lista proyectos y abre Producer (7e9a12c)
+- **controlroom:** contenedor con pestañas Producer y LyriCraft (a2b16a7)
+
 ## 0.3.0 - 2026-11-14
 
 ### Funciones nuevas
