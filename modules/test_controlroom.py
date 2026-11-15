@@ -110,7 +110,10 @@ class ControlRoomTest(unittest.TestCase):
         self.side_list = self.side_panel.content.controls[2]
         editor = editor_area.content.controls
         self.track_dd = editor[0]
-        self.tools_btn, self.tools_box = editor[1], editor[2]
+        self.tools_row = editor[1]
+        self.tools_btn, self.tools_box = self.tools_row.controls[0], editor[2]
+        self.solo_save, self.solo_btn = self.tools_row.controls[1].controls
+        self.editor_divider, self.bottom_row = editor[3], editor[5]
         self.title_field = self.tools_box.controls[1].controls[1]
         self.lyrics_field = editor[4]
         self.save_label = editor[5].controls[0].controls[1]
@@ -551,6 +554,84 @@ class ControlRoomTest(unittest.TestCase):
         self.resize(500)
         self.resize(1000)
         self.assertFalse(self.tools_box.visible)
+
+    # ------------------------------------------------------------ modo «Solo letra»
+    def with_player_bar(self, page=None):
+        """Monta la vista y le pone la barra del reproductor, con un tema sonando."""
+        self.build(page)
+        from modules.theme_manager import get_theme_colors
+        player = self.page.data["player"]
+        player.decorate_view(ft.View(controls=[]), get_theme_colors("LyriCraft"))
+        player.track = {"title": "Beat"}
+        player._apply_ui(send=False)
+        return player
+
+    def hidden_in_focus(self):
+        return [self.tools_btn, self.editor_divider, self.bottom_row]
+
+    def test_solo_letra_oculta_todo_menos_la_letra_y_el_reproductor(self):
+        player = self.with_player_bar(self.mobile_page())
+        self.tools_btn.on_click(None)  # herramientas abiertas
+        self.assertTrue(player.ui["box"].visible)
+        self.solo_btn.on_click(None)
+        self.assertFalse(self.track_dd.visible)
+        self.assertFalse(self.tools_box.visible)
+        self.assertFalse(player.ui["box"].visible)
+        self.assertTrue(all(c.visible is False for c in self.hidden_in_focus()))
+        self.assertTrue(self.solo_save.visible)
+        self.assertEqual(self.solo_btn.text, "Salir")
+        self.assertTrue(self.lyrics_field.visible is not False)
+
+    def test_solo_letra_en_pc_oculta_tambien_el_panel_lateral(self):
+        self.build()
+        self.solo_btn.on_click(None)
+        self.assertFalse(self.side_panel.visible)
+        self.solo_btn.on_click(None)
+        self.assertTrue(self.side_panel.visible)
+
+    def test_salir_de_solo_letra_lo_devuelve_todo_como_estaba(self):
+        player = self.with_player_bar(self.mobile_page())
+        self.solo_btn.on_click(None)
+        self.solo_btn.on_click(None)
+        self.assertTrue(self.track_dd.visible)
+        self.assertFalse(self.tools_box.visible)  # en el móvil seguían plegadas
+        self.assertTrue(player.ui["box"].visible)
+        self.assertTrue(all(c.visible is not False for c in self.hidden_in_focus()))
+        self.assertFalse(self.solo_save.visible)
+        self.assertEqual(self.solo_btn.text, "Solo letra")
+
+    def test_solo_letra_respeta_las_herramientas_abiertas_al_salir(self):
+        self.build(self.mobile_page())
+        self.tools_btn.on_click(None)
+        self.solo_btn.on_click(None)
+        self.solo_btn.on_click(None)
+        self.assertTrue(self.tools_box.visible)
+
+    def test_girar_el_movil_en_solo_letra_no_saca_el_selector(self):
+        self.build(self.mobile_page())
+        self.solo_btn.on_click(None)
+        self.resize(1000)
+        self.assertFalse(self.side_panel.visible)
+        self.resize(360)
+        self.assertFalse(self.track_dd.visible)
+
+    def test_cambiar_a_producer_sale_de_solo_letra(self):
+        player = self.with_player_bar(self.mobile_page())
+        self.change_tab(1)
+        self.solo_btn.on_click(None)
+        self.assertFalse(player.ui["box"].visible)
+        self.change_tab(0)
+        self.assertTrue(player.ui["box"].visible)
+        self.assertEqual(self.solo_btn.text, "Solo letra")
+
+    def test_solo_letra_el_guardado_sigue_funcionando(self):
+        self.build(self.mobile_page())
+        self.track_dd.value = lc.choice_key(0, None, 1)
+        self.track_dd.on_change(types.SimpleNamespace(control=self.track_dd))
+        self.solo_btn.on_click(None)
+        self.type_lyrics("nueva barra")
+        self.solo_save.on_click(None)
+        self.assertEqual(self.on_disk()["projects"][0]["tracks"][1]["lyrics"], "nueva barra")
 
     def test_plegadas_el_editor_sigue_guardando(self):
         self.build(self.mobile_page())

@@ -27,6 +27,7 @@ class ControlRoomState:
         self.current = {"proj_idx": start, "sub_idx": None, "trk_idx": 0}
         self.flush_pending = lambda: None   # lo fija LyriCraft: guarda la letra sin guardar
         self.open_editor = lambda: None     # lo fija el contenedor: muestra la pestaña LyriCraft
+        self.exit_focus = lambda: None      # lo fija LyriCraft: sale de «Solo letra» (y vuelve el reproductor)
         self._on_selection = []
         self._on_tree = []
 
@@ -107,6 +108,8 @@ def build_controlroom_view(page: ft.Page, file_picker: ft.FilePicker):
     def on_tab_change(e):
         state.flush_pending()
         remember(e.control.selected_index)
+        if e.control.selected_index != TAB_LYRICRAFT:
+            state.exit_focus()  # «Solo letra» no debe quedarse activo en Producer
 
     tabs = ft.Tabs(
         selected_index=ds.STATE.get("controlroom_tab", TAB_PRODUCER), animation_duration=200, expand=True,

@@ -69,6 +69,7 @@ class Player:
         self.dragging = False
         self.listeners = []
         self.ui = None             # controles de la barra de la vista actual
+        self.bar_hidden = False    # la vista actual pidió ocultar la barra (set_bar_visible)
         prefs = self._prefs()      # volumen y repetición persistentes (clave "player" del JSON)
         self.volume = _clamp01(prefs.get("volume"), 1.0)
         self.last_volume = _clamp01(prefs.get("last_volume"), 1.0) or 1.0
@@ -324,6 +325,7 @@ class Player:
     # ------------------------------------------------------------ barra de la interfaz
     def decorate_view(self, view, theme):
         """Añade la barra al pie de la vista (sin que el módulo tenga que saberlo)."""
+        self.bar_hidden = False  # cada vista nueva empieza con la barra visible
         bar = self._build_bar(theme)
         original = list(view.controls)
         view.controls = [ft.Column([ft.Column(original, expand=True, spacing=0), bar],
@@ -356,8 +358,18 @@ class Player:
             return
         ui["narrow"] = narrow
         ui["wide_box"].visible = not narrow
+        ui["narrow_box"].visible = narrow
         ui["narrow_row"].visible = narrow
+        ui["wide_info"].visible = not narrow
         _upd(ui["box"])
+
+    def set_bar_visible(self, visible):
+        """Oculta o muestra la barra de esta vista (p. ej. LyriCraft en «Solo letra»); el audio no se toca."""
+        self.bar_hidden = not visible
+        ui = self.ui
+        if ui:
+            ui["box"].visible = self.track is not None and not self.bar_hidden
+            _upd(ui["box"])
 
     def _repeat_icon(self):
         name = _REPEAT_INFO[self.repeat][0]
@@ -400,13 +412,21 @@ class Player:
                                    tooltip="Siguiente", on_click=self.next)
         ui["stop"] = ft.IconButton(ft.Icons.CLOSE, icon_color=theme["text_secondary"], icon_size=20,
                                    tooltip="Detener y cerrar", on_click=self.stop)
-        ui["title"] = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
-                              max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
-        ui["sub"] = ft.Text("", size=11, color=theme["text_secondary"], max_lines=1,
-                            overflow=ft.TextOverflow.ELLIPSIS)
-        ui["time"] = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
-        ui["slider"] = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True,
-                                 on_change_start=self._drag_start, on_change_end=self._drag_end)
+        # Título, subtítulo y barra de la canción: una copia para ancho (en la fila de arriba) y otra para
+        # estrecho (segunda fila, a todo el ancho). Se mantienen sincronizadas en _apply_ui/_apply_position.
+        ui["infos"] = []
+
+        def info():
+            title = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
+                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+            sub = ft.Text("", size=11, color=theme["text_secondary"], max_lines=1,
+                          overflow=ft.TextOverflow.ELLIPSIS)
+            time = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
+            slider = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True,
+                               on_change_start=self._drag_start, on_change_end=self._drag_end)
+            ui["infos"].append((title, sub, slider, time))
+            return ft.Column([title, sub, ft.Row([slider, time], spacing=6)], spacing=0)
+
         # Repetición + silencio + volumen: una copia para ventana ancha (en línea) y otra para estrecha
         # (segunda fila). Se mantienen sincronizadas desde _apply_prefs_ui.
         ui["extras"], ui["accent"], ui["dim"] = [], theme["accent"], theme["text_secondary"]
@@ -426,15 +446,20 @@ class Player:
         ui["narrow"] = self._is_narrow()
         ui["wide_box"] = ft.Row(list(extras(False)), spacing=0, visible=not ui["narrow"],
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER)
-        ui["narrow_row"] = ft.Row(list(extras(True)), spacing=0, visible=ui["narrow"],
+        # Estrecho: fila 1 = controles + repetición + volumen pequeño (ocupa lo que sobra);
+        # fila 2 = título y barra de la canción a todo el ancho
+        ui["narrow_box"] = ft.Row(list(extras(True)), spacing=0, visible=ui["narrow"], expand=True,
                                   vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        ui["wide_info"] = info()
+        ui["wide_info"].expand = True
+        ui["wide_info"].visible = not ui["narrow"]
+        ui["narrow_row"] = info()
+        ui["narrow_row"].visible = ui["narrow"]
         ui["box"] = ft.Container(
             content=ft.Column([
                 ft.Row([
                     ui["prev"], ui["play"], ui["next"],
-                    ft.Column([ui["title"], ui["sub"], ft.Row([ui["slider"], ui["time"]], spacing=6)],
-                              spacing=0, expand=True),
-                    ui["wide_box"], ui["stop"],
+                    ui["wide_info"], ui["wide_box"], ui["narrow_box"], ui["stop"],
                 ], spacing=0),
                 ui["narrow_row"],
             ], spacing=0),
@@ -452,39 +477,42 @@ class Player:
     def _drag_end(self, e):
         self.dragging = False
         if self.ui:
-            self.seek(self.ui["slider"].value)
+            self.seek(e.control.value)
 
     def _apply_position(self):
         ui = self.ui
         if not ui:
             return
         top = max(self.duration_ms, 1)
-        ui["slider"].max = top
-        ui["slider"].value = min(self.position_ms, top)
-        ui["time"].value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
-        _upd(ui["slider"], ui["time"])
+        for _t, _s, slider, time in ui["infos"]:
+            slider.max = top
+            slider.value = min(self.position_ms, top)
+            time.value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
+            _upd(slider, time)
 
     def _apply_ui(self, send=True):
         ui = self.ui
         if not ui:
             return
         t = self.track
-        ui["box"].visible = t is not None
+        ui["box"].visible = t is not None and not self.bar_hidden
         if t:
             artist = t.get("artist")
-            ui["title"].value = f"{artist} — {t.get('title', '')}" if artist and artist != "Desconocido" \
-                else t.get("title", "")
-            if self.source:
-                n = len(self.queue)
-                ui["sub"].value = f"{self.source} · {self.index + 1}/{n}" if n > 1 else self.source
+            if artist and artist != "Desconocido":
+                title = f"{artist} — {t.get('title', '')}"
             else:
-                ui["sub"].value = ""
+                title = t.get("title", "")
+            n = len(self.queue)
+            sub = (f"{self.source} · {self.index + 1}/{n}" if n > 1 else self.source) if self.source else ""
+            for ctl_title, ctl_sub, _s, _t in ui["infos"]:
+                ctl_title.value, ctl_sub.value = title, sub
         ui["play"].icon = ft.Icons.PAUSE if self.playing else ft.Icons.PLAY_ARROW
         ui["prev"].disabled = ui["next"].disabled = len(self.queue) < 2
         top = max(self.duration_ms, 1)
-        ui["slider"].max = top
-        ui["slider"].value = min(self.position_ms, top)
-        ui["time"].value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
+        for _t, _s, slider, time in ui["infos"]:
+            slider.max = top
+            slider.value = min(self.position_ms, top)
+            time.value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
         self._apply_prefs_ui(send=False)
         if send:
             _upd(ui["box"])
