@@ -110,7 +110,8 @@ class ControlRoomTest(unittest.TestCase):
         self.side_list = self.side_panel.content.controls[2]
         editor = editor_area.content.controls
         self.track_dd = editor[0]
-        self.title_field = editor[2].controls[1]
+        self.tools_btn, self.tools_box = editor[1], editor[2]
+        self.title_field = self.tools_box.controls[1].controls[1]
         self.lyrics_field = editor[4]
         self.save_label = editor[5].controls[0].controls[1]
         return self.view
@@ -512,6 +513,52 @@ class ControlRoomTest(unittest.TestCase):
         self.build(page)
         self.assertFalse(self.side_panel.visible)
         self.assertTrue(self.track_dd.visible)
+
+    # ------------------------------------------------------------ herramientas plegables
+    def mobile_page(self):
+        page = Page()
+        page.width = 360
+        return page
+
+    def test_herramientas_abiertas_en_pc_y_plegadas_en_movil(self):
+        self.build()
+        self.assertEqual(self.tools_btn.args[0], "Herramientas")
+        self.assertTrue(self.tools_box.visible)
+        self.assertEqual(self.tools_btn.icon, ft.Icons.EXPAND_MORE)
+        self.build(self.mobile_page())
+        self.assertFalse(self.tools_box.visible)
+        self.assertEqual(self.tools_btn.icon, ft.Icons.CHEVRON_RIGHT)
+        self.assertTrue(self.lyrics_field.visible is not False)  # la letra nunca se oculta
+
+    def test_abrir_o_plegar_se_recuerda_al_volver(self):
+        self.build(self.mobile_page())
+        self.tools_btn.on_click(None)
+        self.assertTrue(self.tools_box.visible)
+        self.assertEqual(self.tools_btn.icon, ft.Icons.EXPAND_MORE)
+        self.build(self.mobile_page())  # salir y volver a entrar en la misma sesión
+        self.assertTrue(self.tools_box.visible)
+        self.tools_btn.on_click(None)
+        self.build()  # en PC, también plegadas si el usuario las plegó
+        self.assertFalse(self.tools_box.visible)
+
+    def test_al_estrechar_la_ventana_se_pliegan_si_el_usuario_no_eligio(self):
+        self.build()
+        self.resize(500)
+        self.assertFalse(self.tools_box.visible)
+        self.resize(1000)
+        self.assertTrue(self.tools_box.visible)
+        self.tools_btn.on_click(None)  # el usuario las pliega en PC
+        self.resize(500)
+        self.resize(1000)
+        self.assertFalse(self.tools_box.visible)
+
+    def test_plegadas_el_editor_sigue_guardando(self):
+        self.build(self.mobile_page())
+        self.track_dd.value = lc.choice_key(0, None, 1)
+        self.track_dd.on_change(types.SimpleNamespace(control=self.track_dd))
+        self.type_lyrics("nueva letra")
+        self.change_tab(cr.TAB_PRODUCER)
+        self.assertEqual(self.on_disk()["projects"][0]["tracks"][1]["lyrics"], "nueva letra")
 
     def test_la_lista_y_el_desplegable_muestran_todos_los_temas_en_orden(self):
         self.build()

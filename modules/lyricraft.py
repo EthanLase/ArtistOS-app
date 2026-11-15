@@ -20,7 +20,8 @@ ALIGN_MAP = {
     "Centro": ft.TextAlign.CENTER,
     "Derecha": ft.TextAlign.RIGHT,
 }
-MOBILE_BREAKPOINT = 700  # por debajo: desplegable arriba en lugar de lista lateral
+MOBILE_BREAKPOINT = 700  # por debajo: desplegable arriba en lugar de lista lateral y herramientas plegadas
+TOOLS_STATE_KEY = "lyricraft_tools_open"  # en ds.STATE: el usuario abrió o plegó las herramientas
 
 
 def track_choices(projects):
@@ -494,11 +495,28 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         ft.Text("Alineación:", size=12, color=theme["text_secondary"]), align_dropdown,
     ], spacing=8, wrap=True, run_spacing=6)
 
+    # Las dos barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
+    # (sobre todo con el reproductor o el teclado en pantalla). Se oculta con `visible`, sin mover controles.
+    tools_box = ft.Column([top_toolbar, format_toolbar], spacing=6)
+
+    def set_tools(open_):
+        tools_box.visible = open_
+        tools_btn.icon = ft.Icons.EXPAND_MORE if open_ else ft.Icons.CHEVRON_RIGHT
+        tools_btn.tooltip = "Ocultar herramientas" if open_ else "Mostrar beat, metrónomo y formato"
+
+    def toggle_tools(e=None):
+        ds.STATE[TOOLS_STATE_KEY] = not tools_box.visible  # se recuerda en la sesión (memoria, no JSON)
+        set_tools(ds.STATE[TOOLS_STATE_KEY])
+        refresh()
+
+    tools_btn = ft.TextButton("Herramientas", icon=ft.Icons.CHEVRON_RIGHT, icon_color=theme["accent"],
+                              on_click=toggle_tools, style=ft.ButtonStyle(color=theme["text_secondary"]))
+
     editor_area = ft.Container(
         content=ft.Column([
             track_dd,
-            top_toolbar,
-            format_toolbar,
+            tools_btn,
+            tools_box,
             ft.Divider(height=5, color=theme["border_color"]),
             lyrics_field,
             ft.Row([
@@ -524,6 +542,8 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         layout["mobile"] = mobile
         side_panel.visible = not mobile
         track_dd.visible = mobile
+        # Si el usuario no ha elegido en esta sesión: plegado en el móvil, abierto en PC
+        set_tools(ds.STATE.get(TOOLS_STATE_KEY, not mobile))
 
     def on_resized(e):
         if is_mobile() != layout["mobile"]:
