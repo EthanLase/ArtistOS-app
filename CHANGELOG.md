@@ -3,6 +3,25 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.5.0 - 2026-11-15
+
+### Funciones nuevas
+
+- **laselecta:** candidatos de YouTube para enlaces de Spotify (900717d)
+- **lyricraft:** modo «Solo letra» y reproductor estrecho reorganizado (b430d1d)
+- **lyricraft:** herramientas en un panel plegable (358d5ae)
+
+### Correcciones
+
+- **test:** f-string sin marcadores en test_spotify_match (ba95e34)
+- **player:** no tapar el import time con variables locales (f7f36fa)
+
+### Documentación
+
+- teclado en LyriCraft y reproductor en vertical, pendientes (745c392)
+- cómo se trabaja ahora con los PR (f2ca0be)
+- próximos pasos tras la prueba de la 0.4.0 (f850419)
+
 ## 0.4.0 - 2026-11-15
 
 ### Funciones nuevas
