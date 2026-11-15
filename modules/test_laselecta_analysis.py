@@ -245,6 +245,105 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(entry["bpm"], 90)
 
 
+class SpotifyDownloadTests(unittest.TestCase):
+    """Un enlace de Spotify no se descarga: se enseñan candidatos de YouTube y el usuario elige."""
+    INFO = {"title": "Tema", "artist": "Ana", "album": "", "duration": 200}
+    ENTRIES = [{"id": "malo", "title": "Ana - Tema (Live)", "duration": 260, "channel": "Fan"},
+               {"id": "bueno", "title": "Ana - Tema", "duration": 200, "channel": "Ana - Topic"}]
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        out = tempfile.mkdtemp(dir=TMP)
+        ds.get_data()["laselecta"] = {"output_dir": out, "library_dir": out}
+        self.downloaded = []
+        outer = self
+
+        class FakeYDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def download(self, urls):
+                outer.downloaded.extend(urls)
+        self._ydl = sys.modules.get("yt_dlp")
+        sys.modules["yt_dlp"] = types.SimpleNamespace(YoutubeDL=FakeYDL)
+        self._find = la.sm.find_candidates
+        la.sm.find_candidates = lambda url: (self.INFO, la.sm.rank_candidates(self.INFO, self.ENTRIES))
+        view = la.build_laselecta_view(Page(), fake_flet.Ctl())
+        col = view.controls[0].content.tabs[0].content.content.controls
+        self.url_field = col[0].content
+        self.cand_box = col[2]
+        self.cand_list = self.cand_box.content.controls[1]
+        self.log_list = col[-1].content
+
+    def tearDown(self):
+        la.sm.find_candidates = self._find
+        if self._ydl is None:
+            sys.modules.pop("yt_dlp", None)
+        else:
+            sys.modules["yt_dlp"] = self._ydl
+
+    def start(self, url):
+        self.url_field.value = url
+        BUTTONS["INICIAR DESCARGA"].on_click(None)
+
+    def log_text(self):
+        return " ".join(c.value for c in self.log_list.controls)
+
+    def test_spotify_link_shows_candidates_and_downloads_nothing(self):
+        self.start("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        self.assertTrue(wait(lambda: self.cand_box.visible))
+        time.sleep(0.1)
+        self.assertEqual(self.downloaded, [])
+        self.assertEqual(len(self.cand_list.controls), 2)
+        first = self.cand_list.controls[0]
+        self.assertEqual(first.title.value, "Ana - Tema")
+        self.assertTrue(first.subtitle.value.startswith("Recomendada"))
+        self.assertIn("Ana - Topic", first.subtitle.value)
+        self.assertFalse(self.cand_list.controls[1].subtitle.value.startswith("Recomendada"))
+        self.assertFalse(BUTTONS["INICIAR DESCARGA"].disabled)
+
+    def test_choosing_a_candidate_downloads_that_youtube_video(self):
+        self.start("spotify:track:4cOdK2wGLETKBW3PvgPWqT")
+        self.assertTrue(wait(lambda: self.cand_box.visible))
+        self.cand_list.controls[1].on_click(None)       # el usuario elige el segundo
+        self.assertTrue(wait(lambda: self.downloaded))
+        self.assertEqual(self.downloaded, ["https://www.youtube.com/watch?v=malo"])
+        self.assertFalse(self.cand_box.visible)
+
+    def test_no_confident_match_warns_instead_of_recommending(self):
+        la.sm.find_candidates = lambda url: (self.INFO, la.sm.rank_candidates(
+            self.INFO, [{"id": "x", "title": "Ana - Tema", "duration": 400, "channel": "Fan"}]))
+        self.start("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        self.assertTrue(wait(lambda: self.cand_box.visible))
+        self.assertIn("Ninguna coincide", self.cand_box.content.controls[0].value)
+        self.assertFalse(self.cand_list.controls[0].subtitle.value.startswith("Recomendada"))
+
+    def test_spotify_errors_are_logged_and_button_recovers(self):
+        def fail(url):
+            raise ValueError("Solo se admiten enlaces de una canción de Spotify")
+        la.sm.find_candidates = fail
+        self.start("https://open.spotify.com/album/5Z9iiGl2FcIfa3BMiv6OIw")
+        self.assertTrue(wait(lambda: "Solo se admiten" in self.log_text()))
+        self.assertTrue(wait(lambda: not BUTTONS["INICIAR DESCARGA"].disabled))
+        self.assertFalse(self.cand_box.visible)
+        self.assertEqual(self.downloaded, [])
+
+    def test_youtube_link_still_downloads_directly(self):
+        self.start("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        self.assertTrue(wait(lambda: self.downloaded))
+        self.assertEqual(self.downloaded, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
+        self.assertFalse(self.cand_box.visible)
+
+
 def la_state_running(test):
     b = BUTTONS["Analizar BPM y tonalidad"]
     return bool(b.disabled or BUTTONS["Cancelar"].visible)

@@ -20,6 +20,7 @@ import importlib.util
 import flet as ft
 from modules import data_store as ds
 from modules import tracklists as tl
+from modules import spotify_match as sm
 from modules import applog
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
@@ -326,7 +327,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         p = detect_platform(url_state["v"])
         url_box.border = ft.border.all(2, PLATFORM_COLORS.get(p, theme["border_color"]))
         names = {"youtube": "YouTube detectado", "soundcloud": "SoundCloud detectado",
-                 "spotify": "Spotify detectado"}
+                 "spotify": "Spotify detectado: se buscarán versiones en YouTube para que elijas"}
         platform_text.value = names.get(p, "")
         _upd(url_box, platform_text)
 
@@ -418,6 +419,95 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 if state["alive"] and cfg["library_dir"] == out_dir:
                     scan_library()
 
+    def begin_download(url, platform, full_playlist):
+        out_dir = cfg["output_dir"]
+        ds.ensure_folder(out_dir)
+        _DL.update(running=True, cancel=False)
+        set_progress(0, "Iniciando...", BLUE)
+        set_running(True)
+        threading.Thread(target=worker, args=(url, platform, out_dir, quality_dd.value, full_playlist),
+                         daemon=True).start()
+
+    # ---- Spotify: su audio lleva DRM y no se descarga; se lee la ficha de la canción y el usuario
+    # elige entre versiones de YouTube (modules/spotify_match.py puntúa duración, canal y título)
+    cand_title = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"])
+    cand_list = ft.Column([], spacing=2)
+    cand_box = ft.Container(
+        ft.Column([cand_title, cand_list], spacing=6), visible=False, padding=10, border_radius=8,
+        border=ft.border.all(2, PLATFORM_COLORS["spotify"]), bgcolor=theme["surface_bg"])
+
+    def hide_candidates():
+        cand_box.visible = False
+        cand_list.controls = []
+        _upd(cand_box)
+
+    def choose_candidate(url):
+        if _DL["running"]:
+            return
+        hide_candidates()
+        begin_download(url, "youtube", False)
+
+    def candidate_tile(c):
+        entry = c["entry"]
+        diff = "" if c["delta"] is None else ("misma duración" if c["delta"] == 0 else f"{c['delta']} s de diferencia")
+        channel = entry.get("channel") or entry.get("uploader") or "canal desconocido"
+        detail = " · ".join(p for p in (channel, fmt_time(entry.get("duration")) if entry.get("duration") else "", diff) if p)
+        if c["best"]:
+            detail = "Recomendada · " + detail
+        return ft.ListTile(
+            dense=True, on_click=lambda e, u=sm.watch_url(entry): choose_candidate(u),
+            leading=ft.Icon(ft.Icons.CHECK_CIRCLE if c["best"] else (ft.Icons.HELP_OUTLINE if c["good"] else ft.Icons.WARNING_AMBER),
+                            color=theme["ok"] if c["good"] else theme["warn"]),
+            title=ft.Text(entry.get("title", ""), size=13, color=theme["text_primary"], max_lines=2,
+                          overflow=ft.TextOverflow.ELLIPSIS,
+                          weight=ft.FontWeight.BOLD if c["best"] else ft.FontWeight.NORMAL),
+            subtitle=ft.Text(detail, size=11, color=theme["text_secondary"], max_lines=1,
+                             overflow=ft.TextOverflow.ELLIPSIS))
+
+    def show_candidates(info, ranked):
+        dur = f" ({fmt_time(info['duration'])})" if info.get("duration") else ""
+        head = f"Spotify: {info.get('artist', '')} — {info.get('title', '')}{dur}"
+        if any(c["best"] for c in ranked):
+            cand_title.value = head + ". Elige la versión que quieres descargar:"
+        else:
+            cand_title.value = head + ". Ninguna coincide con seguridad en duración: revisa antes de elegir."
+        cand_list.controls = [candidate_tile(c) for c in ranked]
+        cand_box.visible = True
+        _upd(cand_title, cand_list, cand_box)
+
+    def lookup_spotify(url):
+        if state.get("looking"):
+            return
+        state["looking"] = True
+        hide_candidates()
+        download_btn.disabled = True
+        set_progress(0, "Leyendo la canción de Spotify y buscando versiones en YouTube...", BLUE)
+        _upd(download_btn)
+
+        def run():
+            try:
+                info, ranked = sm.find_candidates(url)
+                if not state["alive"]:
+                    return
+                if not ranked:
+                    log("❌ No se encontró ninguna versión en YouTube.", theme["danger"])
+                    set_progress(0, "")
+                else:
+                    set_progress(0, "Elige una versión en la lista.")
+                    show_candidates(info, ranked)
+            except ValueError as ex:
+                log(f"❌ {ex}", theme["danger"])
+                set_progress(0, "")
+            except Exception as ex:
+                _log.warning("Falló la búsqueda de candidatos de Spotify", exc_info=True)
+                log(f"❌ Error: {ex}", theme["danger"])
+                set_progress(0, "")
+            finally:
+                state["looking"] = False
+                download_btn.disabled = False
+                _upd(download_btn)
+        threading.Thread(target=run, daemon=True).start()
+
     def start_download(e=None):
         if _DL["running"]:
             return
@@ -426,13 +516,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if not url or platform is None:
             snack(page, "Introduce un enlace válido de YouTube, Spotify o SoundCloud.")
             return
-        out_dir = cfg["output_dir"]
-        ds.ensure_folder(out_dir)
-        _DL.update(running=True, cancel=False)
-        set_progress(0, "Iniciando...", BLUE)
-        set_running(True)
-        threading.Thread(target=worker, args=(url, platform, out_dir, quality_dd.value, full_playlist_sw.value),
-                         daemon=True).start()
+        if platform == "spotify":
+            lookup_spotify(url)
+            return
+        hide_candidates()
+        begin_download(url, platform, full_playlist_sw.value)
 
     download_btn.on_click = start_download
     url_field.on_submit = start_download
@@ -1084,7 +1172,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ============================================================ MONTAJE DE VISTAS
     downloads_tab = ft.Container(
-        content=ft.Column([url_box, platform_text, full_playlist_sw, quality_dd, out_label, cookie_text,
+        content=ft.Column([url_box, platform_text, cand_box, full_playlist_sw, quality_dd, out_label, cookie_text,
                            ffmpeg_text, ft.Row([download_btn, cancel_btn]), progress_bar, progress_text, log_box],
                           spacing=10, scroll=ft.ScrollMode.AUTO), padding=15, expand=True)
 
