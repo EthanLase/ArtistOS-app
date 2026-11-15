@@ -11,7 +11,7 @@ os.environ["FLET_APP_STORAGE_DATA"] = os.path.join(tempfile.mkdtemp(), "store")
 from modules import spotify_match as sm  # noqa: E402
 
 TID = "4cOdK2wGLETKBW3PvgPWqT"
-PAGE = f"""<html><head>
+PAGE = """<html><head>
 <meta property="og:title" content="Never Gonna Give You Up"/>
 <meta property="og:description" content="Rick Astley · Whenever You Need Somebody · Song · 1987"/>
 <meta name="music:duration" content="214"/>
