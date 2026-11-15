@@ -16,7 +16,7 @@ _log = applog.get_logger("main")
 # Ruta -> constructor de vista. El Hub siempre es la vista base de la pila.
 ROUTES = {
     "/controlroom": lambda page, fp: build_controlroom_view(page, fp),
-    # Alias: el Hub construye la ruta de un proyecto con su campo "module", que vale "LyriCraft"
+    # Alias heredado de la ruta antigua de LyriCraft. Desde la tarea 7 el Hub ya no navega aquí
     "/lyricraft": lambda page, fp: build_controlroom_view(page, fp),
     "/laselecta": lambda page, fp: build_laselecta_view(page, fp),
     "/stagepass": lambda page, fp: build_stagepass_view(page, fp),

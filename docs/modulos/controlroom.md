@@ -166,8 +166,8 @@ forma sería una trampa (ADR 0003).
   selector de archivos, el contenedor debe repartir el resultado según quién lo pidió.
 - **`page.on_resized`** también lo anula `run_cleanups` en cada ruta, y `Player._hook_resize` se encadena con el del
   módulo: el contenedor debe tener un único manejador que avise a las dos pestañas.
-- **Alias `/lyricraft`:** el Hub construye la ruta con `module.lower()`; quitar el alias rompería «Abrir» en proyectos
-  existentes mientras no se cambie el Hub.
+- **Alias `/lyricraft`:** desde la tarea 7 el Hub ya no construye la ruta con `module.lower()` y nadie navega al alias;
+  se conserva en `main.py` porque no cuesta nada. Quitarlo sería un cambio aparte.
 - **Nada de esto se ha visto en Flet real ni en Android.** `ft.Tabs` dentro de una vista con `BottomSheet` y el selector
   compacto a ~360 px están sin probar.
 - Abiertas: ¿qué estados tendrá la lista fija? ¿El rol del equipo es texto libre o una lista sugerida? ¿Composer llega a
