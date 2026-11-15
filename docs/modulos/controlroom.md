@@ -45,6 +45,8 @@ alias, porque el Hub construye rutas con el campo `module` de cada proyecto, que
 **Producer**
 - Árbol álbum → carpeta → tema (el actual de LyriCraft) con «+ Álbum», «+ Carpeta», «+ Tema», «Renombrar», «Mover» y
   «Eliminar». «Eliminar» está en el menú «⋮» de cada fila del árbol (álbum, carpeta o tema), sin seleccionar antes.
+  «+ Tema» y «+ Carpeta» eligen en un desplegable el álbum (y la carpeta) de destino, y el «⋮» de álbumes y carpetas
+  tiene atajos «Nuevo tema aquí» y «Nueva carpeta».
   Borrar una carpeta pasa sus temas a la raíz del álbum; borrar un tema o un álbum pierde sus letras, y el aviso
   dice cuántas. Los archivos del disco no se tocan.
 - Ficha del proyecto seleccionado: estado, fecha objetivo, notas y equipo (lista de contacto + rol, con añadir/quitar).

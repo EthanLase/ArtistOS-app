@@ -120,6 +120,22 @@ def remove_folder(proj, current, s_idx, selected_here):
     return len(sub["tracks"])
 
 
+def track_destinations(projects):
+    """Sitios donde puede ir un tema nuevo: [(clave, texto)], con clave «álbum:carpeta» y «-» para la raíz."""
+    dests = []
+    for p_i, p in enumerate(projects):
+        name = p.get("name", "Álbum")
+        dests.append((f"{p_i}:-", f"{name}  ›  Raíz del álbum"))
+        dests += [(f"{p_i}:{s_i}", f"{name}  ›  {s.get('name', 'Carpeta')}") for s_i, s in enumerate(p["subfolders"])]
+    return dests
+
+
+def parse_destination(key):
+    """«2:-» → (2, None); «2:1» → (2, 1)."""
+    p_s, s_s = key.split(":")
+    return int(p_s), None if s_s == "-" else int(s_s)
+
+
 def project_summary(proj):
     """Línea corta para el árbol: «Estado · AAAA-MM-DD»."""
     return " · ".join(x for x in (proj.get("status") or "", proj.get("target_date") or "") if x)
@@ -155,10 +171,20 @@ def build_producer_tab(page: ft.Page, theme, state):
 
         def row_menu(target):
             """Menú «⋮» de la fila: actúa sobre ese elemento, sin tener que seleccionarlo antes."""
-            return ft.PopupMenuButton(
-                icon=ft.Icons.MORE_VERT, icon_color=theme["text_secondary"], tooltip="Opciones",
-                items=[ft.PopupMenuItem(text="Eliminar", icon=ft.Icons.DELETE,
-                                        on_click=lambda e: delete_target(target))])
+            kind, p_i = target[0], target[1]
+            items = []
+            if kind == "proj":
+                items += [ft.PopupMenuItem(text="Nuevo tema aquí", icon=ft.Icons.NOTE_ADD,
+                                           on_click=lambda e: add_track(dest=f"{p_i}:-")),
+                          ft.PopupMenuItem(text="Nueva carpeta", icon=ft.Icons.CREATE_NEW_FOLDER,
+                                           on_click=lambda e: add_folder(p_idx=p_i))]
+            elif kind == "sub":
+                items.append(ft.PopupMenuItem(text="Nuevo tema aquí", icon=ft.Icons.NOTE_ADD,
+                                              on_click=lambda e: add_track(dest=f"{p_i}:{target[2]}")))
+            items.append(ft.PopupMenuItem(text="Eliminar", icon=ft.Icons.DELETE,
+                                          on_click=lambda e: delete_target(target)))
+            return ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, icon_color=theme["text_secondary"],
+                                      tooltip="Opciones", items=items)
 
         def titled(text, size, target):
             """Título de álbum o carpeta con su menú; la flecha de abrir/cerrar sigue en su sitio."""
@@ -236,12 +262,19 @@ def build_producer_tab(page: ft.Page, theme, state):
 
         form_dialog(page, theme, "Crear Nuevo Álbum", [name_in], "Crear Álbum", ok)
 
-    def add_folder(e=None):
-        proj = get_current_project()
-        if not proj:
+    def add_folder(e=None, p_idx=None):
+        """Nueva carpeta en cualquier álbum. p_idx: álbum elegido de antemano (menú «⋮» del álbum)."""
+        projects = data["projects"]
+        if not projects:
             snack(page, "Crea un álbum primero.")
             return
+        if p_idx is None:
+            p_idx = current["proj_idx"] if 0 <= current["proj_idx"] < len(projects) else 0
         name_in = field(theme, "Nombre de la carpeta (Singles, Demos...)", autofocus=True)
+        proj_dd = ft.Dropdown(
+            label="Álbum", value=str(p_idx),
+            options=[ft.dropdown.Option(key=str(i), text=p.get("name", "Álbum")) for i, p in enumerate(projects)],
+            bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
 
         def ok():
             name = (name_in.value or "").strip()
@@ -249,23 +282,27 @@ def build_producer_tab(page: ft.Page, theme, state):
                 name_in.error_text = "Obligatorio"
                 name_in.update()
                 return False
-            proj["subfolders"].append({"name": name, "tracks": []})
+            projects[int(proj_dd.value)]["subfolders"].append({"name": name, "tracks": []})
             ds.save_data()
-            render_tree()
+            state.tree_changed()
 
-        form_dialog(page, theme, f"Nueva carpeta en «{proj.get('name')}»", [name_in], "Crear Carpeta", ok)
+        form_dialog(page, theme, "Nueva carpeta", [name_in, proj_dd], "Crear Carpeta", ok)
 
-    def add_track(e=None):
-        proj = get_current_project()
-        if not proj:
+    def add_track(e=None, dest=None):
+        """Nuevo tema en cualquier álbum o carpeta. dest: «álbum:carpeta» elegido de antemano (menú «⋮»)."""
+        projects = data["projects"]
+        if not projects:
             snack(page, "Crea un álbum primero.")
             return
+        dests = track_destinations(projects)
+        if dest is None:
+            p, s = current["proj_idx"], current["sub_idx"]
+            dest = f"{p}:{'-' if s is None else s}"
+        if dest not in dict(dests):
+            dest = dests[0][0]  # selección vacía o fuera de rango: el primer álbum
         title_in = field(theme, "Título del Tema...", autofocus=True)
-        options = [ft.dropdown.Option(key="root", text="Raíz del álbum")]
-        options += [ft.dropdown.Option(key=str(i), text=f"Carpeta: {s.get('name')}")
-                    for i, s in enumerate(proj["subfolders"])]
         dest_dd = ft.Dropdown(
-            options=options, value="root" if current["sub_idx"] is None else str(current["sub_idx"]),
+            label="Dónde", value=dest, options=[ft.dropdown.Option(key=k, text=t) for k, t in dests],
             bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
 
         def ok():
@@ -279,16 +316,13 @@ def build_producer_tab(page: ft.Page, theme, state):
                 "id": ds.new_id("track"), "title": title, "folder": ds.safe_name(title), "lyrics": "",
                 "font_size": 16, "text_color": "Blanco", "alignment": "Izquierda", "beat_path": "", "daw_path": "",
             }
-            if dest_dd.value == "root":
-                proj["tracks"].append(new_t)
-                current.update(sub_idx=None, trk_idx=len(proj["tracks"]) - 1)
-            else:
-                s = int(dest_dd.value)
-                proj["subfolders"][s]["tracks"].append(new_t)
-                current.update(sub_idx=s, trk_idx=len(proj["subfolders"][s]["tracks"]) - 1)
+            p, s = parse_destination(dest_dd.value)
+            tracks = projects[p]["tracks"] if s is None else projects[p]["subfolders"][s]["tracks"]
+            tracks.append(new_t)
+            current.update(proj_idx=p, sub_idx=s, trk_idx=len(tracks) - 1)
             ds.save_data()
-            get_current_paths()  # crea la carpeta del tema
-            render_tree()
+            get_current_paths()  # crea la carpeta del tema, dentro de la de su álbum
+            state.tree_changed()
             update_editor_fields()
 
         form_dialog(page, theme, "Añadir Nuevo Tema", [title_in, dest_dd], "Guardar Tema", ok)

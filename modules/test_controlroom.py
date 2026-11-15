@@ -243,6 +243,90 @@ class ControlRoomTest(unittest.TestCase):
         self.assertIn("Nuevo tema", self.tree_titles())
         self.assertTrue(os.path.isdir(os.path.join(ds.MUSIC_DIR, "Album_A", "Nuevo_tema")))
 
+    # ------------------------------------------------------------ dónde va lo nuevo
+    def new_track_dialog(self):
+        dlg = self.last_dialog()
+        self.new_title, self.dest_dd = dlg.content.controls
+        return dlg
+
+    def dest_keys(self):
+        return [o[2]["key"] for o in self.dest_dd.options]
+
+    def test_nuevo_tema_puede_ir_a_cualquier_album_o_carpeta(self):
+        self.build()
+        self.track_tile("Intro").on_click(None)
+        self.button("+ Tema").on_click(None)
+        self.new_track_dialog()
+        self.assertEqual(self.dest_keys(), ["0:-", "0:0", "1:-"])
+        self.assertEqual([o[2]["text"] for o in self.dest_dd.options],
+                         ["Álbum A  ›  Raíz del álbum", "Álbum A  ›  Demos", "Single B  ›  Raíz del álbum"])
+        self.assertEqual(self.dest_dd.value, "0:-")  # por defecto, donde estás
+        self.new_title.value, self.dest_dd.value = "Para el single", "1:-"
+        self.accept_dialog()
+        disk = self.on_disk()["projects"]
+        self.assertEqual([t["title"] for t in disk[1]["tracks"]], ["Para el single"])
+        self.assertEqual(self.title_field.value, "Para el single")
+        self.assertTrue(os.path.isdir(os.path.join(ds.MUSIC_DIR, "Single_B", "Para_el_single")))
+        self.assertIn("Para el single", self.side_titles())  # el selector de LyriCraft también lo ve
+
+    def test_nuevo_tema_por_defecto_en_la_carpeta_del_tema_seleccionado(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)
+        self.button("+ Tema").on_click(None)
+        self.new_track_dialog()
+        self.assertEqual(self.dest_dd.value, "0:0")
+
+    def test_nuevo_tema_con_seleccion_fuera_de_rango_va_al_primer_album(self):
+        created = []
+
+        class Spy(cr.ControlRoomState):
+            def __init__(self, *args, **kw):
+                super().__init__(*args, **kw)
+                created.append(self)
+
+        original, cr.ControlRoomState = cr.ControlRoomState, Spy
+        try:
+            self.build()
+        finally:
+            cr.ControlRoomState = original
+        created[0].current.update(proj_idx=7, sub_idx=3)
+        self.button("+ Tema").on_click(None)
+        self.new_track_dialog()
+        self.assertEqual(self.dest_dd.value, "0:-")
+
+    def test_atajos_del_menu_de_album_y_carpeta(self):
+        self.build()
+        self.menu_item("Single B", "Nuevo tema aquí").on_click(None)
+        self.new_track_dialog()
+        self.assertEqual(self.dest_dd.value, "1:-")
+        self.menu_item("Demos", "Nuevo tema aquí").on_click(None)
+        self.new_track_dialog()
+        self.assertEqual(self.dest_dd.value, "0:0")
+        self.new_title.value = "Demo 2"
+        self.accept_dialog()
+        self.assertEqual([t["title"] for t in self.on_disk()["projects"][0]["subfolders"][0]["tracks"]],
+                         ["Demo 1", "Demo 2"])
+        self.menu_item("Single B", "Nueva carpeta").on_click(None)
+        name_in, proj_dd = self.last_dialog().content.controls
+        self.assertEqual(proj_dd.value, "1")
+        name_in.value = "Remixes"
+        self.accept_dialog()
+        self.assertEqual(self.on_disk()["projects"][1]["subfolders"], [{"name": "Remixes", "tracks": []}])
+        self.assertIn("Remixes", [c.title.controls[0].value for c in walk(self.tree())
+                                  if type(c).__name__ == "ExpansionTile"])
+
+    def test_nueva_carpeta_desde_el_boton_en_otro_album(self):
+        self.build()
+        self.button("+ Carpeta").on_click(None)
+        name_in, proj_dd = self.last_dialog().content.controls
+        self.assertEqual([o[2]["text"] for o in proj_dd.options], ["Álbum A", "Single B"])
+        self.assertEqual(proj_dd.value, "0")
+        name_in.value, proj_dd.value = "Extras", "1"
+        self.accept_dialog()
+        disk = self.on_disk()["projects"]
+        self.assertEqual([s["name"] for s in disk[0]["subfolders"]], ["Demos"])
+        self.assertEqual([s["name"] for s in disk[1]["subfolders"]], ["Extras"])
+
     def test_eliminar_el_ultimo_tema_deja_seleccionado_el_anterior(self):
         self.build()
         self.track_tile("Outro").on_click(None)
@@ -279,11 +363,15 @@ class ControlRoomTest(unittest.TestCase):
                 return c.title.controls[1]
         self.fail(f"No hay ninguna fila «{name}» en el árbol")
 
+    def menu_item(self, name, text):
+        for item in self.row_menu(name).items:
+            if item.text == text:
+                return item
+        self.fail(f"La fila «{name}» no tiene «{text}» en su menú")
+
     def delete(self, name, confirm=True):
         """Pulsa «⋮» → «Eliminar» en la fila y, si confirm, «Eliminar» en la confirmación."""
-        item = self.row_menu(name).items[0]
-        self.assertEqual(item.text, "Eliminar")
-        item.on_click(None)
+        self.menu_item(name, "Eliminar").on_click(None)
         confirm_dlg = self.last_dialog()
         if confirm:
             confirm_dlg.actions[1].on_click(None)
@@ -295,8 +383,12 @@ class ControlRoomTest(unittest.TestCase):
     def test_ya_no_hay_boton_eliminar_arriba_sino_menu_en_cada_fila(self):
         self.build()
         self.assertNotIn("Eliminar", [b.args[0] for b in self.producer.content.controls[0].controls])
-        for name in ("Álbum A", "Single B", "Demos", "Intro", "Outro", "Demo 1"):
-            self.assertEqual([i.text for i in self.row_menu(name).items], ["Eliminar"], name)
+        menus = {name: [i.text for i in self.row_menu(name).items]
+                 for name in ("Álbum A", "Single B", "Demos", "Intro", "Outro", "Demo 1")}
+        album = ["Nuevo tema aquí", "Nueva carpeta", "Eliminar"]
+        folder, track = ["Nuevo tema aquí", "Eliminar"], ["Eliminar"]
+        self.assertEqual(menus, {"Álbum A": album, "Single B": album, "Demos": folder,
+                                 "Intro": track, "Outro": track, "Demo 1": track})
 
     def test_borrar_un_tema_sin_seleccionarlo_mantiene_el_seleccionado(self):
         self.build()
@@ -830,6 +922,14 @@ class DeleteHelpersTest(unittest.TestCase):
 
     def test_singular_y_plural(self):
         self.assertEqual([pr.count_text(n, "tema", "temas") for n in (0, 1, 2)], ["0 temas", "1 tema", "2 temas"])
+
+    def test_destinos_de_un_tema_nuevo(self):
+        projects = [{"name": "A", "subfolders": [{"name": "X"}, {}]}, {"subfolders": []}]
+        self.assertEqual(pr.track_destinations(projects),
+                         [("0:-", "A  ›  Raíz del álbum"), ("0:0", "A  ›  X"), ("0:1", "A  ›  Carpeta"),
+                          ("1:-", "Álbum  ›  Raíz del álbum")])
+        self.assertEqual(pr.track_destinations([]), [])
+        self.assertEqual([pr.parse_destination(k) for k in ("0:-", "3:2")], [(0, None), (3, 2)])
 
     def test_contar_letras(self):
         tracks = [{"lyrics": "a"}, {"lyrics": "  "}, {}, {"lyrics": None}]
