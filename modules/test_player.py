@@ -264,17 +264,73 @@ class BarTests(unittest.TestCase):
 
     def test_wide_vs_narrow_layout_and_resize(self):
         pl, _ = self.build(1000)
-        self.assertTrue(pl.ui["wide_box"].visible); self.assertFalse(pl.ui["narrow_row"].visible)
+        def shown(pl):
+            ui = pl.ui
+            return (ui["wide_box"].visible, ui["wide_info"].visible,
+                    ui["narrow_box"].visible, ui["narrow_row"].visible)
+        self.assertEqual(shown(pl), (True, True, False, False))
         pl.page.width = 360; pl.page.on_resized(None)
-        self.assertFalse(pl.ui["wide_box"].visible); self.assertTrue(pl.ui["narrow_row"].visible)
+        self.assertEqual(shown(pl), (False, False, True, True))
         pl.page.width = 900; pl.page.on_resized(None)
-        self.assertTrue(pl.ui["wide_box"].visible)
+        self.assertEqual(shown(pl), (True, True, False, False))
         pl2, _ = self.build(360)
-        self.assertTrue(pl2.ui["narrow_row"].visible)
+        self.assertEqual(shown(pl2), (False, False, True, True))
+
+    def test_narrow_layout_seek_bar_full_width_and_small_volume_on_top(self):
+        pl, _ = self.build(360)
+        top_row = pl.ui["box"].content.controls[0]
+        self.assertIn(pl.ui["narrow_box"], top_row.controls)          # volumen en la primera fila
+        self.assertIs(pl.ui["box"].content.controls[1], pl.ui["narrow_row"])  # título y barra debajo
+        seek_row = pl.ui["narrow_row"].controls[2]
+        self.assertTrue(seek_row.controls[0].expand)                  # la barra ocupa todo el ancho
+        self.assertTrue(pl.ui["narrow_box"].controls[2].expand)       # el volumen ocupa solo lo que sobra
+
+    def test_both_copies_of_title_and_seek_stay_in_sync(self):
+        pl, _ = self.build(360)
+        q = mk_files(2)
+        pl.play(q[0], q, "Lib", 0)
+        pl.duration_ms, pl.position_ms = 200000, 50000
+        pl._apply_position()
+        self.assertEqual(len(pl.ui["infos"]), 2)
+        for title, sub, slider, clock in pl.ui["infos"]:
+            self.assertTrue(title.value)
+            self.assertEqual(sub.value, "Lib · 1/2")
+            self.assertEqual(slider.value, 50000)
+            self.assertEqual(clock.value, "0:50 / 3:20")
+
+    def test_seek_uses_the_slider_that_was_dragged(self):
+        pl, _ = self.build(360)
+        seen = []
+        pl.seek = lambda v: seen.append(v)
+        slider = pl.ui["infos"][1][2]
+        slider.value = 1234
+        slider.on_change_end(Ev(slider))
+        self.assertEqual(seen, [1234])
+
+    def test_set_bar_visible_hides_bar_without_stopping_audio(self):
+        pl, _ = self.build(1000)
+        q = mk_files(2)
+        pl.play(q[0], q, "Lib", 0)
+        self.assertTrue(pl.ui["box"].visible)
+        pl.set_bar_visible(False)
+        self.assertFalse(pl.ui["box"].visible)
+        self.assertTrue(pl.playing)
+        pl.next()                                   # un cambio de tema no la vuelve a mostrar
+        self.assertFalse(pl.ui["box"].visible)
+        pl.set_bar_visible(True)
+        self.assertTrue(pl.ui["box"].visible)
+
+    def test_new_view_starts_with_visible_bar(self):
+        pl, _ = self.build(1000)
+        pl.set_bar_visible(False)
+        pl.decorate_view(ft.View(controls=[]), THEME)
+        q = mk_files(1)
+        pl.play(q[0], q, "Lib", 0)
+        self.assertTrue(pl.ui["box"].visible)
 
     def test_no_expand_inside_wrapping_row(self):
         pl, _ = self.build(360)
-        for box in (pl.ui["wide_box"], pl.ui["narrow_row"]):
+        for box in (pl.ui["wide_box"], pl.ui["narrow_box"], pl.ui["narrow_row"]):
             self.assertFalse(getattr(box, "wrap", False))
 
     def test_resize_chains_previous_handler(self):

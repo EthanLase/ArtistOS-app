@@ -499,8 +499,10 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     # (sobre todo con el reproductor o el teclado en pantalla). Se oculta con `visible`, sin mover controles.
     tools_box = ft.Column([top_toolbar, format_toolbar], spacing=6)
 
+    focus = {"on": False}  # modo «Solo letra»: solo el campo de letra, para escribir con el teclado abierto
+
     def set_tools(open_):
-        tools_box.visible = open_
+        tools_box.visible = open_ and not focus["on"]
         tools_btn.icon = ft.Icons.EXPAND_MORE if open_ else ft.Icons.CHEVRON_RIGHT
         tools_btn.tooltip = "Ocultar herramientas" if open_ else "Mostrar beat, metrónomo y formato"
 
@@ -512,20 +514,32 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     tools_btn = ft.TextButton("Herramientas", icon=ft.Icons.CHEVRON_RIGHT, icon_color=theme["accent"],
                               on_click=toggle_tools, style=ft.ButtonStyle(color=theme["text_secondary"]))
 
+    # «Solo letra»: oculta todo menos el campo (selector, herramientas, fila de guardar y reproductor).
+    # En ese modo queda una fila fina con guardar y salir. Todo con `visible`, sin mover controles.
+    solo_save = ft.IconButton(ft.Icons.SAVE, icon_color=theme["accent"], tooltip="Guardar tema",
+                              on_click=save_current_track, visible=False)
+    solo_btn = ft.TextButton("Solo letra", icon=ft.Icons.FULLSCREEN, icon_color=theme["accent"],
+                             tooltip="Ocultar todo menos la letra (útil con el teclado abierto)",
+                             style=ft.ButtonStyle(color=theme["text_secondary"]))
+    tools_row = ft.Row([tools_btn, ft.Row([solo_save, solo_btn], spacing=0)],
+                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
+    editor_divider = ft.Divider(height=5, color=theme["border_color"])
+    bottom_row = ft.Row([
+        save_status,
+        ft.Row([
+            btn(theme, "Exportar TXT", ft.Icons.DOWNLOAD, export_txt, bgcolor=theme["neutral_btn"]),
+            btn(theme, "Guardar Tema", ft.Icons.SAVE, save_current_track),
+        ], spacing=10, wrap=True),
+    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True)
+
     editor_area = ft.Container(
         content=ft.Column([
             track_dd,
-            tools_btn,
+            tools_row,
             tools_box,
-            ft.Divider(height=5, color=theme["border_color"]),
+            editor_divider,
             lyrics_field,
-            ft.Row([
-                save_status,
-                ft.Row([
-                    btn(theme, "Exportar TXT", ft.Icons.DOWNLOAD, export_txt, bgcolor=theme["neutral_btn"]),
-                    btn(theme, "Guardar Tema", ft.Icons.SAVE, save_current_track),
-                ], spacing=10, wrap=True),
-            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
+            bottom_row,
         ], expand=True),
         expand=True, padding=10, bgcolor=theme["surface_bg"], border_radius=8,
         border=ft.border.all(1.5, theme["border_color"]),
@@ -540,10 +554,24 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     def apply_layout():
         mobile = is_mobile()
         layout["mobile"] = mobile
-        side_panel.visible = not mobile
-        track_dd.visible = mobile
+        side_panel.visible = not mobile and not focus["on"]
+        track_dd.visible = mobile and not focus["on"]
         # Si el usuario no ha elegido en esta sesión: plegado en el móvil, abierto en PC
         set_tools(ds.STATE.get(TOOLS_STATE_KEY, not mobile))
+
+    def set_focus(on):
+        """Entra o sale de «Solo letra». También oculta o muestra la barra del reproductor (el audio sigue)."""
+        focus["on"] = on
+        apply_layout()
+        tools_btn.visible = editor_divider.visible = bottom_row.visible = not on
+        solo_save.visible = on
+        solo_btn.text = "Salir" if on else "Solo letra"
+        solo_btn.icon = ft.Icons.FULLSCREEN_EXIT if on else ft.Icons.FULLSCREEN
+        player.set_bar_visible(not on)
+        refresh()
+
+    solo_btn.on_click = lambda e=None: set_focus(not focus["on"])
+    state.exit_focus = lambda: set_focus(False) if focus["on"] else None  # al cambiar de pestaña
 
     def on_resized(e):
         if is_mobile() != layout["mobile"]:
