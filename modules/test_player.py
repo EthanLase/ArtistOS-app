@@ -292,11 +292,11 @@ class BarTests(unittest.TestCase):
         pl.duration_ms, pl.position_ms = 200000, 50000
         pl._apply_position()
         self.assertEqual(len(pl.ui["infos"]), 2)
-        for title, sub, slider, time in pl.ui["infos"]:
+        for title, sub, slider, clock in pl.ui["infos"]:
             self.assertTrue(title.value)
             self.assertEqual(sub.value, "Lib · 1/2")
             self.assertEqual(slider.value, 50000)
-            self.assertEqual(time.value, "0:50 / 3:20")
+            self.assertEqual(clock.value, "0:50 / 3:20")
 
     def test_seek_uses_the_slider_that_was_dragged(self):
         pl, _ = self.build(360)

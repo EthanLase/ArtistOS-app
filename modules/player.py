@@ -421,11 +421,11 @@ class Player:
                             max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
             sub = ft.Text("", size=11, color=theme["text_secondary"], max_lines=1,
                           overflow=ft.TextOverflow.ELLIPSIS)
-            time = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
+            clock = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
             slider = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True,
                                on_change_start=self._drag_start, on_change_end=self._drag_end)
-            ui["infos"].append((title, sub, slider, time))
-            return ft.Column([title, sub, ft.Row([slider, time], spacing=6)], spacing=0)
+            ui["infos"].append((title, sub, slider, clock))
+            return ft.Column([title, sub, ft.Row([slider, clock], spacing=6)], spacing=0)
 
         # Repetición + silencio + volumen: una copia para ventana ancha (en línea) y otra para estrecha
         # (segunda fila). Se mantienen sincronizadas desde _apply_prefs_ui.
@@ -484,11 +484,11 @@ class Player:
         if not ui:
             return
         top = max(self.duration_ms, 1)
-        for _t, _s, slider, time in ui["infos"]:
+        for _t, _s, slider, clock in ui["infos"]:
             slider.max = top
             slider.value = min(self.position_ms, top)
-            time.value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
-            _upd(slider, time)
+            clock.value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
+            _upd(slider, clock)
 
     def _apply_ui(self, send=True):
         ui = self.ui
@@ -509,10 +509,10 @@ class Player:
         ui["play"].icon = ft.Icons.PAUSE if self.playing else ft.Icons.PLAY_ARROW
         ui["prev"].disabled = ui["next"].disabled = len(self.queue) < 2
         top = max(self.duration_ms, 1)
-        for _t, _s, slider, time in ui["infos"]:
+        for _t, _s, slider, clock in ui["infos"]:
             slider.max = top
             slider.value = min(self.position_ms, top)
-            time.value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
+            clock.value = f"{_fmt(self.position_ms)} / {_fmt(self.duration_ms)}"
         self._apply_prefs_ui(send=False)
         if send:
             _upd(ui["box"])
