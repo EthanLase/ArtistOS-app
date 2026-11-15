@@ -63,8 +63,9 @@ comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json` real.
 - **Qué:** en Producer, eliminar el álbum seleccionado y eliminar una carpeta (con sus temas), con `confirm_dialog` y el
   aviso de que los archivos del disco no se borran. Si el reproductor está sonando un archivo de ese álbum, se para (como
   ya hace «Mover»).
-- **Cambios al implementarla (decididos con el usuario el 2026-11-14):** un solo botón «Eliminar» con desplegable (tema,
-  su carpeta o cualquier álbum, incluidos los vacíos) en lugar de botones separados. Borrar una carpeta **no** borra sus
+- **Cambios al implementarla (decididos con el usuario el 2026-11-14):** un menú «⋮» con «Eliminar» en cada fila del árbol
+  (álbum, carpeta o tema), en lugar de actuar sobre lo seleccionado: en Producer, tocar un tema abre LyriCraft y las
+  carpetas y álbumes no se pueden seleccionar, así que solo se podía borrar lo recién creado. Borrar una carpeta **no** borra sus
   temas: pasan a la raíz del álbum. El reproductor **no** se para: el disco no cambia, a diferencia de «Mover».
 - **Hecho cuando:** tras borrar, la selección queda en un elemento válido o vacía sin errores de índice; se borra el
   `ds.STATE["project_id"]` si apuntaba al álbum borrado. Pruebas de índices en los casos límite (último álbum, carpeta

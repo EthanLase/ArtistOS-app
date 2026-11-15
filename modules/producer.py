@@ -89,6 +89,20 @@ def remove_album(projects, current, p_idx):
     return proj
 
 
+def remove_track(projects, current, p_idx, s_idx, t_idx):
+    """Quita el tema t_idx de la raíz (s_idx None) o de la carpeta s_idx del álbum p_idx.
+
+    Si la selección estaba en esa misma lista, se ajusta: el tema borrado pasa al anterior y
+    los posteriores bajan un índice. Devuelve el tema quitado.
+    """
+    proj = projects[p_idx]
+    tracks = proj["tracks"] if s_idx is None else proj["subfolders"][s_idx]["tracks"]
+    trk = tracks.pop(t_idx)
+    if current["proj_idx"] == p_idx and current["sub_idx"] == s_idx and current["trk_idx"] >= t_idx:
+        current["trk_idx"] = max(0, current["trk_idx"] - 1)
+    return trk
+
+
 def remove_folder(proj, current, s_idx, selected_here):
     """Quita la carpeta s_idx del álbum y pasa sus temas al final de la raíz.
 
@@ -139,6 +153,21 @@ def build_producer_tab(page: ft.Page, theme, state):
         tree_view.controls.clear()
         sel_bg = "#e5d5b5" if vintage else ft.Colors.with_opacity(0.15, theme["dark_accent"])
 
+        def row_menu(target):
+            """Menú «⋮» de la fila: actúa sobre ese elemento, sin tener que seleccionarlo antes."""
+            return ft.PopupMenuButton(
+                icon=ft.Icons.MORE_VERT, icon_color=theme["text_secondary"], tooltip="Opciones",
+                items=[ft.PopupMenuItem(text="Eliminar", icon=ft.Icons.DELETE,
+                                        on_click=lambda e: delete_target(target))])
+
+        def titled(text, size, target):
+            """Título de álbum o carpeta con su menú; la flecha de abrir/cerrar sigue en su sitio."""
+            return ft.Row([
+                ft.Text(text, size=size, weight=ft.FontWeight.BOLD, color=theme["text_primary"], expand=True,
+                        max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                row_menu(target),
+            ], spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
         def track_tile(trk, pi, si, ti, icon, size):
             sel = (pi == current["proj_idx"] and si == current["sub_idx"] and ti == current["trk_idx"])
             return ft.Container(
@@ -148,6 +177,7 @@ def build_producer_tab(page: ft.Page, theme, state):
                     title=ft.Text(trk.get("title", "Tema"), size=size, color=theme["text_primary"],
                                   weight=ft.FontWeight.BOLD if sel else ft.FontWeight.NORMAL),
                     selected=sel,
+                    trailing=row_menu(("trk", pi, si, ti)),
                     on_click=lambda e: select_track(pi, si, ti),
                 ),
                 bgcolor=sel_bg if sel else None,
@@ -165,16 +195,14 @@ def build_producer_tab(page: ft.Page, theme, state):
                              for st_i, t in enumerate(sub["tracks"])]
                 tiles.append(ft.ExpansionTile(
                     leading=ft.Icon(ft.Icons.FOLDER, size=18, color=theme["accent"]),
-                    title=ft.Text(sub.get("name", "Carpeta"), size=13, weight=ft.FontWeight.BOLD,
-                                  color=theme["text_primary"]),
+                    title=titled(sub.get("name", "Carpeta"), 13, ("sub", p_i, s_i)),
                     controls=sub_tiles, initially_expanded=True,
                     icon_color=theme["accent"], collapsed_icon_color=theme["text_secondary"],
                 ))
             summary = project_summary(proj)
             tree_view.controls.append(ft.ExpansionTile(
                 leading=ft.Icon(ft.Icons.ALBUM, color=theme["accent"]),
-                title=ft.Text(proj.get("name", "Álbum"), size=14, weight=ft.FontWeight.BOLD,
-                              color=theme["text_primary"]),
+                title=titled(proj.get("name", "Álbum"), 14, ("proj", p_i)),
                 subtitle=ft.Text(summary, size=11, color=theme["text_secondary"]) if summary else None,
                 controls=tiles, initially_expanded=(p_i == current["proj_idx"]),
                 icon_color=theme["accent"], collapsed_icon_color=theme["text_secondary"],
@@ -399,61 +427,46 @@ def build_producer_tab(page: ft.Page, theme, state):
 
         form_dialog(page, theme, "Mover", [what_dd, dest_dd, hint], "Mover", ok)
 
-    def delete_item(e=None):
-        """Elimina el tema seleccionado, su carpeta o cualquier álbum (tarea 6).
+    def delete_target(target):
+        """Elimina el elemento de una fila del árbol (tarea 6), tras confirmar.
 
+        target: ("trk", álbum, carpeta|None, tema), ("sub", álbum, carpeta) o ("proj", álbum).
         Las letras solo viven en el JSON: borrar un tema o un álbum las pierde. Los archivos del
         disco no se tocan nunca. Una carpeta no borra temas: los pasa a la raíz del álbum.
         """
-        projects = data["projects"]
-        if not projects:
-            snack(page, "No hay nada que eliminar.")
-            return
         flush_pending()
-        proj = get_current_project()
-        trk = get_current_track()
-        s_idx = current["sub_idx"]
-        sub = proj["subfolders"][s_idx] if proj and s_idx is not None and 0 <= s_idx < len(proj["subfolders"]) \
-            else None
-
-        targets = {}  # clave -> (texto del desplegable, texto de confirmación)
-        if trk:
+        projects = data["projects"]
+        kind, p_idx = target[0], target[1]
+        proj = projects[p_idx]
+        if kind == "trk":
+            _k, _p, s_idx, t_idx = target
+            trk = (proj["tracks"] if s_idx is None else proj["subfolders"][s_idx]["tracks"])[t_idx]
             lost = " Su letra se perderá." if lyrics_count([trk]) else ""
-            targets["trk"] = (f"Tema: {trk.get('title', 'Tema')}",
-                              f"¿Eliminar el tema «{trk.get('title', 'Tema')}»?{lost}")
-        if sub:
+            text = f"¿Eliminar el tema «{trk.get('title', 'Tema')}»?{lost}"
+        elif kind == "sub":
+            s_idx = target[2]
+            sub = proj["subfolders"][s_idx]
             n = count_text(len(sub["tracks"]), "tema", "temas")
             moved = f" Sus temas ({n}) pasan a la raíz de «{proj.get('name', 'Álbum')}», con sus letras." \
                 if sub["tracks"] else " Está vacía."
-            targets["sub"] = (f"Carpeta: {sub.get('name', 'Carpeta')} ({n})",
-                              f"¿Eliminar la carpeta «{sub.get('name', 'Carpeta')}»?{moved}")
-        for p_i, p in enumerate(projects):
-            tracks = all_tracks(p)
-            n = count_text(len(tracks), "tema", "temas")
+            text = f"¿Eliminar la carpeta «{sub.get('name', 'Carpeta')}»?{moved}"
+        else:
+            tracks = all_tracks(proj)
             with_lyrics = lyrics_count(tracks)
             lost = f" Se perderán {count_text(with_lyrics, 'letra', 'letras')}." if with_lyrics else ""
-            targets[f"proj:{p_i}"] = (f"Álbum: {p.get('name', 'Álbum')} ({n})",
-                                      f"¿Eliminar el álbum «{p.get('name', 'Álbum')}» ({n})?{lost}")
+            text = f"¿Eliminar el álbum «{proj.get('name', 'Álbum')}» ({count_text(len(tracks), 'tema', 'temas')})?{lost}"
 
-        what_dd = ft.Dropdown(label="Qué eliminar", value=next(iter(targets)),
-                              options=[ft.dropdown.Option(key=k, text=v[0]) for k, v in targets.items()],
-                              bgcolor=theme["dropdown_bg"], color=theme["text_primary"],
-                              border_color=theme["border_color"])
-        hint = ft.Text("Los archivos del disco (beats, proyectos del DAW) no se borran.", size=12,
-                       color=theme["text_secondary"])
-
-        def do_delete(key):
-            if key == "trk":
-                get_track_list().remove(trk)
-                current["trk_idx"] = max(0, current["trk_idx"] - 1)
-                msg = f"Tema «{trk.get('title', 'Tema')}» eliminado."
-            elif key == "sub":
-                moved = remove_folder(proj, current, s_idx, selected_here=True)
+        def do_delete():
+            if kind == "trk":
+                gone = remove_track(projects, current, p_idx, s_idx, t_idx)
+                msg = f"Tema «{gone.get('title', 'Tema')}» eliminado."
+            elif kind == "sub":
+                moved = remove_folder(proj, current, s_idx, selected_here=current["proj_idx"] == p_idx)
                 msg = f"Carpeta «{sub.get('name', 'Carpeta')}» eliminada."
                 if moved:
                     msg += f" {count_text(moved, 'tema pasa', 'temas pasan')} a la raíz."
             else:
-                gone = remove_album(projects, current, int(key.split(":")[1]))
+                gone = remove_album(projects, current, p_idx)
                 if ds.STATE.get("project_id") == gone.get("id"):
                     ds.STATE["project_id"] = None  # el Hub ya no puede volver a abrirlo
                 msg = f"Álbum «{gone.get('name', 'Álbum')}» eliminado."
@@ -462,15 +475,7 @@ def build_producer_tab(page: ft.Page, theme, state):
             update_editor_fields()
             snack(page, msg)
 
-        def ok():
-            key = what_dd.value
-            if key not in targets:
-                return False
-            confirm_dialog(page, theme, "Eliminar",
-                           targets[key][1] + " Los archivos del disco no se borran.",
-                           lambda: do_delete(key))
-
-        form_dialog(page, theme, "Eliminar", [what_dd, hint], "Continuar", ok)
+        confirm_dialog(page, theme, "Eliminar", text + " Los archivos del disco no se borran.", do_delete)
 
     # ------------------------------------------------------------ layout
     # ------------------------------------------------------------ ficha del proyecto (tarea 4)
@@ -689,7 +694,6 @@ def build_producer_tab(page: ft.Page, theme, state):
         btn(theme, "Equipo", ft.Icons.GROUPS, open_team_dialog, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Renombrar", ft.Icons.EDIT, rename_item, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Mover", ft.Icons.DRIVE_FILE_MOVE, move_item, bgcolor=theme["neutral_btn"], **small),
-        btn(theme, "Eliminar", ft.Icons.DELETE, delete_item, bgcolor=theme["danger"], **small),
     ], wrap=True, spacing=6, run_spacing=6)
 
     panel = ft.Container(
