@@ -81,3 +81,5 @@ jobs:
         run: python -m unittest -v modules.test_hub
       - name: Pruebas de Spotify (candidatos)
         run: python -m unittest -v modules.test_spotify_match
+      - name: Pruebas de la fusión de datos (sincronización)
+        run: python -m unittest -v modules.test_sync_merge

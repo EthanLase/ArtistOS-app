@@ -106,6 +106,8 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 
 - **Qué:** el PC sirve los datos y recibe cambios por HTTP con la librería estándar, solo mientras la pantalla está
   abierta y solo a quien presenta el código de emparejado; el móvil hace de cliente. Sin dependencias nuevas.
+  Debe seguir la regla de la tarea 5: guardar la base nueva (clave local `sync`) solo cuando los dos lados hayan
+  confirmado que aplicaron el resultado.
   **Sin IP escritas a mano** (ver el resultado de la tarea 1): los dispositivos se buscan en la red en cada
   sincronización. Propuesta a confirmar: el que escucha se anuncia por difusión UDP en la red local y el otro lo
   encuentra y lo valida con el código; la dirección nunca se guarda.

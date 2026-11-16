@@ -313,9 +313,10 @@ def _normalize(data):
 
 # ----------------------------------------------------------------- datos que viajan
 # Claves de primer nivel que son de este dispositivo y nunca salen de él (ADR 0010):
-# el tema visual, el volumen y la repetición, y todo LaSelecta (carpetas, caché de
-# análisis y tracklists, que apuntan a archivos de la biblioteca de este equipo).
-LOCAL_KEYS = ("theme_mode", "player", "laselecta")
+# el tema visual, el volumen y la repetición, todo LaSelecta (carpetas, caché de
+# análisis y tracklists, que apuntan a archivos de la biblioteca de este equipo) y
+# `sync`, lo que este dispositivo recuerda de su última sincronización (sync_merge.py).
+LOCAL_KEYS = ("theme_mode", "player", "laselecta", "sync")
 
 
 def shared_data():
