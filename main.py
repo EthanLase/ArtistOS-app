@@ -10,6 +10,7 @@ from modules.stagepass import build_stagepass_view
 from modules.balance import build_balance_view
 from modules.roster import build_roster_view
 from modules.settings import build_settings_view
+from modules.sync_ui import build_sync_view
 
 _log = applog.get_logger("main")
 
@@ -23,6 +24,7 @@ ROUTES = {
     "/balance": lambda page, fp: build_balance_view(page, fp),
     "/roster": lambda page, fp: build_roster_view(page, fp),
     "/settings": lambda page, fp: build_settings_view(page),
+    "/sync": lambda page, fp: build_sync_view(page),
 }
 
 
