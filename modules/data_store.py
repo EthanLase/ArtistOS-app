@@ -8,6 +8,7 @@ ArtistOS v9 - Capa de datos única.
 """
 import os
 import re
+import copy
 import json
 import uuid
 import shutil
@@ -164,6 +165,49 @@ def _normalize(data):
         e.setdefault("status", "Confirmado")
     for e in data["events"]:
         get_finance(e)
+
+
+# ----------------------------------------------------------------- datos que viajan
+# Claves de primer nivel que son de este dispositivo y nunca salen de él (ADR 0010):
+# el tema visual, el volumen y la repetición, y todo LaSelecta (carpetas, caché de
+# análisis y tracklists, que apuntan a archivos de la biblioteca de este equipo).
+LOCAL_KEYS = ("theme_mode", "player", "laselecta")
+
+
+def shared_data():
+    """Copia de los datos que se exportan o sincronizan: todo menos LOCAL_KEYS."""
+    return {k: copy.deepcopy(v) for k, v in get_data().items() if k not in LOCAL_KEYS}
+
+
+def apply_shared(incoming):
+    """Sustituye en memoria los datos compartidos por 'incoming' y conserva LOCAL_KEYS.
+
+    No guarda en disco: quien llama decide cuándo (y hace antes su copia de seguridad).
+    Lanza ValueError, sin cambiar nada, si 'incoming' no es de esta versión de esquema
+    o está mal formado.
+    """
+    data = get_data()
+    if not isinstance(incoming, dict):
+        raise ValueError("Los datos recibidos no son un objeto JSON")
+    version = incoming.get("schema_version")
+    if isinstance(version, bool) or version != SCHEMA_VERSION or data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"Versión de esquema distinta: recibida {version!r}, "
+                         f"local {data.get('schema_version')!r}, esta app usa la {SCHEMA_VERSION}")
+    previous = dict(data)  # copia superficial: basta para volver atrás
+    try:
+        # Se cambia el contenido del mismo diccionario: los módulos guardan referencias a la caché.
+        for key in [k for k in data if k not in LOCAL_KEYS]:
+            del data[key]
+        for key, val in incoming.items():
+            if key not in LOCAL_KEYS:
+                data[key] = copy.deepcopy(val)
+        _normalize(data)
+    except Exception as ex:
+        data.clear()
+        data.update(previous)
+        _log.warning("Datos recibidos mal formados: no se aplica nada", exc_info=True)
+        raise ValueError("Los datos recibidos están mal formados") from ex
+    return data
 
 
 # ----------------------------------------------------------------- finanzas

@@ -39,6 +39,9 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 - **Hecho cuando:** pruebas en `modules/test_data_store.py`: lo que viaja no lleva claves locales; aplicar datos
   recibidos no cambia tema, volumen ni carpetas; una clave desconocida de una versión futura se conserva.
 - **JSON:** no.
+- **Hecha el 2026-11-16:** `LOCAL_KEYS`, `shared_data()` y `apply_shared()` en `data_store.py`, con 13 pruebas.
+  `apply_shared` no guarda en disco, rechaza otro `schema_version` y deja todo como estaba si lo recibido está mal
+  formado. Solo lógica: nada la usa todavía desde la interfaz.
 
 ## 3. `feat(hub): exportar e importar los datos`
 
@@ -106,5 +109,5 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 ## Después
 
 - Elegir por álbum qué audio se lleva al móvil, si el espacio resulta ser un problema.
-- Cómo se ven en el móvil las tracklists cuyas pistas no están (punto abierto del ADR 0010).
+- Llevar las tracklists al móvil: hoy son locales (viven en `laselecta` y apuntan a la biblioteca, que no viaja).
 - Un servidor siempre disponible con la misma lógica de fusión, si alguna vez hace falta sincronizar fuera de casa.

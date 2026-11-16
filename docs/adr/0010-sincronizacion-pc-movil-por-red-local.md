@@ -31,10 +31,10 @@ Lo que condiciona el diseño:
   con ese código. El emparejado se hace una vez y se recuerda. El PC solo escucha mientras esa pantalla está abierta.
 - **Reserva: exportar e importar a mano** un archivo con los datos. Sirve cuando no hay wifi común y como copia de
   seguridad.
-- **Qué viaja:** todos los datos (proyectos con sus letras, bolos, finanzas, contactos, tracklists) y, después, el
-  audio enlazado a los temas de los proyectos.
-- **Qué no viaja:** las preferencias del dispositivo (`theme_mode`, `player`, y de `laselecta` las carpetas y la caché
-  de análisis) ni la biblioteca de beats de LaSelecta.
+- **Qué viaja:** todos los datos (proyectos con sus letras, bolos, finanzas, contactos) y, después, el audio enlazado
+  a los temas de los proyectos.
+- **Qué no viaja:** las claves de `data_store.LOCAL_KEYS`: `theme_mode`, `player` y toda la sección `laselecta`
+  (carpetas, caché de análisis y tracklists), además de la biblioteca de beats de LaSelecta.
 - **Conflictos:**
   - Si solo cambió un lado desde la última sincronización, sus cambios se copian sin preguntar.
   - Si cambiaron los dos, se fusiona registro a registro por fecha de modificación.
@@ -89,5 +89,6 @@ Lo que condiciona el diseño:
   nunca se resuelve solo.
 - Como pieza de portfolio enseña menos operación que un servicio desplegado, pero la lógica de fusión queda aislada y
   probada; si algún día hace falta un servidor siempre disponible, es esa misma lógica detrás de otro transporte.
-- **Punto abierto:** las tracklists viajan, pero apuntan a pistas de la biblioteca de LaSelecta, que no viaja. Hay que
-  comprobar cómo se muestran en el móvil sin esos archivos.
+- **Las tracklists se quedan en cada dispositivo** (corregido el 2026-11-16, al hacer la tarea 2): viven dentro de
+  `laselecta` y apuntan a archivos de la biblioteca, que no viaja. La primera versión de este ADR decía que viajaban.
+  Si algún día interesa llevarlas al móvil, habrá que sacarlas de esa sección y decidir qué se ve sin los archivos.

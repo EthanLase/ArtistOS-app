@@ -292,5 +292,147 @@ class RutasTest(Base):
         self.assertTrue(os.path.isfile(os.path.join(dest_folder, "beat.mp3")))
 
 
+class DatosQueViajanTest(Base):
+    """Claves del dispositivo (LOCAL_KEYS) frente a los datos que se exportan o sincronizan."""
+
+    def local(self):
+        return {"schema_version": ds.SCHEMA_VERSION, "theme_mode": "Vintage",
+                "player": {"volume": 0.3, "last_volume": 0.3, "repeat": "one"},
+                "laselecta": {"output_dir": "C:/aqui", "playlists": [{"id": "pl_1", "name": "warmup"}]},
+                "projects": [{"id": "proj_a", "name": "Local", "tracks": [{"id": "track_a", "lyrics": "aquí"}]}],
+                "contacts": [{"id": "cont_a", "name": "Ana"}], "events": [], "finances": []}
+
+    def incoming(self):
+        return {"schema_version": ds.SCHEMA_VERSION,
+                "projects": [{"id": "proj_b", "name": "Del otro", "tracks": [{"lyrics": "allí"}]}],
+                "contacts": [], "events": [{"id": "evt_b", "title": "Bolo", "cache": 100.0}], "finances": []}
+
+    def test_lo_que_viaja_no_lleva_claves_locales(self):
+        self.write(self.local())
+        shared = ds.shared_data()
+        for key in ds.LOCAL_KEYS:
+            self.assertNotIn(key, shared)
+        self.assertEqual(shared["schema_version"], ds.SCHEMA_VERSION)
+        self.assertEqual(shared["projects"][0]["id"], "proj_a")
+        self.assertEqual(shared["contacts"][0]["name"], "Ana")
+
+    def test_lo_que_viaja_es_una_copia(self):
+        self.write(self.local())
+        shared = ds.shared_data()
+        shared["projects"][0]["tracks"][0]["lyrics"] = "cambiada"
+        shared["projects"].clear()
+        self.assertEqual(ds.get_data()["projects"][0]["tracks"][0]["lyrics"], "aquí")
+
+    def test_aplicar_sustituye_lo_compartido_y_conserva_lo_local(self):
+        self.write(self.local())
+        data = ds.get_data()
+        result = ds.apply_shared(self.incoming())
+        self.assertIs(result, data)             # mismo diccionario: los módulos guardan referencias
+        self.assertIs(ds.get_data(), data)
+        self.assertEqual([p["id"] for p in data["projects"]], ["proj_b"])
+        self.assertEqual(data["contacts"], [])
+        self.assertEqual(data["theme_mode"], "Vintage")
+        self.assertEqual(data["player"], {"volume": 0.3, "last_volume": 0.3, "repeat": "one"})
+        self.assertEqual(data["laselecta"]["playlists"][0]["name"], "warmup")
+
+    def test_aplicar_normaliza_lo_recibido(self):
+        self.write(self.local())
+        data = ds.apply_shared(self.incoming())
+        proj = data["projects"][0]
+        self.assertEqual(proj["team"], [])
+        self.assertTrue(proj["tracks"][0]["id"].startswith("track_"))
+        self.assertEqual([f["event_id"] for f in data["finances"]], ["evt_b"])
+
+    def test_aplicar_ignora_las_claves_locales_recibidas(self):
+        self.write(self.local())
+        incoming = self.incoming()
+        incoming.update(theme_mode="Clasico", player={"volume": 1.0}, laselecta={"output_dir": "/otro"})
+        data = ds.apply_shared(incoming)
+        self.assertEqual(data["theme_mode"], "Vintage")
+        self.assertEqual(data["player"]["volume"], 0.3)
+        self.assertEqual(data["laselecta"]["output_dir"], "C:/aqui")
+
+    def test_aplicar_conserva_claves_desconocidas_y_quita_las_que_no_llegan(self):
+        local = self.local()
+        local["clave_vieja"] = [1]
+        self.write(local)
+        incoming = self.incoming()
+        incoming["clave_futura"] = {"x": 1}
+        del incoming["contacts"]
+        data = ds.apply_shared(incoming)
+        self.assertEqual(data["clave_futura"], {"x": 1})
+        self.assertNotIn("clave_vieja", data)
+        self.assertEqual(data["contacts"], [])   # la rellena _normalize
+
+    def test_aplicar_no_comparte_objetos_con_lo_recibido(self):
+        self.write(self.local())
+        incoming = self.incoming()
+        data = ds.apply_shared(incoming)
+        incoming["projects"][0]["name"] = "tocado después"
+        self.assertEqual(data["projects"][0]["name"], "Del otro")
+
+    def test_aplicar_no_escribe_en_disco(self):
+        self.write(self.local())
+        ds.apply_shared(self.incoming())
+        self.assertEqual(self.on_disk()["projects"][0]["id"], "proj_a")
+        ds.save_data()
+        saved = self.on_disk()
+        self.assertEqual(saved["projects"][0]["id"], "proj_b")
+        self.assertEqual(saved["theme_mode"], "Vintage")
+
+    def test_otra_version_de_esquema_se_rechaza_sin_cambiar_nada(self):
+        self.write(self.local())
+        before = json.dumps(ds.get_data(), sort_keys=True)
+        for version in (ds.SCHEMA_VERSION + 1, ds.SCHEMA_VERSION - 1, None, "1", True):
+            incoming = self.incoming()
+            incoming["schema_version"] = version
+            with self.assertRaises(ValueError):
+                ds.apply_shared(incoming)
+        incoming = self.incoming()
+        del incoming["schema_version"]
+        with self.assertRaises(ValueError):
+            ds.apply_shared(incoming)
+        self.assertEqual(json.dumps(ds.get_data(), sort_keys=True), before)
+
+    def test_si_el_archivo_local_es_de_otra_version_no_se_aplica(self):
+        local = self.local()
+        local["schema_version"] = ds.SCHEMA_VERSION + 1
+        self.write(local)
+        with self.assertLogs(LOGGER, level="WARNING"):
+            ds.get_data()
+        with self.assertRaises(ValueError):
+            ds.apply_shared(self.incoming())
+        self.assertEqual(ds.get_data()["projects"][0]["id"], "proj_a")
+
+    def test_lo_que_no_es_un_objeto_se_rechaza(self):
+        self.write(self.local())
+        for bad in (None, [], "texto", 3):
+            with self.assertRaises(ValueError):
+                ds.apply_shared(bad)
+        self.assertEqual(ds.get_data()["projects"][0]["id"], "proj_a")
+
+    def test_datos_mal_formados_dejan_todo_como_estaba(self):
+        self.write(self.local())
+        data = ds.get_data()
+        before = json.dumps(data, sort_keys=True)
+        incoming = self.incoming()
+        incoming["projects"] = [{"id": "proj_ok", "name": "Bien"}, "esto no es un proyecto"]
+        with self.assertLogs(LOGGER, level="WARNING"):
+            with self.assertRaises(ValueError):
+                ds.apply_shared(incoming)
+        self.assertIs(ds.get_data(), data)
+        self.assertEqual(json.dumps(data, sort_keys=True), before)
+
+    def test_ida_y_vuelta_entre_dos_dispositivos(self):
+        self.write(self.local())
+        shared = json.loads(json.dumps(ds.shared_data()))   # como si viajara por la red
+        ds._cache = None
+        self.write({"schema_version": ds.SCHEMA_VERSION, "theme_mode": "Oscuro", "projects": []})
+        data = ds.apply_shared(shared)
+        self.assertEqual(data["theme_mode"], "Oscuro")
+        self.assertEqual(data["projects"][0]["tracks"][0]["lyrics"], "aquí")
+        self.assertEqual(ds.shared_data(), shared)
+
+
 if __name__ == "__main__":
     unittest.main()
