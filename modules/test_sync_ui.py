@@ -6,6 +6,7 @@ artist_os_data.json real. Que pasen NO prueba cómo se ve ni cómo se maneja en 
 """
 import json
 import os
+import socket
 import sys
 import tempfile
 import unittest
@@ -273,7 +274,14 @@ class BuscarYConectarTest(UiBase):
         self.assertTrue(self.has_text("No se encontró ninguno"))
         self.fields()["Dirección del otro dispositivo"].value = LO
         self.fields()["Código de 6 cifras"].value = CODE
-        self.button("Conectar").on_click(None)                     # al puerto normal: aquí no hay nadie
+        # Al puerto «normal», que aquí es uno libre: no depende de que haya otra ArtistOS abierta en el equipo
+        spare = socket.socket()
+        spare.bind((LO, 0))
+        free_port = spare.getsockname()[1]
+        spare.close()
+        real_port, net.HTTP_PORT = net.HTTP_PORT, free_port
+        self.addCleanup(setattr, net, "HTTP_PORT", real_port)
+        self.button("Conectar").on_click(None)
         self.assertTrue(self.has_text(f"No se pudo conectar con {LO}"))
 
     def test_sin_direccion_o_con_un_codigo_que_no_son_seis_cifras_no_se_conecta(self):
