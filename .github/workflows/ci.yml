@@ -89,3 +89,7 @@ jobs:
         run: python -m unittest -v modules.test_sync_session
       - name: Pruebas de la pantalla de sincronización
         run: python -m unittest -v modules.test_sync_ui
+      - name: Pruebas de los archivos de audio de la sincronización
+        run: python -m unittest -v modules.test_sync_files
+      - name: Pruebas de la copia de beats entre dispositivos
+        run: python -m unittest -v modules.test_sync_beats

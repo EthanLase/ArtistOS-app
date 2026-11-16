@@ -12,6 +12,7 @@ Un dispositivo **espera** (`HostServer`: HTTP en el puerto 8765 y un aviso UDP e
 - Las respuestas de error no cuentan detalles internos y nada de lo secreto (código, token) se anota en el log.
 """
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -20,6 +21,7 @@ import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -32,9 +34,13 @@ DISCOVERY_PORT = 8766
 DISCOVERY_PROBE = b"ARTISTOS-SYNC-DISCOVER 1"
 TOKEN_HEADER = "X-ArtistOS-Token"
 MAX_BODY = 64 * 1024 * 1024         # igual que el tope de importar un archivo
+MAX_FILE = 1024 ** 3                # tope de un archivo de audio (igual que sync_files.MAX_FILE)
+FILE_CHUNK = 256 * 1024
+REL_HEADER = "X-ArtistOS-Rel"
+SHA_HEADER = "X-ArtistOS-Sha256"
 MAX_PAIR_ATTEMPTS = 5
 REQUEST_TIMEOUT = 30                # segundos por petición, para que un cliente colgado no ocupe un hilo
-_ROUTES = ("data", "commit", "confirm")
+_ROUTES = ("data", "commit", "confirm", "files")
 
 
 class SyncError(Exception):
@@ -160,12 +166,16 @@ class HostServer:
 
             def _send(self, status, payload):
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    # El otro dispositivo cortó antes de que le contestáramos (p. ej. canceló una copia)
+                    self.close_connection = True
 
             def _json(self):
                 try:
@@ -183,6 +193,37 @@ class HostServer:
                     raise SyncError(400, "El mensaje debe ser un objeto JSON")
                 return body
 
+            def _send_file(self, opened):
+                f, size = opened
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(size))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    sent = 0
+                    while sent < size:
+                        chunk = f.read(min(FILE_CHUNK, size - sent))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        sent += len(chunk)
+                except OSError:
+                    self.close_connection = True      # el otro cortó la descarga (cancelar, wifi): nada más que hacer
+                finally:
+                    f.close()
+
+            def _receive_file(self):
+                try:
+                    size = int(self.headers.get("Content-Length", ""))
+                except ValueError:
+                    raise SyncError(411, "Falta la longitud del archivo") from None
+                if not 0 < size <= MAX_FILE:
+                    self.close_connection = True
+                    raise SyncError(413, "Archivo demasiado grande")
+                rel = urllib.parse.unquote(self.headers.get(REL_HEADER, ""))
+                return outer.handlers.file_receive(rel, self.headers.get(SHA_HEADER, ""), size, self.rfile.read)
+
             def _route(self, method):
                 try:
                     if not is_lan(self.client_address[0]):
@@ -196,6 +237,13 @@ class HostServer:
                     elif method == "POST" and name in _ROUTES:
                         outer._check_token(self.headers.get(TOKEN_HEADER))
                         result = getattr(outer.handlers, name)(self._json())
+                    elif method == "POST" and name == "file/get":
+                        outer._check_token(self.headers.get(TOKEN_HEADER))
+                        self._send_file(outer.handlers.file_open(self._json()))
+                        return
+                    elif method == "POST" and name == "file/put":
+                        outer._check_token(self.headers.get(TOKEN_HEADER))
+                        result = self._receive_file()
                     else:
                         raise SyncError(404, "No existe")
                     self._send(200, result)
@@ -391,3 +439,84 @@ def discover(timeout=2.0, port=DISCOVERY_PORT, targets=None):
     finally:
         sock.close()
     return list(found.values())
+
+
+def _connect(host, port, timeout):
+    ip, port = check_target(host, port)
+    return http.client.HTTPConnection(str(ip), port, timeout=timeout)
+
+
+def _fail(resp):
+    """SyncError con el mensaje que mandó el otro lado a partir de una respuesta de error."""
+    try:
+        message = json.loads(resp.read(10000).decode("utf-8"))["error"]
+    except Exception:
+        message = f"Error {resp.status}"
+    return SyncError(resp.status, str(message))
+
+
+class Download:
+    """Un archivo que se está recibiendo: `read(n)` como un archivo y `size`. Cerrar al terminar."""
+
+    def __init__(self, conn, resp, size):
+        self._conn, self._resp, self.size = conn, resp, size
+
+    def read(self, n):
+        return self._resp.read(n)
+
+    def close(self):
+        self._conn.close()
+
+
+def open_download(host, port, rel, token, timeout=REQUEST_TIMEOUT):
+    """Pide un archivo al otro dispositivo. Devuelve un Download; SyncError si no lo da."""
+    conn = _connect(host, port, timeout)
+    try:
+        body = json.dumps({"rel": rel}, ensure_ascii=False).encode("utf-8")
+        conn.request("POST", "/file/get", body, {"Content-Type": "application/json; charset=utf-8",
+                                                 TOKEN_HEADER: token})
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise _fail(resp)
+        try:
+            size = int(resp.getheader("Content-Length", ""))
+        except ValueError:
+            raise SyncError(502, "El otro dispositivo no ha dicho el tamaño del archivo") from None
+        if not 0 < size <= MAX_FILE:
+            raise SyncError(502, "Tamaño de archivo no válido")
+        return Download(conn, resp, size)
+    except BaseException:
+        conn.close()
+        raise
+
+
+def upload(host, port, rel, sha256, size, read, token, timeout=REQUEST_TIMEOUT, cancel=None):
+    """Manda un archivo al otro dispositivo leyéndolo con `read(n)`. Devuelve su respuesta (un dict).
+
+    `cancel()` se consulta entre trozos: si devuelve True se corta la conexión y el otro lado descarta lo recibido.
+    """
+    conn = _connect(host, port, timeout)
+    try:
+        conn.putrequest("POST", "/file/put")
+        conn.putheader(TOKEN_HEADER, token)
+        conn.putheader(REL_HEADER, urllib.parse.quote(rel))
+        conn.putheader(SHA_HEADER, sha256)
+        conn.putheader("Content-Type", "application/octet-stream")
+        conn.putheader("Content-Length", str(size))
+        conn.endheaders()
+        sent = 0
+        while sent < size:
+            if cancel and cancel():
+                raise InterruptedError("cancelado")
+            chunk = read(min(FILE_CHUNK, size - sent))
+            if not chunk:
+                raise SyncError(500, "El archivo cambió mientras se mandaba")
+            conn.send(chunk)
+            sent += len(chunk)
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise _fail(resp)
+        result = json.loads(resp.read(MAX_BODY).decode("utf-8"))
+        return result if isinstance(result, dict) else {}
+    finally:
+        conn.close()

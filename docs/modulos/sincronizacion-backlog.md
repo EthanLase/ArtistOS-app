@@ -201,6 +201,27 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   se avisa); copia interrumpida que no deja archivos a medias; rutas que intentan salir de `MUSIC_DIR` se rechazan.
   Comprobado en el móvil que el beat copiado suena en LyriCraft.
 - **JSON:** no.
+- **Hecha el 2026-11-17, pendiente de probar con un beat real:** `modules/sync_files.py` (disco),
+  `/files`, `/file/get` y `/file/put` en `sync_net`, `copy_files` en `sync_session` y el bloque «Beats» de la pantalla,
+  con `test_sync_files` (25) y `test_sync_beats` (28), ya en el CI.
+  - **Qué se copia:** solo el campo `beat_path` de cada tema (el audio), no `daw_path` (son proyectos de DAW enteros,
+    con carpetas de muestras: sería otra tarea). Solo extensiones de audio, 1 GiB por archivo como máximo.
+  - **Las rutas, a prueba de malicia:** el servidor trata al otro dispositivo como no fiable. Rechaza (400) rutas con
+    `..`, absolutas, con unidad, con nombres que Windows prohíbe o sin extensión de audio, y un enlace simbólico no
+    puede sacarlas de la carpeta de proyectos. Sin permiso de la sesión no se sube ni se baja nada (401).
+  - **No se pisa nada:** si ya existe un archivo con ese nombre y es distinto, no se toca y se avisa («mismo nombre,
+    contenido distinto»). Un archivo se escribe a un temporal, se comprueba su tamaño y su SHA-256 y solo entonces se
+    renombra: una copia cortada, dañada o cancelada no deja nada a medias, ni en el que recibe ni en el que manda.
+  - **Cómo se usa:** tras sincronizar los datos, la pantalla compara los beats en los dos lados, enseña cuántos hay
+    que traer y mandar y cuánto ocupan, y ofrece «Copiar beats» con progreso y «Cancelar». Va en los dos sentidos.
+    El dispositivo que espera avisa de que está recibiendo y no debe cerrarse hasta que termine.
+  - **Un fallo no lo arruina todo:** un archivo que falla no para a los demás; un corte de red o de disco sí.
+    Sin espacio (con 64 MB de colchón), no se empieza a descargar.
+  - Se probó rompiendo la lógica a propósito (sin validar rutas, pisando archivos, aceptando cualquier extensión,
+    sin comprobar el permiso): las pruebas fallan (47, 4, 13 y 1).
+  - **Sin comprobar, y es lo que falta para cerrar la tarea:** copiar un beat de verdad entre el PC y el móvil y que
+    suene en LyriCraft; el rendimiento con archivos grandes por la wifi; y el enlace simbólico (esa prueba se salta
+    en Windows sin permisos; en el CI de Linux sí corre).
 
 ---
 

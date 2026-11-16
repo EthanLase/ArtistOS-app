@@ -82,7 +82,7 @@ Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos e
 venv\Scripts\python.exe -m unittest modules.test_player
 ```
 
-Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session` y `test_sync_ui`. Solo necesitan la librería estándar.
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files` y `test_sync_beats`. Solo necesitan la librería estándar.
 
 ## Ingeniería: CI y releases
 
@@ -104,7 +104,7 @@ El APK va firmado con la clave de depuración: se instala, pero no es publicable
 - **Spotify:** su audio lleva DRM y `yt-dlp` no lo soporta, así que la app **no lo descarga ni intenta saltarse el cifrado**. En su lugar lee la ficha pública de la canción (título, artista, duración), busca versiones en YouTube, las puntúa por duración, canal y título, y te deja elegir. Solo recomienda una si coincide en duración y título.
 - **Android:** las descargas y el análisis de BPM no funcionan (el APK no lleva `yt-dlp`, `ffmpeg` ni `librosa`); el resto de la app sí.
 - **Windows:** `yt-dlp` suele necesitar `ffmpeg`, que no va incluido; sin él se guarda en el formato original.
-- **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Aún no incluye los archivos de audio.
+- **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats de los temas se copian aparte, a petición, en los dos sentidos.
 - La app aún no se ha probado en macOS ni Linux.
 
 ## Estructura

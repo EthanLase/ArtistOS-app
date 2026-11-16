@@ -16,15 +16,17 @@ Orden de un guardado, pensado para que un fallo a medias no estropee nada:
 3. `confirm`: el que espera guarda la base. Si esto último se pierde, cada lado se queda con un identificador de
    sincronización distinto, la siguiente vez se ignora la base y, como los datos ya son iguales, no hay conflictos.
 """
+import errno
 import hashlib
 import json
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from modules import applog
 from modules import data_store as ds
 from modules import sync_merge as sm
+from modules import sync_files
 from modules import sync_net
 from modules.sync_net import SyncError
 
@@ -32,6 +34,7 @@ _log = applog.get_logger("sync_session")
 
 PROTOCOL = 1
 _MAX_ID = 64
+MAX_FILES = 5000                  # beats que se pueden comparar de una vez
 
 
 def revision(shared):
@@ -53,6 +56,9 @@ class DataStoreAdapter:
     Lo recordado vive en la clave local `sync` del JSON, que no viaja:
     {"device_id": ..., "peers": {id del otro dispositivo: {"id": id de la última sincronización, "base": {...}}}}
     """
+
+    def __init__(self):
+        self.files = sync_files.DiskFiles(lambda: ds.MUSIC_DIR)      # los beats, bajo la carpeta de proyectos
 
     def _state(self):
         state = ds.get_data().get("sync")
@@ -152,6 +158,54 @@ class HostHandlers:
             self._pending = None
             self.store.set_peer(peer, sync_id, pending["base"])
         self._event("synced")
+        return {"ok": True}
+
+
+    # -- archivos de audio (tarea 8)
+    def _files(self):
+        files = getattr(self.store, "files", None)
+        if files is None:
+            raise SyncError(501, "Este dispositivo no sincroniza archivos")
+        return files
+
+    def files(self, body):
+        """Qué hay aquí de los beats que pide el otro: {ruta: {size, sha256} o None si no está}."""
+        rels = body.get("rels")
+        if not isinstance(rels, list) or len(rels) > MAX_FILES or not all(isinstance(r, str) for r in rels):
+            raise SyncError(400, "Lista de archivos no válida")
+        files, out = self._files(), {}
+        for rel in rels:
+            try:
+                out[rel] = files.describe(rel)
+            except (ValueError, OSError):
+                out[rel] = None
+        return {"files": out}
+
+    def file_open(self, body):
+        """(archivo abierto, tamaño) para mandárselo al otro. Lo cierra quien lo manda."""
+        try:
+            return self._files().open_read(body.get("rel"))
+        except FileNotFoundError:
+            raise SyncError(404, "No tengo ese archivo") from None
+        except ValueError:
+            raise SyncError(400, "Ruta no válida") from None
+        except OSError:
+            _log.warning("No se pudo abrir un archivo para mandarlo", exc_info=True)
+            raise SyncError(500, "No se pudo leer el archivo") from None
+
+    def file_receive(self, rel, sha256, size, read):
+        """Guarda un archivo que manda el otro, solo si llega completo y no pisa nada."""
+        try:
+            self._files().receive(rel, size, sha256, read)
+        except FileExistsError:
+            raise SyncError(409, "Ya existe un archivo con ese nombre") from None
+        except ValueError as ex:
+            raise SyncError(400, str(ex)) from None
+        except OSError as ex:
+            if ex.errno == errno.ENOSPC:
+                raise SyncError(507, "No hay espacio suficiente en el otro dispositivo") from None
+            raise
+        self._event("file", rel=rel)
         return {"ok": True}
 
 
@@ -280,3 +334,111 @@ class ClientSession:
             _log.warning("El otro dispositivo no confirmó la sincronización", exc_info=True)
             confirmed = False
         return Outcome(applied_local, applied_remote, identical, confirmed)
+
+    # -- archivos de audio (tarea 8)
+    def plan_files(self):
+        """Compara los beats de los temas en los dos dispositivos. Devuelve un sync_files.FilesPlan."""
+        files = getattr(self.store, "files", None)
+        if files is None:
+            return sync_files.FilesPlan()
+        rels, skipped = sync_files.referenced(self.store.shared())
+        if not rels:
+            return sync_files.FilesPlan(skipped=skipped)
+        reply = self._post("/files", {"rels": rels})
+        remote = reply.get("files")
+        if not isinstance(remote, dict):
+            raise SyncError(502, "El otro dispositivo no ha dicho qué beats tiene")
+        local = {}
+        for rel in rels:
+            try:
+                local[rel] = files.describe(rel)
+            except (ValueError, OSError):
+                local[rel] = None
+        return sync_files.make_plan(rels, local, remote, skipped)
+
+    def copy_files(self, plan, progress=None, cancel=None):
+        """Copia los beats que faltan, en los dos sentidos. `progress(hecho, total, ruta)` y `cancel()` opcionales.
+
+        Un archivo que falla (ya existe, llegó dañado…) no para a los demás; un fallo de red o de disco sí.
+        Nunca deja un archivo a medias, ni al cancelar.
+        """
+        files = self.store.files
+        result = FilesResult(conflicts=list(plan.conflicts), missing=list(plan.missing), skipped=plan.skipped)
+        if plan.pull and not files.has_space(plan.pull_bytes):
+            raise SyncError(507, "No hay espacio suficiente en este dispositivo para copiar los beats")
+        total, done, current = plan.pull_bytes + plan.push_bytes, [0], [""]
+
+        def step(n):
+            done[0] += n
+            if progress:
+                progress(done[0], total, current[0])
+
+        for rel, size, sha in plan.pull:
+            if cancel and cancel():
+                result.cancelled = True
+                return result
+            current[0] = rel
+            try:
+                download = sync_net.open_download(self.address, self.port, rel, self._token)
+                try:
+                    if download.size != size:
+                        raise ValueError("El tamaño no coincide con el anunciado")
+                    files.receive(rel, size, sha, download.read, progress=step, cancel=cancel)
+                finally:
+                    download.close()
+                result.pulled += 1
+                result.bytes += size
+            except sync_files.Cancelled:
+                result.cancelled = True
+                return result
+            except (SyncError, ValueError, FileExistsError) as ex:
+                result.failed.append((rel, str(ex)))
+            except OSError as ex:
+                result.failed.append((rel, str(ex)))
+                result.interrupted = True
+                return result
+        for rel, size, sha in plan.push:
+            if cancel and cancel():
+                result.cancelled = True
+                return result
+            current[0] = rel
+            try:
+                handle, real_size = files.open_read(rel)
+                try:
+                    if real_size != size:
+                        raise ValueError("El archivo ha cambiado desde que se comparó")
+
+                    def read(n, handle=handle):
+                        chunk = handle.read(n)
+                        step(len(chunk))
+                        return chunk
+
+                    sync_net.upload(self.address, self.port, rel, sha, size, read, self._token, cancel=cancel)
+                finally:
+                    handle.close()
+                result.pushed += 1
+                result.bytes += size
+            except InterruptedError:
+                result.cancelled = True
+                return result
+            except (SyncError, ValueError, FileExistsError, FileNotFoundError) as ex:
+                result.failed.append((rel, str(ex)))
+            except OSError as ex:
+                result.failed.append((rel, str(ex)))
+                result.interrupted = True
+                return result
+        return result
+
+
+@dataclass
+class FilesResult:
+    """Lo que ha pasado al copiar los beats."""
+    pulled: int = 0                 # traídos del otro dispositivo
+    pushed: int = 0                 # mandados al otro dispositivo
+    bytes: int = 0
+    failed: list = field(default_factory=list)       # [(ruta, motivo)]
+    conflicts: list = field(default_factory=list)    # en los dos lados con contenido distinto: no se tocaron
+    missing: list = field(default_factory=list)      # en ninguno de los dos
+    skipped: int = 0                # rutas que no se pueden sincronizar
+    cancelled: bool = False
+    interrupted: bool = False       # se cortó la red o falló el disco
