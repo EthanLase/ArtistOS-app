@@ -9,6 +9,7 @@ ArtistOS v9 - Capa de datos única.
 import os
 import re
 import copy
+import hashlib
 import json
 import datetime
 import uuid
@@ -37,20 +38,47 @@ BUNDLED_FILE = os.path.join(APP_DIR, "artist_os_data.json")
 STATE = {"project_id": None}
 
 _cache = None
+# Lo último cargado o guardado, por registro: {id: (tipo, firma)}. Sirve para saber, al guardar,
+# qué registros son nuevos, han cambiado o han desaparecido (ver _track_changes).
+_baseline = None
 
 # Versión del formato del JSON. Se sube en 1 cada vez que cambia la forma de los datos
 # de un modo que _normalize no puede arreglar solo (renombrar o reestructurar claves).
 # Los archivos anteriores a este campo cuentan como versión 0.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+
+def _folder_id(project_id, name, seen):
+    """Id de una carpeta antigua: sale del proyecto y del nombre, no es aleatorio.
+
+    Así dos instalaciones que migren el mismo archivo antiguo obtienen los mismos ids.
+    """
+    base = hashlib.sha1(f"{project_id}/{name}".encode("utf-8")).hexdigest()[:8]
+    n = seen.get(base, 0)
+    seen[base] = n + 1
+    return f"fold_{base}" if n == 0 else f"fold_{base}{n}"
+
+
+def _migrate_1_to_2(data):
+    """1 -> 2 (sincronización, ADR 0010): lista de borrados e `id` en las carpetas de los álbumes."""
+    data.setdefault("deleted", [])
+    projects = data.get("projects")
+    for proj in projects if isinstance(projects, list) else []:
+        subs = proj.get("subfolders") if isinstance(proj, dict) else None
+        seen = {}
+        for sub in subs if isinstance(subs, list) else []:
+            if isinstance(sub, dict) and "id" not in sub:
+                sub["id"] = _folder_id(proj.get("id", ""), sub.get("name", ""), seen)
+
 
 # Migraciones: versión de origen -> función que deja los datos en la versión siguiente.
-# De 0 a 1 no hay nada que transformar: solo se añade el campo.
-_MIGRATIONS = {}
+# De 0 a 1 no hay nada que transformar: solo se añadió el campo schema_version.
+_MIGRATIONS = {1: _migrate_1_to_2}
 
 
 def _default():
     return {"schema_version": SCHEMA_VERSION, "theme_mode": "Oscuro",
-            "projects": [], "events": [], "contacts": [], "finances": []}
+            "projects": [], "events": [], "contacts": [], "finances": [], "deleted": []}
 
 
 def new_id(prefix):
@@ -59,7 +87,7 @@ def new_id(prefix):
 
 # ----------------------------------------------------------------- datos
 def get_data():
-    global _cache
+    global _cache, _baseline
     if _cache is None:
         os.makedirs(BASE_DIR, exist_ok=True)
         # Primera ejecución en Android: sembrar con el JSON empaquetado
@@ -68,11 +96,13 @@ def get_data():
                 shutil.copy2(BUNDLED_FILE, DATA_FILE)
             except OSError:
                 _log.warning("No se pudo copiar la semilla de datos a %s", DATA_FILE, exc_info=True)
+        from_file = False
         try:
             with open(DATA_FILE, "r", encoding="utf-8") as f:
                 _cache = json.load(f)
             if not isinstance(_cache, dict):
                 raise ValueError("JSON raíz inválido")
+            from_file = True
         except FileNotFoundError:
             _cache = _default()
         except (OSError, ValueError):
@@ -84,7 +114,7 @@ def get_data():
                 _log.warning("No se pudo guardar la copia .bak de %s", DATA_FILE, exc_info=True)
             _cache = _default()
         try:
-            _migrate(_cache)
+            migrated = _migrate(_cache)
         except Exception:
             # Una migración a medias no debe quedar en memoria: un guardado posterior
             # la escribiría encima del archivo bueno.
@@ -92,11 +122,21 @@ def get_data():
             _cache = None
             raise
         _normalize(_cache)
+        _baseline = _snapshot(_cache)
+        if migrated and from_file:
+            # Que los ids asignados al migrar queden en el disco desde ya: otro dispositivo los verá iguales
+            try:
+                _write_json_atomic(DATA_FILE, _cache)
+            except OSError:
+                _log.warning("No se pudo guardar el archivo migrado %s", DATA_FILE, exc_info=True)
     return _cache
 
 
 def _migrate(data):
-    """Lleva los datos recién leídos a SCHEMA_VERSION aplicando las migraciones en orden."""
+    """Lleva los datos recién leídos a SCHEMA_VERSION aplicando las migraciones en orden.
+
+    Devuelve True si ha aplicado alguna migración.
+    """
     version = data.get("schema_version", 0)
     if isinstance(version, bool) or not isinstance(version, int) or version < 0:
         _log.warning("schema_version no válido (%r): se trata como 0", version)
@@ -105,7 +145,7 @@ def _migrate(data):
         # Archivo escrito por una app más nueva: no se toca el número ni se transforma nada.
         _log.warning("El JSON es de la versión de esquema %s y esta app solo conoce la %s",
                      version, SCHEMA_VERSION)
-        return
+        return False
     pending = [v for v in range(version, SCHEMA_VERSION) if v in _MIGRATIONS]
     if pending:
         # Copia del archivo tal como estaba antes de transformarlo
@@ -118,6 +158,7 @@ def _migrate(data):
         _MIGRATIONS[v](data)
         _log.info("Datos migrados de la versión de esquema %s a la %s", v, v + 1)
     data["schema_version"] = SCHEMA_VERSION
+    return bool(pending)
 
 
 def _write_json_atomic(path, obj):
@@ -138,7 +179,101 @@ def _write_json_atomic(path, obj):
 
 
 def save_data():
-    _write_json_atomic(DATA_FILE, get_data())
+    global _baseline
+    data = get_data()
+    snapshot = _track_changes(data)
+    _write_json_atomic(DATA_FILE, data)
+    _baseline = snapshot  # solo si la escritura ha ido bien
+
+
+# ----------------------------------------------------------------- cambios por registro
+# Para sincronizar (ADR 0010) cada registro lleva `updated_at` (cuándo cambió por última vez, en UTC) y
+# lo que se borra deja una marca en data["deleted"]. Los módulos no se enteran: save_data compara con
+# lo último cargado o guardado y lo anota. Un registro sin `updated_at` es anterior a la sincronización:
+# su fecha es desconocida y cuenta como la más antigua posible.
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _dicts(value):
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _ensure_ids(data):
+    """Da un id a todo registro que no lo tenga (los módulos nuevos ya lo ponen al crear)."""
+    for key, prefix in (("contacts", "cont"), ("events", "evt"), ("finances", "fin")):
+        for rec in _dicts(data.get(key)):
+            rec.setdefault("id", new_id(prefix))
+    for fin in _dicts(data.get("finances")):
+        for exp in _dicts(fin.get("expenses")):
+            exp.setdefault("id", new_id("exp"))
+    for proj in _dicts(data.get("projects")):
+        proj.setdefault("id", new_id("proj"))
+        groups = [proj.get("tracks")]
+        for sub in _dicts(proj.get("subfolders")):
+            sub.setdefault("id", new_id("fold"))
+            groups.append(sub.get("tracks"))
+        for group in groups:
+            for trk in _dicts(group):
+                trk.setdefault("id", new_id("track"))
+
+
+def _iter_records(data):
+    """(id, tipo, padre, registro, claves que no son suyas) de todo lo que se sincroniza.
+
+    El padre forma parte de lo que cambia: mover un tema de carpeta es modificarlo.
+    """
+    for rec in _dicts(data.get("contacts")):
+        yield rec.get("id"), "contact", "", rec, ()
+    for rec in _dicts(data.get("events")):
+        yield rec.get("id"), "event", "", rec, ()
+    for fin in _dicts(data.get("finances")):
+        yield fin.get("id"), "finance", "", fin, ("expenses",)
+        for exp in _dicts(fin.get("expenses")):
+            yield exp.get("id"), "expense", fin.get("id"), exp, ()
+    for proj in _dicts(data.get("projects")):
+        pid = proj.get("id")
+        yield pid, "project", "", proj, ("tracks", "subfolders")
+        for trk in _dicts(proj.get("tracks")):
+            yield trk.get("id"), "track", f"{pid}/", trk, ()
+        for sub in _dicts(proj.get("subfolders")):
+            yield sub.get("id"), "folder", pid, sub, ("tracks",)
+            for trk in _dicts(sub.get("tracks")):
+                yield trk.get("id"), "track", f"{pid}/{sub.get('id')}", trk, ()
+
+
+def _signature(rec, parent, skip):
+    own = {k: v for k, v in rec.items() if k != "updated_at" and k not in skip}
+    return json.dumps([parent, own], sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _snapshot(data):
+    return {rid: (kind, _signature(rec, parent, skip))
+            for rid, kind, parent, rec, skip in _iter_records(data) if rid}
+
+
+def _track_changes(data):
+    """Antes de guardar: anota `updated_at` en lo nuevo o cambiado y una marca por cada registro borrado.
+
+    Devuelve la nueva «foto» de los datos, que pasa a ser la base cuando la escritura va bien.
+    """
+    _ensure_ids(data)
+    base = _baseline or {}
+    current = _snapshot(data)
+    now = _now()
+    for rid, _kind, _parent, rec, _skip in _iter_records(data):
+        if rid and base.get(rid) != current[rid]:
+            rec["updated_at"] = now
+    deleted = data.get("deleted")
+    if not isinstance(deleted, list):
+        deleted = data["deleted"] = []
+    known = {t.get("id") for t in deleted if isinstance(t, dict)}
+    for rid, (kind, _sig) in base.items():
+        if rid not in current and rid not in known:
+            deleted.append({"id": rid, "kind": kind, "deleted_at": now})
+    # Si un registro vuelve a existir (mismo id), su marca de borrado ya no vale
+    deleted[:] = [t for t in deleted if not (isinstance(t, dict) and t.get("id") in current)]
+    return current
 
 
 def _normalize(data):
@@ -171,6 +306,9 @@ def _normalize(data):
         e.setdefault("status", "Confirmado")
     for e in data["events"]:
         get_finance(e)
+    # Contactos, carpetas y gastos antiguos tampoco tenían id: se asigna ya, al cargar, para que
+    # la migración los guarde y no aparezcan después como «cambiados» en el primer guardado.
+    _ensure_ids(data)
 
 
 # ----------------------------------------------------------------- datos que viajan
@@ -192,6 +330,7 @@ def apply_shared(incoming):
     Lanza ValueError, sin cambiar nada, si 'incoming' no es de esta versión de esquema
     o está mal formado.
     """
+    global _baseline
     data = get_data()
     if not isinstance(incoming, dict):
         raise ValueError("Los datos recibidos no son un objeto JSON")
@@ -208,11 +347,14 @@ def apply_shared(incoming):
             if key not in LOCAL_KEYS:
                 data[key] = copy.deepcopy(val)
         _normalize(data)
+        snapshot = _snapshot(data)
     except Exception as ex:
         data.clear()
         data.update(previous)
         _log.warning("Datos recibidos mal formados: no se aplica nada", exc_info=True)
         raise ValueError("Los datos recibidos están mal formados") from ex
+    # Lo recibido ya trae sus fechas: que el próximo guardado no lo dé por cambiado
+    _baseline = snapshot
     return data
 
 
@@ -279,9 +421,11 @@ def import_shared(payload):
     y devuelve su ruta. Si algo falla (datos mal formados, disco), la memoria y el archivo
     quedan como estaban y se relanza el error.
     """
+    global _baseline
     incoming = payload.get("datos") if isinstance(payload, dict) else None
     data = get_data()
     before = copy.deepcopy(data)
+    baseline_before = _baseline
     apply_shared(incoming)  # ValueError sin cambiar nada si no encaja
     backup = f"{DATA_FILE}.import-{datetime.datetime.now():%Y%m%d-%H%M%S}.bak"
     try:
@@ -291,6 +435,7 @@ def import_shared(payload):
         # Mismo diccionario de siempre: los módulos guardan referencias a la caché
         data.clear()
         data.update(before)
+        _baseline = baseline_before
         _log.warning("No se pudo guardar la importación: se deja todo como estaba", exc_info=True)
         raise
     _log.info("Datos importados; copia previa en %s", backup)

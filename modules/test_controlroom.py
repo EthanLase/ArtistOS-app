@@ -315,7 +315,11 @@ class ControlRoomTest(unittest.TestCase):
         self.assertEqual(proj_dd.value, "1")
         name_in.value = "Remixes"
         self.accept_dialog()
-        self.assertEqual(self.on_disk()["projects"][1]["subfolders"], [{"name": "Remixes", "tracks": []}])
+        folders = self.on_disk()["projects"][1]["subfolders"]
+        self.assertEqual([(f["name"], f["tracks"]) for f in folders], [("Remixes", [])])
+        # Producer no pone id a las carpetas: lo añade data_store al guardar, junto con la fecha
+        self.assertTrue(folders[0]["id"].startswith("fold_"))
+        self.assertTrue(folders[0]["updated_at"])
         self.assertIn("Remixes", [c.title.controls[0].value for c in walk(self.tree())
                                   if type(c).__name__ == "ExpansionTile"])
 

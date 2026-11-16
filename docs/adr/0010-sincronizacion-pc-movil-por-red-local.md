@@ -81,6 +81,10 @@ Lo que condiciona el diseño:
   `192.168.1.20` y la pantalla siguió enseñando la antigua; con la VPN activa, la ruta de salida apuntaba a la VPN.
   Por eso el emparejado **no puede basarse en una IP escrita a mano ni recordarla**: hace falta que los dispositivos
   se encuentren solos en cada sincronización (tarea 6).
+- **Hecho el 2026-11-16 (tarea 4), con tres matices:** los registros sin `updated_at` cuentan como los más antiguos
+  (la migración no inventa fechas, que serían distintas en cada dispositivo); los ids de las carpetas antiguas se
+  calculan a partir del proyecto y del nombre, no al azar; y los gastos también reciben `id`. La app en esquema 1 y
+  la de esquema 2 no se aceptan datos entre sí.
 - Exige la **primera migración real de `schema_version`** (fechas de modificación, marcas de borrado, `id` en
   carpetas). Los `id` que `_normalize` asigna al cargar deben quedar guardados antes de la primera sincronización, o
   cada dispositivo generaría los suyos.
