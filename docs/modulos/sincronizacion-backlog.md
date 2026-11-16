@@ -186,12 +186,12 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   - **Visto por el usuario el 2026-11-16 en el PC y en un móvil Android real** (APK de prueba «ArtistOS Spike»):
     se conectan y sincronizan, y el móvil encuentra al PC sin escribir la IP. El primer intento falló porque la
     wifi del PC estaba como red «Pública» (el cortafuegos de Windows solo dejaba entrar a Python en redes
-    «Privadas»; además una VPN estaba conectada); al pasarla a «Privada» funcionó. Por eso la pantalla de espera
-    del PC avisa ahora de ello.
-  - **Todavía sin comprobar:** si funciona con la VPN conectada o hay que desconectarla; la pantalla de
-    conflictos con datos reales de los dos lados; y la sincronización en el sentido móvil → PC con datos del
-    móvil. Ver la pantalla en el navegador no fue posible: el modo web necesita `flet-web`, que no compila con
-    Python 3.15.
+    «Privadas»); al pasarla a «Privada» funcionó. Por eso la pantalla de espera del PC avisa ahora de ello.
+    **una VPN estaba conectada** y el usuario confirmó que funciona con la VPN puesta: no hace falta
+    desconectarla.
+  - **Todavía sin comprobar:** la pantalla de conflictos con datos reales de los dos lados y la sincronización
+    en el sentido móvil → PC con datos del móvil. Ver la pantalla en el navegador no fue posible: el modo web
+    necesita `flet-web`, que no compila con Python 3.15.
 
 ## 8. `feat(sync): audio de los proyectos`
 

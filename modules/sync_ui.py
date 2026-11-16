@@ -213,8 +213,7 @@ def build_sync_view(page: ft.Page):
             # Visto en la primera prueba real: con la wifi como red «Pública» el cortafuegos de Windows no deja
             # entrar ni al aviso ni a la conexión, y no hay ningún mensaje que lo diga.
             controls.append(text("Si el otro dispositivo no te encuentra: en Windows la wifi debe estar como red "
-                                 "Privada (Configuración → Red e Internet → Wi-Fi) y conviene desconectar la VPN.",
-                                 12))
+                                 "Privada (Configuración → Red e Internet → Wi-Fi).", 12))
         controls += [host_status, btn(theme, "Parar", ft.Icons.STOP, lambda e: menu())]
         show(controls)
 
