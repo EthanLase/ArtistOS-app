@@ -3,10 +3,12 @@
 Usa los módulos reales de la app sobre modules/fake_flet.py, en una carpeta temporal: nunca lee
 ni escribe el artist_os_data.json real. Que pasen NO significa que la interfaz funcione en Flet real.
 """
+import glob
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -65,7 +67,7 @@ def walk(ctl):
             yield from walk(child)
 
 
-class HubTest(unittest.TestCase):
+class HubBase(unittest.TestCase):
     def setUp(self):
         ds._cache = None
         ds.STATE.clear()
@@ -78,9 +80,10 @@ class HubTest(unittest.TestCase):
             json.dump(data, f)
         ds._cache = None
 
-    def build(self):
+    def build(self, picker=None, platform="WINDOWS"):
         self.page = Page()
-        self.view = hub.build_hub_view(self.page)
+        self.page.platform = platform
+        self.view = hub.build_hub_view(self.page, picker)
         self.projects_col = self.view.controls[0].content.controls[6].content
         return self.view
 
@@ -94,6 +97,8 @@ class HubTest(unittest.TestCase):
             out[name.value] = (open_btn, [chip.label.value, count.value, summary.value])
         return out
 
+
+class HubTest(HubBase):
     def test_lista_los_proyectos_con_controlroom_y_estado_fecha(self):
         self.build()
         cards = self.cards()
@@ -153,6 +158,148 @@ class HubTest(unittest.TestCase):
         for gd in modules_row.controls:
             gd.on_tap(None)
         self.assertEqual(self.page.routes, ["/controlroom", "/laselecta", "/stagepass", "/balance", "/roster"])
+
+
+class Picker:
+    """FilePicker simulado: anota lo que se le pide."""
+
+    def __init__(self):
+        self.on_result = None
+        self.calls = []
+
+    def save_file(self, **kw):
+        self.calls.append(("save", kw))
+
+    def pick_files(self, **kw):
+        self.calls.append(("pick", kw))
+
+
+class Ev:
+    def __init__(self, path=None, files=None):
+        self.path = path
+        self.files = [types.SimpleNamespace(path=p) for p in files] if files else None
+
+
+class ExportarImportarHubTest(HubBase):
+    """Botones «Exportar datos» e «Importar datos» del Hub (ADR 0010, tarea 3)."""
+
+    def setUp(self):
+        super().setUp()
+        for f in glob.glob(ds.DATA_FILE + ".import-*.bak"):
+            os.remove(f)
+        self.picker = Picker()
+        self.out = os.path.join(TMP, "salida")
+        os.makedirs(self.out, exist_ok=True)
+
+    def buttons(self):
+        return {c.args[0]: c for c in walk(self.view) if type(c).__name__ == "OutlinedButton"}
+
+    def last_text(self):
+        """Texto del último SnackBar o diálogo abierto."""
+        ctl = self.page.opened[-1]
+        return ctl.content.value
+
+    def other_device_file(self):
+        """Exportación con un solo proyecto, como si viniera del otro dispositivo."""
+        ds._cache = None
+        self.write({"projects": [{"id": "proj_x", "name": "Del otro", "tracks": [{"title": "T1"}]}],
+                    "contacts": [{"id": "cont_x", "name": "Ana"}]})
+        path = os.path.join(self.out, "otro.json")
+        ds.export_shared(path)
+        self.write(sample_data())
+        return path
+
+    def test_hay_dos_botones_y_no_se_confunden_con_los_de_proyectos(self):
+        self.build(self.picker)
+        self.assertEqual(list(self.buttons()), ["Exportar datos", "Importar datos"])
+        self.assertFalse(self.buttons()["Exportar datos"].disabled)
+        self.assertFalse(self.buttons()["Importar datos"].disabled)
+        texts = [c.args[0] for c in walk(self.view) if type(c).__name__ == "ElevatedButton" and c.args]
+        self.assertEqual(texts, ["Abrir", "Abrir"])
+
+    def test_exportar_pide_donde_guardar_un_json(self):
+        self.build(self.picker)
+        self.buttons()["Exportar datos"].on_click(None)
+        kind, kw = self.picker.calls[0]
+        self.assertEqual(kind, "save")
+        self.assertRegex(kw["file_name"], r"^artistos-datos-\d{4}-\d\d-\d\d\.json$")
+        self.assertEqual(kw["allowed_extensions"], ["json"])
+
+    def test_exportar_escribe_el_archivo_y_avisa(self):
+        self.build(self.picker)
+        self.buttons()["Exportar datos"].on_click(None)
+        dest = os.path.join(self.out, "copia")  # sin extensión: se añade .json
+        self.picker.on_result(Ev(path=dest))
+        self.assertTrue(self.last_text().endswith("copia.json"))
+        payload = ds.read_export(dest + ".json")
+        self.assertEqual([p["id"] for p in payload["datos"]["projects"]], ["proj_a", "proj_b"])
+
+    def test_cancelar_el_selector_no_hace_nada(self):
+        self.build(self.picker)
+        self.buttons()["Exportar datos"].on_click(None)
+        self.picker.on_result(Ev(path=None))
+        self.buttons()["Importar datos"].on_click(None)
+        self.picker.on_result(Ev(files=None))
+        self.assertEqual(self.page.opened, [])
+
+    def test_en_android_no_se_puede_exportar_pero_si_importar(self):
+        self.build(self.picker, platform="ANDROID")
+        self.assertTrue(self.buttons()["Exportar datos"].disabled)
+        self.assertFalse(self.buttons()["Importar datos"].disabled)
+
+    def test_sin_selector_de_archivos_los_botones_no_hacen_nada(self):
+        self.build(None)
+        self.assertTrue(all(b.disabled for b in self.buttons().values()))
+
+    def test_importar_pide_confirmacion_y_no_toca_nada_hasta_confirmar(self):
+        path = self.other_device_file()
+        self.build(self.picker)
+        self.buttons()["Importar datos"].on_click(None)
+        self.assertEqual(self.picker.calls[0][0], "pick")
+        self.picker.on_result(Ev(files=[path]))
+        text = self.last_text()
+        self.assertIn("2 proyectos, 2 temas, 0 bolos y 0 contactos", text)   # lo que hay
+        self.assertIn("1 proyectos, 1 temas, 0 bolos y 1 contactos", text)   # lo que llega
+        self.assertEqual(list(self.cards()), ["Álbum A", "Single B"])
+        self.assertEqual([p["id"] for p in ds.get_data()["projects"]], ["proj_a", "proj_b"])
+        self.assertEqual(glob.glob(ds.DATA_FILE + ".import-*.bak"), [])
+
+    def test_confirmar_sustituye_los_datos_actualiza_la_lista_y_deja_copia(self):
+        path = self.other_device_file()
+        self.build(self.picker)
+        ds.STATE["project_id"] = "proj_b"
+        self.buttons()["Importar datos"].on_click(None)
+        self.picker.on_result(Ev(files=[path]))
+        self.page.opened[-1].actions[1].on_click(None)   # «Importar» del diálogo
+        self.assertEqual(list(self.cards()), ["Del otro"])
+        self.assertEqual([p["id"] for p in ds.get_data()["projects"]], ["proj_x"])
+        self.assertEqual(ds.get_data()["contacts"][0]["name"], "Ana")
+        self.assertIsNone(ds.STATE["project_id"])         # el proyecto seleccionado ya no existe
+        backups = glob.glob(ds.DATA_FILE + ".import-*.bak")
+        self.assertEqual(len(backups), 1)
+        self.assertIn(os.path.basename(backups[0]), self.last_text())
+        with open(backups[0], encoding="utf-8") as f:
+            self.assertEqual([p["id"] for p in json.load(f)["projects"]], ["proj_a", "proj_b"])
+        with open(ds.DATA_FILE, encoding="utf-8") as f:
+            self.assertEqual([p["id"] for p in json.load(f)["projects"]], ["proj_x"])
+
+    def test_un_archivo_que_no_es_una_exportacion_se_rechaza_sin_dialogo(self):
+        bad = os.path.join(self.out, "malo.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump(sample_data(), f)    # datos de la app sin el sobre de exportación
+        self.build(self.picker)
+        self.buttons()["Importar datos"].on_click(None)
+        self.picker.on_result(Ev(files=[bad]))
+        self.assertEqual(type(self.page.opened[-1]).__name__, "SnackBar")
+        self.assertIn("no es una exportación", self.last_text())
+        self.assertEqual(list(self.cards()), ["Álbum A", "Single B"])
+        self.assertEqual(glob.glob(ds.DATA_FILE + ".import-*.bak"), [])
+
+    def test_si_el_selector_no_da_ruta_se_avisa(self):
+        self.build(self.picker)
+        self.buttons()["Importar datos"].on_click(None)
+        self.picker.on_result(Ev(files=[None]))
+        self.assertIn("No se pudo leer", self.last_text())
 
 
 if __name__ == "__main__":

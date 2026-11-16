@@ -51,6 +51,18 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   `schema_version` o mal formado se rechaza sin tocar nada; la copia previa existe. Comprobar en Android el selector
   de archivos para guardar y abrir.
 - **JSON:** no.
+- **Hecha el 2026-11-16:** `export_shared`, `read_export`, `import_shared` y `shared_summary` en `data_store.py` y dos
+  botones («Exportar datos», «Importar datos») al final del Hub, con 9 pruebas de `data_store` y 10 del Hub.
+  - El archivo lleva un sobre (`formato`, `exportado`, `datos`): sin él se rechaza, para que un JSON cualquiera con
+    el número de versión correcto no vacíe los datos. Un archivo de otra versión de esquema también se rechaza.
+  - Importar enseña cuántos proyectos, temas, bolos y contactos hay y cuántos llegan, y pide confirmación. Antes
+    de sustituir guarda `artist_os_data.json.import-AAAAMMDD-HHMMSS.bak` (ya ignorado por git). Si falla algo,
+    memoria y disco quedan como estaban.
+  - **Android: solo se puede importar.** `FilePicker.save_file` de Flet 0.25.0 no admite el contenido del archivo
+    (en móvil lo exige), así que el botón «Exportar datos» sale desactivado. **Sin verificar** en Android real:
+    que el selector de «Importar» abra un archivo de Drive o de Descargas.
+  - Comprobado con los controles de Flet 0.25.0 reales, sin ventana, recorriendo exportar e importar; ahí apareció un
+    fallo que el Flet simulado no veía (`OutlinedButton` no admite `color`).
 
 ## 4. `feat(data_store): fechas de modificación, marcas de borrado e id de carpeta`
 
@@ -109,5 +121,6 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 ## Después
 
 - Elegir por álbum qué audio se lleva al móvil, si el espacio resulta ser un problema.
+- Exportar desde Android (hoy desactivado): copiar al portapapeles, o un plugin de Flutter para compartir archivos.
 - Llevar las tracklists al móvil: hoy son locales (viven en `laselecta` y apuntan a la biblioteca, que no viaja).
 - Un servidor siempre disponible con la misma lógica de fusión, si alguna vez hace falta sincronizar fuera de casa.

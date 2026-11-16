@@ -3,15 +3,26 @@
 Desde la tarea 7 de ControlRoom (ADR 0004) el Hub solo lista los proyectos: crearlos y borrarlos
 es cosa de Producer. «Abrir» lleva a ControlRoom › Producer con el álbum seleccionado.
 """
+import datetime
+import os
 import flet as ft
+from modules import applog
 from modules import data_store as ds
 from modules.controlroom import TAB_PRODUCER
 from modules.producer import project_summary, DEFAULT_STATUS
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn
+from modules.ui_helpers import btn, confirm_dialog, is_desktop, snack
+
+_log = applog.get_logger("hub")
 
 
-def build_hub_view(page: ft.Page):
+def describe(summary):
+    """«2 proyectos, 5 temas, 1 bolos y 3 contactos» a partir de ds.shared_summary."""
+    return (f"{summary['projects']} proyectos, {summary['tracks']} temas, "
+            f"{summary['events']} bolos y {summary['contacts']} contactos")
+
+
+def build_hub_view(page: ft.Page, file_picker=None):
     theme = get_theme_colors("HUB")
     data = ds.get_data()
     vintage = theme["mode"] == "Vintage"
@@ -95,6 +106,73 @@ def build_hub_view(page: ft.Page):
             )
         )
 
+    # ---- Exportar e importar los datos a mano (ADR 0010, tarea 3)
+    desktop = is_desktop(page)
+
+    def on_export_result(e):
+        if not e.path:
+            return  # cancelado
+        path = e.path if e.path.lower().endswith(".json") else e.path + ".json"
+        try:
+            ds.export_shared(path)
+        except (OSError, ValueError) as ex:
+            _log.warning("No se pudieron exportar los datos a %s", path, exc_info=True)
+            snack(page, f"No se pudo exportar: {ex}")
+            return
+        snack(page, f"Datos exportados a {path}")
+
+    def do_export(e):
+        # En Android, FilePicker.save_file de Flet 0.25 no puede escribir (no admite bytes): sin verificar
+        file_picker.on_result = on_export_result
+        file_picker.save_file(dialog_title="Exportar datos de ArtistOS",
+                              file_name=f"artistos-datos-{datetime.date.today():%Y-%m-%d}.json",
+                              allowed_extensions=["json"])
+
+    def apply_import(payload):
+        try:
+            backup = ds.import_shared(payload)
+        except (OSError, ValueError) as ex:
+            snack(page, f"No se pudo importar: {ex}")
+            return
+        # Los proyectos se sustituyen: el seleccionado puede ya no existir
+        if ds.STATE.get("project_id") not in {p.get("id") for p in data["projects"]}:
+            ds.STATE["project_id"] = None
+        render_projects()
+        snack(page, f"Datos importados. Copia anterior: {os.path.basename(backup)}")
+
+    def on_import_result(e):
+        if not e.files:
+            return  # cancelado
+        path = e.files[0].path
+        if not path:
+            snack(page, "No se pudo leer el archivo elegido")
+            return
+        try:
+            payload = ds.read_export(path)
+        except ValueError as ex:
+            snack(page, str(ex))
+            return
+        confirm_dialog(
+            page, theme, "Importar datos",
+            f"Se sustituirán tus datos ({describe(ds.shared_summary(data))}) por los del archivo "
+            f"({describe(ds.shared_summary(payload['datos']))}). Tu tema visual, el volumen y LaSelecta no "
+            "cambian. Antes se guarda una copia de seguridad.",
+            lambda: apply_import(payload), ok_text="Importar")
+
+    def do_import(e):
+        file_picker.on_result = on_import_result
+        file_picker.pick_files(dialog_title="Importar datos de ArtistOS", file_type=ft.FilePickerFileType.ANY,
+                               allow_multiple=False)
+
+    def backup_btn(text, icon, handler, disabled=False, tooltip=None):
+        return ft.OutlinedButton(text, icon=icon, on_click=handler, style=ft.ButtonStyle(color=theme["accent"]),
+                                 disabled=disabled or file_picker is None, tooltip=tooltip)
+
+    backup_note = ("Lleva tus datos (proyectos, letras, bolos, finanzas y contactos) a otro dispositivo con un "
+                   "archivo. Importar sustituye lo que tienes y guarda antes una copia.")
+    if not desktop:
+        backup_note += " En Android todavía no se puede exportar: expórtalo desde el PC."
+
     render_projects()
     ready["v"] = True
 
@@ -123,6 +201,14 @@ def build_hub_view(page: ft.Page):
                     ft.Text("Proyectos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
                     ft.Container(content=projects_col, padding=10, bgcolor=theme["surface_bg"], border_radius=8,
                                  border=ft.border.all(1, theme["border_color"])),
+                    ft.Divider(height=15, color=theme["border_color"]),
+                    ft.Text("Datos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
+                    ft.Text(backup_note, size=12, color=theme["text_secondary"]),
+                    ft.Row([
+                        backup_btn("Exportar datos", ft.Icons.UPLOAD_FILE, do_export, disabled=not desktop,
+                                   tooltip=None if desktop else "Solo disponible en el PC"),
+                        backup_btn("Importar datos", ft.Icons.DOWNLOAD, do_import),
+                    ], wrap=True, spacing=10, run_spacing=10),
                 ], scroll=ft.ScrollMode.AUTO, expand=True, spacing=10),
                 padding=20,
                 expand=True,

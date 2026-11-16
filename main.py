@@ -59,7 +59,7 @@ def main(page: ft.Page):
         page.theme_mode = ft.ThemeMode.LIGHT if get_theme_mode() == "Vintage" else ft.ThemeMode.DARK
 
         page.views.clear()
-        page.views.append(build_hub_view(page))
+        page.views.append(build_hub_view(page, file_picker))
         builder = ROUTES.get(page.route)
         if builder:
             page.views.append(builder(page, file_picker))

@@ -434,5 +434,158 @@ class DatosQueViajanTest(Base):
         self.assertEqual(ds.shared_data(), shared)
 
 
+class ExportarImportarTest(Base):
+    """Exportar e importar a mano (ADR 0010, tarea 3)."""
+
+    def device_a(self):
+        return {"schema_version": ds.SCHEMA_VERSION, "theme_mode": "Vintage",
+                "player": {"volume": 0.3},
+                "projects": [{"id": "proj_a", "name": "Del PC", "tracks": [{"id": "track_a", "lyrics": "aquí"}],
+                              "subfolders": [{"name": "Demos", "tracks": [{"id": "track_b", "lyrics": "demo"}]}]}],
+                "contacts": [{"id": "cont_a", "name": "Ana"}], "events": [], "finances": []}
+
+    def device_b(self):
+        return {"schema_version": ds.SCHEMA_VERSION, "theme_mode": "Oscuro",
+                "projects": [{"id": "proj_b", "name": "Del móvil"}],
+                "contacts": [], "events": [], "finances": []}
+
+    def exported(self, name="datos.json"):
+        """Exporta el dispositivo A a un archivo y deja cargado el B."""
+        self.write(self.device_a())
+        path = os.path.join(self.dir, name)
+        ds.export_shared(path)
+        ds._cache = None
+        self.write(self.device_b())
+        return path
+
+    def backups(self):
+        return [f for f in os.listdir(self.dir) if ".import-" in f and f.endswith(".bak")]
+
+    def test_exportar_escribe_el_sobre_sin_claves_locales(self):
+        self.write(self.device_a())
+        path = os.path.join(self.dir, "datos.json")
+        ds.export_shared(path)
+        with open(path, encoding="utf-8") as f:
+            payload = json.load(f)
+        self.assertEqual(payload["formato"], ds.EXPORT_FORMAT)
+        self.assertRegex(payload["exportado"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+        self.assertEqual(payload["datos"]["schema_version"], ds.SCHEMA_VERSION)
+        self.assertEqual(payload["datos"]["projects"][0]["id"], "proj_a")
+        for key in ds.LOCAL_KEYS:
+            self.assertNotIn(key, payload["datos"])
+
+    def test_no_se_puede_exportar_encima_del_archivo_de_datos(self):
+        self.write(self.device_a())
+        before = self.on_disk()
+        with self.assertRaises(ValueError):
+            ds.export_shared(ds.DATA_FILE)
+        self.assertEqual(self.on_disk(), before)
+
+    def test_read_export_acepta_una_exportacion_y_no_toca_los_datos(self):
+        path = self.exported()
+        before = json.dumps(ds.get_data(), sort_keys=True)
+        payload = ds.read_export(path)
+        self.assertEqual(payload["datos"]["projects"][0]["id"], "proj_a")
+        self.assertEqual(json.dumps(ds.get_data(), sort_keys=True), before)
+        self.assertEqual(self.backups(), [])
+
+    def test_read_export_rechaza_lo_que_no_es_una_exportacion(self):
+        self.write(self.device_b())
+        envelope = {"formato": ds.EXPORT_FORMAT, "datos": {"schema_version": ds.SCHEMA_VERSION}}
+        cases = {
+            "no existe": None,
+            "no es json": "{esto no es json",
+            "lista": "[1, 2]",
+            "el json de datos de la app, sin sobre": json.dumps(self.device_a()),
+            "otro formato": json.dumps({**envelope, "formato": "otra-cosa"}),
+            "datos no es un objeto": json.dumps({**envelope, "datos": [1]}),
+            "sin version": json.dumps({"formato": ds.EXPORT_FORMAT, "datos": {"projects": []}}),
+            "version nueva": json.dumps({**envelope, "datos": {"schema_version": ds.SCHEMA_VERSION + 1}}),
+            "version antigua": json.dumps({**envelope, "datos": {"schema_version": 0}}),
+            "version booleana": json.dumps({**envelope, "datos": {"schema_version": True}}),
+        }
+        for name, content in cases.items():
+            path = os.path.join(self.dir, "x.json")
+            if content is None:
+                path = os.path.join(self.dir, "no_existe.json")
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(content)
+            with self.subTest(name), self.assertRaises(ValueError):
+                ds.read_export(path)
+        self.assertEqual(ds.get_data()["projects"][0]["id"], "proj_b")
+
+    def test_read_export_rechaza_archivos_demasiado_grandes(self):
+        path = self.exported()
+        original = ds.MAX_IMPORT_BYTES
+        ds.MAX_IMPORT_BYTES = 10
+        try:
+            with self.assertRaises(ValueError):
+                ds.read_export(path)
+        finally:
+            ds.MAX_IMPORT_BYTES = original
+
+    def test_ida_y_vuelta_sustituye_lo_compartido_guarda_y_deja_copia(self):
+        path = self.exported()
+        data = ds.get_data()
+        backup = ds.import_shared(ds.read_export(path))
+        self.assertIs(ds.get_data(), data)
+        self.assertEqual([p["id"] for p in data["projects"]], ["proj_a"])
+        self.assertEqual(data["contacts"][0]["name"], "Ana")
+        self.assertEqual(data["theme_mode"], "Oscuro")  # lo local no cambia
+        self.assertEqual(self.on_disk()["projects"][0]["id"], "proj_a")
+        self.assertEqual(self.on_disk()["theme_mode"], "Oscuro")
+        # la copia previa tiene lo que había antes de importar
+        self.assertEqual(self.backups(), [os.path.basename(backup)])
+        with open(backup, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["projects"][0]["id"], "proj_b")
+
+    def test_importar_datos_mal_formados_no_cambia_nada_ni_deja_copia(self):
+        path = self.exported()
+        payload = ds.read_export(path)
+        payload["datos"]["projects"] = [{"id": "proj_ok"}, "esto no es un proyecto"]
+        before_mem = json.dumps(ds.get_data(), sort_keys=True)
+        before_disk = self.on_disk()
+        with self.assertLogs(LOGGER, level="WARNING"):
+            with self.assertRaises(ValueError):
+                ds.import_shared(payload)
+        self.assertEqual(json.dumps(ds.get_data(), sort_keys=True), before_mem)
+        self.assertEqual(self.on_disk(), before_disk)
+        self.assertEqual(self.backups(), [])
+
+    def test_si_falla_la_copia_o_el_guardado_todo_queda_como_estaba(self):
+        path = self.exported()
+        payload = ds.read_export(path)
+        data = ds.get_data()
+        before_mem = json.dumps(data, sort_keys=True)
+        before_disk = self.on_disk()
+        real_write, real_save = ds._write_json_atomic, ds.save_data
+
+        def fail(*a, **k):
+            raise OSError("disco lleno")
+
+        try:
+            for name, patch in (("copia", "_write_json_atomic"), ("guardado", "save_data")):
+                setattr(ds, patch, fail)
+                with self.subTest(name), self.assertLogs(LOGGER, level="WARNING"):
+                    with self.assertRaises(OSError):
+                        ds.import_shared(payload)
+                ds._write_json_atomic, ds.save_data = real_write, real_save
+                self.assertIs(ds.get_data(), data)
+                self.assertEqual(json.dumps(data, sort_keys=True), before_mem)
+                self.assertEqual(self.on_disk(), before_disk)
+        finally:
+            ds._write_json_atomic, ds.save_data = real_write, real_save
+
+    def test_resumen_cuenta_temas_de_la_raiz_y_de_las_carpetas_y_tolera_basura(self):
+        self.write(self.device_a())
+        self.assertEqual(ds.shared_summary(ds.get_data()),
+                         {"projects": 1, "tracks": 2, "events": 0, "contacts": 1})
+        junk = {"projects": ["x", {"tracks": [{}], "subfolders": [{"tracks": [{}, {}]}]}],
+                "events": "no es una lista", "contacts": None}
+        self.assertEqual(ds.shared_summary(junk), {"projects": 1, "tracks": 3, "events": 0, "contacts": 0})
+        self.assertEqual(ds.shared_summary(None), {"projects": 0, "tracks": 0, "events": 0, "contacts": 0})
+
+
 if __name__ == "__main__":
     unittest.main()

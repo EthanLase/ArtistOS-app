@@ -89,6 +89,9 @@ Lo que condiciona el diseño:
   nunca se resuelve solo.
 - Como pieza de portfolio enseña menos operación que un servicio desplegado, pero la lógica de fusión queda aislada y
   probada; si algún día hace falta un servidor siempre disponible, es esa misma lógica detrás de otro transporte.
+- **Exportar e importar a mano solo es de ida en un sentido en Android** (añadido el 2026-11-16, tarea 3): con
+  Flet 0.25.0 el móvil puede importar un archivo pero no guardar uno, así que la reserva PC → móvil funciona y la
+  inversa no. La sincronización por wifi sí irá en los dos sentidos.
 - **Las tracklists se quedan en cada dispositivo** (corregido el 2026-11-16, al hacer la tarea 2): viven dentro de
   `laselecta` y apuntan a archivos de la biblioteca, que no viaja. La primera versión de este ADR decía que viajaban.
   Si algún día interesa llevarlas al móvil, habrá que sacarlas de esa sección y decidir qué se ve sin los archivos.
