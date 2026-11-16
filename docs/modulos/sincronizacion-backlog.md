@@ -21,6 +21,15 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   red del APK, cortafuegos de Windows, aislamiento de la wifi). Resultado apuntado en el ADR 0010 y en CLAUDE.md.
 - **Si falla:** se revisa el ADR antes de seguir. Las tareas 2 a 5 siguen valiendo con cualquier canal.
 - **JSON:** no.
+- **Hecha el 2026-11-16: funciona en los dos sentidos** (rama `spike/sync-conexion`, sin fusionar; APK de la
+  ejecución 43923630454, instalado como «ArtistOS Spike» junto a la app). El PC recibió peticiones del móvil y el
+  móvil del PC. Lo que se aprendió:
+  - La IP del PC cambió a mitad de la prueba (`192.168.1.50` → `192.168.1.20`) y la dirección mostrada quedó
+    obsoleta: el móvil daba «No route to host» con la antigua.
+  - Con la VPN del PC activa, la IP que da la ruta de salida es la de la VPN, y `gethostbyname_ex` no es fiable para
+    listar las de la wifi.
+  - En Windows, `http.server` deja escuchar dos veces en el mismo puerto si no se desactiva `allow_reuse_address`.
+  - Aprovechable para la tarea 6: `modules/sync_net.py` y sus pruebas, que están en esa rama.
 
 ## 2. `feat(data_store): preferencias del dispositivo`
 
@@ -66,6 +75,9 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 
 - **Qué:** el PC sirve los datos y recibe cambios por HTTP con la librería estándar, solo mientras la pantalla está
   abierta y solo a quien presenta el código de emparejado; el móvil hace de cliente. Sin dependencias nuevas.
+  **Sin IP escritas a mano** (ver el resultado de la tarea 1): los dispositivos se buscan en la red en cada
+  sincronización. Propuesta a confirmar: el que escucha se anuncia por difusión UDP en la red local y el otro lo
+  encuentra y lo valida con el código; la dirección nunca se guarda.
 - **Hecho cuando:** pruebas contra `localhost`: sin código o con código incorrecto se rechaza; ida y vuelta completa
   de una fusión; el servidor se para al salir de la vista (`register_cleanup`); un corte a mitad no deja el JSON a
   medias (copia previa y escritura atómica).

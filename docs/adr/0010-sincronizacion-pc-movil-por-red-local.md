@@ -73,8 +73,14 @@ Lo que condiciona el diseño:
   exportar/importar manual.
 - **Sin cifrado:** el tráfico va por HTTP dentro de la red local, protegido solo por el código de emparejado. Se asume
   para una wifi doméstica; no usar en redes públicas. La primera vez Windows pedirá permiso de red para la app.
-- **Sin verificar, y es lo primero a probar:** que la app de Flet en Android pueda conectarse a un puerto del PC en la
-  red local. Si no puede, esta decisión se revisa antes de construir nada más.
+- **Comprobado el 2026-11-16 con un prototipo** (rama `spike/sync-conexion`, APK de la ejecución 43923630454, móvil
+  real y PC en la misma wifi): el móvil llega a un puerto del PC y el PC a uno del móvil, con `http.server` y `urllib`
+  de la librería estándar y sin permisos añadidos al APK. **Cualquiera de los dos puede escuchar.** Solo se probó una
+  petición de texto corto, con la VPN del PC desconectada; con la VPN activa no se ha probado.
+- **La dirección del PC no es fija ni fácil de averiguar.** Durante la prueba la wifi del PC pasó de `192.168.1.50` a
+  `192.168.1.20` y la pantalla siguió enseñando la antigua; con la VPN activa, la ruta de salida apuntaba a la VPN.
+  Por eso el emparejado **no puede basarse en una IP escrita a mano ni recordarla**: hace falta que los dispositivos
+  se encuentren solos en cada sincronización (tarea 6).
 - Exige la **primera migración real de `schema_version`** (fechas de modificación, marcas de borrado, `id` en
   carpetas). Los `id` que `_normalize` asigna al cargar deben quedar guardados antes de la primera sincronización, o
   cada dispositivo generaría los suyos.
