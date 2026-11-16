@@ -85,6 +85,10 @@ Lo que condiciona el diseño:
   (la migración no inventa fechas, que serían distintas en cada dispositivo); los ids de las carpetas antiguas se
   calculan a partir del proyecto y del nombre, no al azar; y los gastos también reciben `id`. La app en esquema 1 y
   la de esquema 2 no se aceptan datos entre sí.
+- **Hecho el 2026-11-16 (tarea 6):** el transporte es HTTP con un token que se obtiene presentando el código de
+  6 cifras (5 fallos bloquean la sesión), y el encuentro es un aviso UDP a la red local con la dirección escrita
+  a mano como alternativa. La base de la última sincronización se guarda en cada lado solo cuando los dos han
+  aplicado el resultado. El tráfico sigue **sin cifrar**: quien espíe la wifi podría leer los datos y el código.
 - Exige la **primera migración real de `schema_version`** (fechas de modificación, marcas de borrado, `id` en
   carpetas). Los `id` que `_normalize` asigna al cargar deben quedar guardados antes de la primera sincronización, o
   cada dispositivo generaría los suyos.

@@ -83,3 +83,7 @@ jobs:
         run: python -m unittest -v modules.test_spotify_match
       - name: Pruebas de la fusión de datos (sincronización)
         run: python -m unittest -v modules.test_sync_merge
+      - name: Pruebas de la red de sincronización
+        run: python -m unittest -v modules.test_sync_net
+      - name: Pruebas de una sincronización completa
+        run: python -m unittest -v modules.test_sync_session

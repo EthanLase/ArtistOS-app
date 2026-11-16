@@ -440,7 +440,22 @@ def import_shared(payload):
         _log.warning("No se pudo guardar la importación: se deja todo como estaba", exc_info=True)
         raise
     _log.info("Datos importados; copia previa en %s", backup)
+    _prune_import_backups()
     return backup
+
+
+# Cada importación (también cada sincronización) deja una copia de lo que había: se guardan las últimas.
+IMPORT_BACKUPS_KEPT = 5
+
+
+def _prune_import_backups():
+    folder, prefix = os.path.dirname(DATA_FILE), os.path.basename(DATA_FILE) + ".import-"
+    try:
+        names = sorted(f for f in os.listdir(folder) if f.startswith(prefix) and f.endswith(".bak"))
+        for name in names[:-IMPORT_BACKUPS_KEPT]:   # el nombre lleva la fecha: las primeras son las más viejas
+            os.remove(os.path.join(folder, name))
+    except OSError:
+        _log.warning("No se pudieron limpiar las copias antiguas de importación", exc_info=True)
 
 
 # ----------------------------------------------------------------- finanzas
