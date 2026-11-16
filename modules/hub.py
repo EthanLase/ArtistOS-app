@@ -168,8 +168,8 @@ def build_hub_view(page: ft.Page, file_picker=None):
         return ft.OutlinedButton(text, icon=icon, on_click=handler, style=ft.ButtonStyle(color=theme["accent"]),
                                  disabled=disabled or file_picker is None, tooltip=tooltip)
 
-    backup_note = ("Lleva tus datos (proyectos, letras, bolos, finanzas y contactos) a otro dispositivo con un "
-                   "archivo. Importar sustituye lo que tienes y guarda antes una copia.")
+    backup_note = ("Sincroniza tus datos (proyectos, letras, bolos, finanzas y contactos) con tu otro dispositivo "
+                   "por la wifi, o llévalos con un archivo: importar sustituye lo que tienes y guarda antes una copia.")
     if not desktop:
         backup_note += " En Android todavía no se puede exportar: expórtalo desde el PC."
 
@@ -205,6 +205,9 @@ def build_hub_view(page: ft.Page, file_picker=None):
                     ft.Text("Datos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
                     ft.Text(backup_note, size=12, color=theme["text_secondary"]),
                     ft.Row([
+                        ft.OutlinedButton("Sincronizar con otro dispositivo", icon=ft.Icons.SYNC,
+                                          on_click=lambda _: page.go("/sync"),
+                                          style=ft.ButtonStyle(color=theme["accent"])),
                         backup_btn("Exportar datos", ft.Icons.UPLOAD_FILE, do_export, disabled=not desktop,
                                    tooltip=None if desktop else "Solo disponible en el PC"),
                         backup_btn("Importar datos", ft.Icons.DOWNLOAD, do_import),

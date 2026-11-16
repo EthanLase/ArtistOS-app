@@ -87,3 +87,5 @@ jobs:
         run: python -m unittest -v modules.test_sync_net
       - name: Pruebas de una sincronización completa
         run: python -m unittest -v modules.test_sync_session
+      - name: Pruebas de la pantalla de sincronización
+        run: python -m unittest -v modules.test_sync_ui

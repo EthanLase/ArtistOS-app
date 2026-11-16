@@ -212,11 +212,18 @@ class ExportarImportarHubTest(HubBase):
 
     def test_hay_dos_botones_y_no_se_confunden_con_los_de_proyectos(self):
         self.build(self.picker)
-        self.assertEqual(list(self.buttons()), ["Exportar datos", "Importar datos"])
+        self.assertEqual(list(self.buttons()), ["Sincronizar con otro dispositivo", "Exportar datos", "Importar datos"])
         self.assertFalse(self.buttons()["Exportar datos"].disabled)
         self.assertFalse(self.buttons()["Importar datos"].disabled)
         texts = [c.args[0] for c in walk(self.view) if type(c).__name__ == "ElevatedButton" and c.args]
         self.assertEqual(texts, ["Abrir", "Abrir"])
+
+    def test_sincronizar_lleva_a_la_pantalla_de_sincronizacion_incluso_sin_selector_de_archivos(self):
+        self.build(None)
+        button = self.buttons()["Sincronizar con otro dispositivo"]
+        self.assertFalse(button.disabled)
+        button.on_click(None)
+        self.assertEqual(self.page.routes, ["/sync"])
 
     def test_exportar_pide_donde_guardar_un_json(self):
         self.build(self.picker)
@@ -250,7 +257,9 @@ class ExportarImportarHubTest(HubBase):
 
     def test_sin_selector_de_archivos_los_botones_no_hacen_nada(self):
         self.build(None)
-        self.assertTrue(all(b.disabled for b in self.buttons().values()))
+        files = {k: b for k, b in self.buttons().items() if k != "Sincronizar con otro dispositivo"}
+        self.assertEqual(list(files), ["Exportar datos", "Importar datos"])
+        self.assertTrue(all(b.disabled for b in files.values()))
 
     def test_importar_pide_confirmacion_y_no_toca_nada_hasta_confirmar(self):
         path = self.other_device_file()

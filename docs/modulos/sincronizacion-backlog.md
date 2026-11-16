@@ -166,6 +166,26 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   error de red, versiones distintas). No desborda a 360 px. **Visto por el usuario** con el PC y el móvil reales.
 - **JSON:** no.
 
+- **Hecha el 2026-11-16, pendiente de que el usuario la vea:** `modules/sync_ui.py` (ruta `/sync`) y
+  `modules/test_sync_ui.py` (33 pruebas, añadidas al CI), más el botón «Sincronizar con otro dispositivo» en el Hub.
+  - **Pantallas:** menú (esperar o buscar) → esperar (código en grande, IP y puerto, estado) o buscar
+    (dispositivos encontrados, dirección escrita como alternativa, código) → vista previa (qué recibe cada
+    dispositivo, lista plegable de cambios y una tarjeta por conflicto con las dos versiones) → resultado.
+  - **Conflictos:** «Sincronizar» no se activa hasta elegir una opción en todos; las opciones cambian con el tipo
+    (cambiado en los dos lados, borrado contra editado) y, solo para temas, se pueden guardar las dos versiones.
+    Hasta pulsar el botón no se cambia nada en ningún dispositivo.
+  - **Errores explicados:** código incorrecto, demasiados intentos, otro dispositivo apagado o en otra wifi, versión
+    de datos distinta, datos cambiados mientras se decidía (se puede reintentar con los mismos campos).
+  - **Exportar e importar** se quedan donde estaban, en la sección «Datos» del Hub, junto al botón nuevo (no se
+    han movido para no tocar lo que ya funciona).
+  - **Comprobado:** las 33 pruebas contra un servidor de verdad en 127.0.0.1 y la instalación real de
+    `data_store` en una carpeta temporal; y un recorrido completo con los controles de Flet 0.25.0 reales, sin
+    ventana (menú, búsqueda, conexión, conflicto con «guardar las dos» y resultado).
+  - **Sin comprobar, y es lo que falta para cerrar la tarea:** cómo se ve dibujada (PC y móvil a 360 px), que el
+    aviso de búsqueda llegue entre equipos reales (Android puede no recibirlo; el cortafuegos de Windows puede
+    bloquearlo; la VPN del PC puede estorbar) y que la IP escrita sirva de alternativa. Ver la pantalla en el
+    navegador no fue posible: el modo web necesita `flet-web`, que no compila con Python 3.15.
+
 ## 8. `feat(sync): audio de los proyectos`
 
 - **Qué:** tras sincronizar los datos, comparar los archivos de audio enlazados a los temas (ruta relativa a
