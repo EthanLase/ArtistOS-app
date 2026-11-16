@@ -140,8 +140,10 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   - **Papeles:** quien espera enseña un **código de 6 cifras**; quien busca lo presenta, recibe un token de sesión
     y pide `/data`, manda `/commit` y `/confirm`. Cualquiera de los dos dispositivos puede esperar o buscar.
   - **Sin IP escritas:** quien busca manda un aviso UDP a la red local y quien espera responde (`discover`). Si
-    ese aviso no llega, queda escribir la dirección que enseña quien espera. **Sin verificar** que Android reciba
-    la respuesta ni que el cortafuegos de Windows deje pasar el aviso; si no funciona, la IP escrita sigue valiendo.
+    ese aviso no llega, queda escribir la dirección que enseña quien espera. **Verificado el 2026-11-16 con un
+    móvil Android y un PC Windows reales:** el móvil encontró al PC solo, con la wifi del PC como red «Privada».
+    Con «Pública» el cortafuegos de Windows bloqueaba todo (ni el aviso ni la conexión, aunque se escribiera la IP) y
+    sin ningún mensaje: ahora la pantalla del PC lo avisa. La IP escrita sigue valiendo como alternativa.
   - **Seguridad:** solo direcciones de red local (el cliente se niega a conectar con otras y no sigue
     redirecciones); 5 códigos erróneos bloquean la sesión; un solo dispositivo emparejado a la vez; sin token no
     se puede pedir ni mandar nada; tope de 64 MB por mensaje y 30 s por petición; errores internos sin detalles;
@@ -181,10 +183,15 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   - **Comprobado:** las 33 pruebas contra un servidor de verdad en 127.0.0.1 y la instalación real de
     `data_store` en una carpeta temporal; y un recorrido completo con los controles de Flet 0.25.0 reales, sin
     ventana (menú, búsqueda, conexión, conflicto con «guardar las dos» y resultado).
-  - **Sin comprobar, y es lo que falta para cerrar la tarea:** cómo se ve dibujada (PC y móvil a 360 px), que el
-    aviso de búsqueda llegue entre equipos reales (Android puede no recibirlo; el cortafuegos de Windows puede
-    bloquearlo; la VPN del PC puede estorbar) y que la IP escrita sirva de alternativa. Ver la pantalla en el
-    navegador no fue posible: el modo web necesita `flet-web`, que no compila con Python 3.15.
+  - **Visto por el usuario el 2026-11-16 en el PC y en un móvil Android real** (APK de prueba «ArtistOS Spike»):
+    se conectan y sincronizan, y el móvil encuentra al PC sin escribir la IP. El primer intento falló porque la
+    wifi del PC estaba como red «Pública» (el cortafuegos de Windows solo dejaba entrar a Python en redes
+    «Privadas»; además una VPN estaba conectada); al pasarla a «Privada» funcionó. Por eso la pantalla de espera
+    del PC avisa ahora de ello.
+  - **Todavía sin comprobar:** si funciona con la VPN conectada o hay que desconectarla; la pantalla de
+    conflictos con datos reales de los dos lados; y la sincronización en el sentido móvil → PC con datos del
+    móvil. Ver la pantalla en el navegador no fue posible: el modo web necesita `flet-web`, que no compila con
+    Python 3.15.
 
 ## 8. `feat(sync): audio de los proyectos`
 

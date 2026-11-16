@@ -89,6 +89,10 @@ Lo que condiciona el diseño:
   6 cifras (5 fallos bloquean la sesión), y el encuentro es un aviso UDP a la red local con la dirección escrita
   a mano como alternativa. La base de la última sincronización se guarda en cada lado solo cuando los dos han
   aplicado el resultado. El tráfico sigue **sin cifrar**: quien espíe la wifi podría leer los datos y el código.
+- **Comprobado el 2026-11-16 entre un PC Windows y un móvil Android reales:** el aviso de búsqueda llega y la
+  sincronización funciona. **Condición:** en Windows la wifi tiene que ser una red «Privada»; en «Pública» el
+  cortafuegos bloquea todo sin avisar (la app del PC lo recuerda en pantalla). Con la VPN conectada, sin
+  comprobar.
 - Exige la **primera migración real de `schema_version`** (fechas de modificación, marcas de borrado, `id` en
   carpetas). Los `id` que `_normalize` asigna al cargar deben quedar guardados antes de la primera sincronización, o
   cada dispositivo generaría los suyos.

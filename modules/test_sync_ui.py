@@ -178,6 +178,7 @@ class MenuYEsperaTest(UiBase):
         self.assertIn("123 456", self.texts())
         self.assertTrue(self.has_text(f"192.168.1.20   (puerto {host.port})"))
         self.assertTrue(self.has_text("Esperando al otro dispositivo"))
+        self.assertTrue(self.has_text("red Privada"))          # el aviso del cortafuegos de Windows
         on_event = self.events[-1]
         on_event("paired", {})
         self.assertTrue(self.has_text("emparejado"))
@@ -248,6 +249,7 @@ class MenuYEsperaTest(UiBase):
         self.build(platform="ANDROID")
         self.button("Esperar al otro dispositivo").on_click(None)
         self.assertEqual(self.created[-1].handlers.hello()["label"], "Móvil")
+        self.assertFalse(self.has_text("red Privada"))         # eso es cosa de Windows, no del móvil
 
 
 class BuscarYConectarTest(UiBase):
