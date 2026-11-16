@@ -209,6 +209,11 @@ def build_sync_view(page: ft.Page):
         if not host.discovery:
             controls.append(text("El aviso automático no está disponible: en el otro dispositivo escribe la "
                                  "dirección de arriba.", 12, theme["danger"]))
+        if is_desktop(page):
+            # Visto en la primera prueba real: con la wifi como red «Pública» el cortafuegos de Windows no deja
+            # entrar ni al aviso ni a la conexión, y no hay ningún mensaje que lo diga.
+            controls.append(text("Si el otro dispositivo no te encuentra: en Windows la wifi debe estar como red "
+                                 "Privada (Configuración → Red e Internet → Wi-Fi).", 12))
         controls += [host_status, btn(theme, "Parar", ft.Icons.STOP, lambda e: menu())]
         show(controls)
 
