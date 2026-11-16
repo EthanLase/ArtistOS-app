@@ -101,6 +101,25 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   que no reaparece; `schema_version` distinto (se rechaza); dos expedientes del mismo bolo; primera sincronización con
   un lado vacío.
 - **JSON:** guarda el recuerdo de la última sincronización como clave local (no viaja).
+- **Hecha el 2026-11-16:** `modules/sync_merge.py` y `modules/test_sync_merge.py` (50 pruebas, añadidas al CI),
+  más `"sync"` en `LOCAL_KEYS`. Decisiones que cierran huecos del enunciado:
+  - **Fusión a tres bandas con una base** (`{clave: huella}` de la última sincronización) en lugar de comparar
+    fechas: dice qué lado cambió cada registro sin depender de que los relojes del PC y del móvil coincidan.
+    `updated_at` queda como pista para el usuario (`Conflict.newer`) y para decidir con las marcas de borrado
+    cuando no hay base.
+  - **No guarda nada ella sola:** `merge()` devuelve el resultado y la base nueva; guardar la base (clave local
+    `sync`) es cosa de la tarea 6, y **solo cuando los dos dispositivos hayan aplicado el resultado**. Si uno la
+    guarda y el otro no, la siguiente fusión atribuiría al segundo cambios que no hizo y podría deshacer lo
+    sincronizado: en ese caso hay que tratarlo como «sin base» (todo lo distinto es conflicto).
+  - **Dos versiones de un tema:** además de elegir una, se pueden conservar las dos (la otra pasa a ser un tema
+    nuevo «… (otra versión)»), como pedía el ADR.
+  - **Un borrado contra una edición** es conflicto en los dos sentidos; borrar un álbum no tocado borra también
+    sus carpetas y temas. Un tema nuevo dentro de un álbum que el otro lado borró **recupera el álbum** (con una
+    nota) en vez de perder el tema.
+  - El título y el ingreso de un expediente no cuentan al comparar: son copias de datos del bolo que se quedan
+    viejas sin que nadie las edite y habrían dado conflictos falsos.
+  - Con la maquinaria de `data_store` (dos instalaciones que cargan su JSON, se fusionan y aplican el resultado)
+    la siguiente fusión no ve cambios. **Sin probar** con datos reales ni con los dos dispositivos.
 
 ## 6. `feat(sync): transporte por red local y emparejado`
 
