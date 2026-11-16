@@ -1,0 +1,98 @@
+# Sincronización PC ↔ móvil: backlog
+
+Tareas en el orden en que deben hacerse. Cada una es **un PR** desde su propia rama. La decisión y sus motivos están en
+el [ADR 0010](../adr/0010-sincronizacion-pc-movil-por-red-local.md).
+
+Reglas que valen para todas (CLAUDE.md, sección 9): resumen de archivos y decisiones antes de escribir código; cambios
+mínimos; lógica probada con `modules/fake_flet.py` (cada suite en su proceso); `ruff check .` limpio; decir qué **no** se ha
+comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json` real.
+
+**Solo la tarea 4 sube `schema_version`** (de 1 a 2). Las propuestas de implementación de cada tarea son un punto de
+partida: se confirman con el usuario en el resumen previo de esa tarea.
+
+---
+
+## 1. `spike(sync): comprobar la conexión del móvil al PC`
+
+- **Qué:** prototipo mínimo, en una rama que **no se fusiona**: el PC escucha en la red local con la librería estándar
+  (`http.server`) y responde un texto fijo; el móvil lo pide con `urllib` desde una pantalla provisional. El APK se
+  construye lanzando a mano el workflow de Release desde esa rama (deja el APK como artefacto, sin publicar nada).
+- **Hecho cuando:** el usuario ve en el móvil real la respuesta del PC, o queda anotado por qué no funciona (permiso de
+  red del APK, cortafuegos de Windows, aislamiento de la wifi). Resultado apuntado en el ADR 0010 y en CLAUDE.md.
+- **Si falla:** se revisa el ADR antes de seguir. Las tareas 2 a 5 siguen valiendo con cualquier canal.
+- **JSON:** no.
+
+## 2. `feat(data_store): preferencias del dispositivo`
+
+- **Qué:** una lista única de las claves que no salen del dispositivo (`theme_mode`, `player`, `laselecta`) y dos
+  funciones: obtener los datos que viajan y aplicar unos datos recibidos conservando las claves locales. Propuesta: no
+  partir el archivo en dos, solo excluir esas claves al enviar.
+- **Hecho cuando:** pruebas en `modules/test_data_store.py`: lo que viaja no lleva claves locales; aplicar datos
+  recibidos no cambia tema, volumen ni carpetas; una clave desconocida de una versión futura se conserva.
+- **JSON:** no.
+
+## 3. `feat(hub): exportar e importar los datos`
+
+- **Qué:** en el Hub, «Exportar» escribe un archivo con los datos que viajan y su `schema_version`; «Importar» lo lee,
+  guarda antes una copia del JSON actual y **sustituye** los datos (sin fusionar), previa confirmación.
+- **Hecho cuando:** pruebas de ida y vuelta (exportar, importar, datos iguales); importar un archivo de otro
+  `schema_version` o mal formado se rechaza sin tocar nada; la copia previa existe. Comprobar en Android el selector
+  de archivos para guardar y abrir.
+- **JSON:** no.
+
+## 4. `feat(data_store): fechas de modificación, marcas de borrado e id de carpeta`
+
+- **Qué:** migración de 1 a 2. Cada registro (proyecto, carpeta, tema, bolo, expediente, gasto, contacto) lleva
+  `updated_at`; las carpetas, `id`; lo borrado deja una marca `{id, deleted_at}`. Los `id` que hoy asigna `_normalize`
+  al cargar quedan guardados. Propuesta: que `save_data()` detecte qué registros han cambiado o desaparecido
+  comparando con lo cargado, para no tocar cada módulo.
+- **Hecho cuando:** pruebas de la migración (archivo de versión 1 con y sin `id`; copia `.v1.bak`), de que guardar sin
+  cambios no mueve ninguna fecha, de que editar un tema solo mueve la suya y de que borrar deja marca. Los módulos
+  siguen funcionando sin cambios y las suites existentes pasan.
+- **JSON:** sí, **sube `schema_version` a 2**.
+
+## 5. `feat(sync): comparar y fusionar`
+
+- **Qué:** módulo nuevo sin red ni interfaz. Dados los datos de los dos lados y lo que cada uno recuerda de la última
+  sincronización, devuelve qué copiar en cada sentido y la lista de conflictos. Los expedientes de finanzas se
+  emparejan por `event_id`, no por `id`.
+- **Hecho cuando:** pruebas con dos dispositivos simulados: solo cambió uno; cambiaron registros distintos en los dos;
+  el mismo tema en los dos (conflicto con las dos letras, nada pisado); borrado en uno y editado en el otro; borrado
+  que no reaparece; `schema_version` distinto (se rechaza); dos expedientes del mismo bolo; primera sincronización con
+  un lado vacío.
+- **JSON:** guarda el recuerdo de la última sincronización como clave local (no viaja).
+
+## 6. `feat(sync): transporte por red local y emparejado`
+
+- **Qué:** el PC sirve los datos y recibe cambios por HTTP con la librería estándar, solo mientras la pantalla está
+  abierta y solo a quien presenta el código de emparejado; el móvil hace de cliente. Sin dependencias nuevas.
+- **Hecho cuando:** pruebas contra `localhost`: sin código o con código incorrecto se rechaza; ida y vuelta completa
+  de una fusión; el servidor se para al salir de la vista (`register_cleanup`); un corte a mitad no deja el JSON a
+  medias (copia previa y escritura atómica).
+- **JSON:** el emparejado se guarda como clave local.
+
+## 7. `feat(hub): pantalla «Sincronizar»`
+
+- **Qué:** entrada en el Hub. Muestra el código en el PC o lo pide en el móvil, enseña el resumen de diferencias (al
+  estilo de Gig Sync), resuelve los conflictos uno a uno y aplica. Incluye los botones de exportar e importar de la
+  tarea 3.
+- **Hecho cuando:** pruebas con `fake_flet` de los estados (sin emparejar, sin cambios, con cambios, con conflictos,
+  error de red, versiones distintas). No desborda a 360 px. **Visto por el usuario** con el PC y el móvil reales.
+- **JSON:** no.
+
+## 8. `feat(sync): audio de los proyectos`
+
+- **Qué:** tras sincronizar los datos, comparar los archivos de audio enlazados a los temas (ruta relativa a
+  `MUSIC_DIR` y hash) y copiar los que falten, con progreso y cancelación.
+- **Hecho cuando:** pruebas con carpetas temporales: falta en un lado; mismo nombre y contenido distinto (no se pisa:
+  se avisa); copia interrumpida que no deja archivos a medias; rutas que intentan salir de `MUSIC_DIR` se rechazan.
+  Comprobado en el móvil que el beat copiado suena en LyriCraft.
+- **JSON:** no.
+
+---
+
+## Después
+
+- Elegir por álbum qué audio se lleva al móvil, si el espacio resulta ser un problema.
+- Cómo se ven en el móvil las tracklists cuyas pistas no están (punto abierto del ADR 0010).
+- Un servidor siempre disponible con la misma lógica de fusión, si alguna vez hace falta sincronizar fuera de casa.
