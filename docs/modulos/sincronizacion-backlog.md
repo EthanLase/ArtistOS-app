@@ -219,9 +219,13 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
     Sin espacio (con 64 MB de colchón), no se empieza a descargar.
   - Se probó rompiendo la lógica a propósito (sin validar rutas, pisando archivos, aceptando cualquier extensión,
     sin comprobar el permiso): las pruebas fallan (47, 4, 13 y 1).
-  - **Sin comprobar, y es lo que falta para cerrar la tarea:** copiar un beat de verdad entre el PC y el móvil y que
-    suene en LyriCraft; el rendimiento con archivos grandes por la wifi; y el enlace simbólico (esa prueba se salta
-    en Windows sin permisos; en el CI de Linux sí corre).
+  - **Visto por el usuario el 2026-11-17 con beats reales entre el PC y un móvil Android:** se copian y suenan. Una
+    prueba involuntaria muy útil: al **bloquearse la pantalla del móvil** a mitad de una copia de más de un minuto,
+    Android cortó la red; la pantalla dio error **diciendo qué tema no se había copiado**, lo ya copiado se quedó y
+    al repetir se copió el resto, sin conflictos ni archivos a medias. Es justo el comportamiento previsto.
+  - **Sin comprobar:** el enlace simbólico (esa prueba se salta en Windows sin permisos; en el CI de Linux sí corre).
+  - **Mejora posible:** evitar ese corte manteniendo la pantalla encendida durante la copia (Flet 0.25 no trae
+    «wake lock»; haría falta un plugin de Flutter) o reanudar las copias parciales en vez de empezar el archivo.
 
 ---
 

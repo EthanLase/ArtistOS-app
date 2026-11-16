@@ -104,7 +104,7 @@ El APK va firmado con la clave de depuración: se instala, pero no es publicable
 - **Spotify:** su audio lleva DRM y `yt-dlp` no lo soporta, así que la app **no lo descarga ni intenta saltarse el cifrado**. En su lugar lee la ficha pública de la canción (título, artista, duración), busca versiones en YouTube, las puntúa por duración, canal y título, y te deja elegir. Solo recomienda una si coincide en duración y título.
 - **Android:** las descargas y el análisis de BPM no funcionan (el APK no lleva `yt-dlp`, `ffmpeg` ni `librosa`); el resto de la app sí.
 - **Windows:** `yt-dlp` suele necesitar `ffmpeg`, que no va incluido; sin él se guarda en el formato original.
-- **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats de los temas se copian aparte, a petición, en los dos sentidos.
+- **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats de los temas se copian aparte, a petición, en los dos sentidos; si el móvil se bloquea a mitad de una copia, se avisa de qué tema falta y se repite.
 - La app aún no se ha probado en macOS ni Linux.
 
 ## Estructura
