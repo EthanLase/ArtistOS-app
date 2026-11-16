@@ -82,7 +82,7 @@ Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos e
 venv\Scripts\python.exe -m unittest modules.test_player
 ```
 
-Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match` y `test_sync_merge`. Solo necesitan la librería estándar.
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net` y `test_sync_session`. Solo necesitan la librería estándar.
 
 ## Ingeniería: CI y releases
 

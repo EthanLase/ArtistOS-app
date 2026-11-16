@@ -134,6 +134,28 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
   de una fusión; el servidor se para al salir de la vista (`register_cleanup`); un corte a mitad no deja el JSON a
   medias (copia previa y escritura atómica).
 - **JSON:** el emparejado se guarda como clave local.
+- **Hecha el 2026-11-16:** `modules/sync_net.py` (red), `modules/sync_session.py` (protocolo) y sus pruebas
+  (`test_sync_net` 27, `test_sync_session` 27, añadidas al CI), todo por 127.0.0.1. Sin interfaz: la pantalla es
+  la tarea 7. Diseño:
+  - **Papeles:** quien espera enseña un **código de 6 cifras**; quien busca lo presenta, recibe un token de sesión
+    y pide `/data`, manda `/commit` y `/confirm`. Cualquiera de los dos dispositivos puede esperar o buscar.
+  - **Sin IP escritas:** quien busca manda un aviso UDP a la red local y quien espera responde (`discover`). Si
+    ese aviso no llega, queda escribir la dirección que enseña quien espera. **Sin verificar** que Android reciba
+    la respuesta ni que el cortafuegos de Windows deje pasar el aviso; si no funciona, la IP escrita sigue valiendo.
+  - **Seguridad:** solo direcciones de red local (el cliente se niega a conectar con otras y no sigue
+    redirecciones); 5 códigos erróneos bloquean la sesión; un solo dispositivo emparejado a la vez; sin token no
+    se puede pedir ni mandar nada; tope de 64 MB por mensaje y 30 s por petición; errores internos sin detalles;
+    nada secreto en el log. **Sin cifrar**, como se decidió: una wifi doméstica, no redes públicas.
+  - **Un corte a mitad no estropea nada:** quien espera comprueba que sus datos no cambiaron desde que los mandó
+    (si no, 409) y aplica con copia previa y escritura atómica (`ds.import_shared`). La base se guarda en cada
+    lado solo después de aplicar, y quien espera la guarda al recibir `confirm`. Si se pierde un paso, los ids de
+    sincronización no coinciden, se ignora la base y, como los datos ya son iguales, no hay conflictos. Se
+    probó: confirmación perdida, fallo de disco al aplicar en el cliente, el servidor cae a mitad, y datos que
+    cambian en cualquiera de los dos lados mientras el usuario decide.
+  - **Copias de seguridad:** cada sincronización que cambia algo deja una copia `.import-…bak`; solo se guardan
+    las 5 últimas (`IMPORT_BACKUPS_KEPT`).
+  - **Para la tarea 7:** registrar `HostSession.stop` con `register_cleanup` al salir de la pantalla; enseñar el
+    código y la IP; avisar de que no se use en redes públicas; y refrescar la lista del Hub tras aplicar.
 
 ## 7. `feat(hub): pantalla «Sincronizar»`
 

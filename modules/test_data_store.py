@@ -555,6 +555,23 @@ class ExportarImportarTest(Base):
         self.assertEqual(self.on_disk(), before_disk)
         self.assertEqual(self.backups(), [])
 
+    def test_solo_se_guardan_las_ultimas_copias_de_importacion(self):
+        path = self.exported()
+        old = [f"{ds.DATA_FILE}.import-2020010{i}-000000.bak" for i in range(1, 8)]
+        keep = [ds.DATA_FILE + ".v1.bak", ds.DATA_FILE + ".bak", ds.DATA_FILE + ".import-sin-fecha.txt"]
+        for name in old + keep:
+            with open(name, "w", encoding="utf-8") as f:
+                f.write("{}")
+        ds.import_shared(ds.read_export(path))
+        left = sorted(os.path.basename(f) for f in self.backups_all())
+        self.assertEqual(len(left), ds.IMPORT_BACKUPS_KEPT)
+        self.assertEqual(left[:-1], [os.path.basename(n) for n in old[3:]])   # las más viejas se fueron
+        for name in keep:                                                      # y nada más se tocó
+            self.assertTrue(os.path.exists(name), name)
+
+    def backups_all(self):
+        return [os.path.join(self.dir, f) for f in os.listdir(self.dir) if ".import-" in f and f.endswith(".bak")]
+
     def test_si_falla_la_copia_o_el_guardado_todo_queda_como_estaba(self):
         path = self.exported()
         payload = ds.read_export(path)
