@@ -3,6 +3,37 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.6.0 - 2026-11-16
+
+### Funciones nuevas
+
+- **sync:** copiar los beats de los temas entre dispositivos (9826eac)
+- **hub:** pantalla Sincronizar (9883345)
+- **sync:** transporte por red local, emparejado y protocolo (d3559cd)
+- **sync:** comparar y fusionar los datos de dos dispositivos (b4bad2e)
+- **data_store:** esquema 2 con fechas de modificación y marcas de borrado (8cc8aa2)
+- **hub:** exportar e importar los datos (8016299)
+- **data_store:** claves del dispositivo y datos que viajan (ee21ab8)
+
+### Correcciones
+
+- **sync:** avisar en el PC de la red Privada y anotar la prueba real (28c587c)
+
+### Pruebas
+
+- **sync:** la prueba de conexión fallida no depende del puerto 8765 (423cc8d)
+
+### Documentación
+
+- **sync:** con la VPN conectada también funciona (f0e181f)
+- **sync:** completar lo anotado de la tarea 5 (2a246c2)
+- **sync:** resultado del prototipo de conexión PC ↔ móvil (f346182)
+- **adr:** 0010 sincronización PC ↔ móvil por red local (67b5e09)
+- **adr:** 0009 Spotify con candidatos de YouTube (eb64d69)
+- **adr:** decisiones del reproductor y del análisis pasan a docs/adr (e9831e2)
+- README del portfolio (cc865c6)
+- la 0.5.0 funciona en el móvil (8144aac)
+
 ## 0.5.0 - 2026-11-15
 
 ### Funciones nuevas
