@@ -73,6 +73,22 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 - **Hecho cuando:** pruebas de la migración (archivo de versión 1 con y sin `id`; copia `.v1.bak`), de que guardar sin
   cambios no mueve ninguna fecha, de que editar un tema solo mueve la suya y de que borrar deja marca. Los módulos
   siguen funcionando sin cambios y las suites existentes pasan.
+- **Hecha el 2026-11-16:** `SCHEMA_VERSION = 2`, `_migrate_1_to_2`, `_ensure_ids`, `_track_changes` y la «foto» de
+  lo último guardado, en `data_store.py`, con 25 pruebas nuevas (73 en total). Ningún módulo cambia.
+  Detalle en `CLAUDE.md`, sección 2. Decisiones que se apartan de lo escrito arriba:
+  - **No se pone `updated_at` a nada al migrar:** un registro sin fecha cuenta como el más antiguo posible. Si cada
+    dispositivo migrara por su cuenta con la fecha de ese momento, el mismo registro tendría fechas distintas en los
+    dos y la tarea 5 vería conflictos que no existen.
+  - **Los ids de las carpetas antiguas son deterministas** (hash de proyecto y nombre), por la misma razón.
+  - **La migración reescribe el archivo al cargarlo** (con la copia `.v1.bak` antes) para que los ids asignados
+    queden guardados. Un archivo que ya es v2 no se reescribe al cargar.
+  - **Los gastos también reciben `id`** (no lo tenían) para poder seguirlos uno a uno.
+  - **Cada registro cuenta solo lo suyo y su padre:** editar la letra de un tema no cambia la fecha del proyecto,
+    y mover un tema de carpeta sí cuenta como cambiarlo.
+  - **Las marcas de borrado no caducan.** Limpiarlas es un riesgo (un dispositivo sin sincronizar mucho tiempo
+    resucitaría lo borrado): pendiente de decidir, en «Después».
+  - **Con una app en esquema 1 y otra en 2 no se aceptan datos** (exportar/importar ni, después, sincronizar): hay
+    que actualizar las dos. Al publicar esta versión conviene subir el número de versión de la app.
 - **JSON:** sí, **sube `schema_version` a 2**.
 
 ## 5. `feat(sync): comparar y fusionar`
@@ -121,6 +137,7 @@ partida: se confirman con el usuario en el resumen previo de esa tarea.
 ## Después
 
 - Elegir por álbum qué audio se lleva al móvil, si el espacio resulta ser un problema.
+- Limpiar las marcas de borrado antiguas (hoy no caducan nunca): decidir cuánto tiempo guardarlas.
 - Exportar desde Android (hoy desactivado): copiar al portapapeles, o un plugin de Flutter para compartir archivos.
 - Llevar las tracklists al móvil: hoy son locales (viven en `laselecta` y apuntan a la biblioteca, que no viaja).
 - Un servidor siempre disponible con la misma lógica de fusión, si alguna vez hace falta sincronizar fuera de casa.

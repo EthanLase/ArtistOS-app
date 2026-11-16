@@ -29,7 +29,8 @@ from modules import hub  # noqa: E402
 
 
 def sample_data():
-    return {"projects": [
+    # Con la versión actual: sin ella get_data migraría y reescribiría el archivo al cargarlo
+    return {"schema_version": ds.SCHEMA_VERSION, "projects": [
         {"id": "proj_a", "name": "Álbum A", "module": "LyriCraft", "status": "Mezcla", "target_date": "2027-03-01",
          "tracks": [{"title": "Intro"}], "subfolders": [{"name": "Demos", "tracks": [{"title": "Demo"}]}]},
         {"id": "proj_b", "name": "Single B", "module": "LyriCraft", "status": "", "tracks": [], "subfolders": []},

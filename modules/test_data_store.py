@@ -89,7 +89,8 @@ class CargaTest(Base):
         self.assertEqual(proj["tracks"], [])
         self.assertEqual(data["events"], [])
         self.assertEqual(data["theme_mode"], "Oscuro")
-        self.assertEqual(data["contacts"], [{"name": "Ana"}])
+        self.assertEqual([c["name"] for c in data["contacts"]], ["Ana"])
+        self.assertTrue(data["contacts"][0]["id"].startswith("cont_"))
 
     def test_cada_evento_recibe_su_expediente_financiero(self):
         self.write({"events": [{"title": "Bolo", "cache": 300}]})
@@ -141,13 +142,12 @@ class FichaProyectoTest(Base):
         self.assertEqual(proj["tracks"][0]["id"], "track_fijo")
         self.assertEqual(proj["subfolders"][0]["tracks"][0]["id"], "track_demo")
 
-    def test_no_sube_la_version_ni_migra_y_los_ids_se_conservan_al_guardar(self):
+    def test_los_ids_se_conservan_al_guardar_y_recargar(self):
         self.write(self.proyecto_antiguo())
         ids = [t["id"] for t in self.todos_los_temas(ds.get_data())]
         ds.save_data()
         disco = self.on_disk()
-        self.assertEqual(disco["schema_version"], 1)
-        self.assertFalse(os.path.exists(ds.DATA_FILE + ".v1.bak"))
+        self.assertEqual(disco["schema_version"], ds.SCHEMA_VERSION)
         self.assertEqual(disco["projects"][0]["team"], [])
         ds._cache = None  # recarga: los ids guardados no cambian
         self.assertEqual([t["id"] for t in self.todos_los_temas(ds.get_data())], ids)
@@ -160,7 +160,7 @@ class EsquemaTest(Base):
         self.assertEqual(data["schema_version"], ds.SCHEMA_VERSION)
         self.assertEqual(data["theme_mode"], "Vintage")
         self.assertEqual(data["player"], {"volume": 0.5})
-        self.assertFalse(os.path.exists(ds.DATA_FILE + ".v0.bak"))  # sin migración no hay copia
+        self.assertTrue(os.path.exists(ds.DATA_FILE + ".v0.bak"))  # un archivo sin versión se migra: hay copia
         ds.save_data()
         self.assertEqual(self.on_disk()["schema_version"], ds.SCHEMA_VERSION)
 
@@ -199,7 +199,7 @@ class EsquemaTest(Base):
         data = ds.get_data()
         self.assertEqual(steps, ["1->2", "2->3"])
         self.assertEqual(data["schema_version"], 3)
-        self.assertEqual(data["contacts"], [{"name": "Ana"}, {"name": "Luis"}])
+        self.assertEqual([c["name"] for c in data["contacts"]], ["Ana", "Luis"])
         with open(ds.DATA_FILE + ".v1.bak", encoding="utf-8") as f:
             self.assertEqual(json.load(f)["contacts"], ["Ana", "Luis"])
 
@@ -232,7 +232,9 @@ class GuardadoTest(Base):
         ds.get_data()["contacts"].append({"name": "Íñigo Muñoz"})
         ds.save_data()
         ds._cache = None
-        self.assertEqual(ds.get_data()["contacts"], [{"name": "Íñigo Muñoz"}])
+        contact = ds.get_data()["contacts"][0]
+        self.assertEqual(contact["name"], "Íñigo Muñoz")
+        self.assertTrue(contact["id"].startswith("cont_"))
         with open(ds.DATA_FILE, encoding="utf-8") as f:
             self.assertIn("Íñigo Muñoz", f.read())  # sin \\u escapes
 
@@ -585,6 +587,278 @@ class ExportarImportarTest(Base):
                 "events": "no es una lista", "contacts": None}
         self.assertEqual(ds.shared_summary(junk), {"projects": 1, "tracks": 3, "events": 0, "contacts": 0})
         self.assertEqual(ds.shared_summary(None), {"projects": 0, "tracks": 0, "events": 0, "contacts": 0})
+
+
+class MigracionV2Test(Base):
+    """Esquema 1 -> 2 (ADR 0010, tarea 4): lista de borrados e id en las carpetas."""
+
+    def v1(self):
+        return {"schema_version": 1, "contacts": [{"name": "Ana"}],
+                "projects": [
+                    {"id": "proj_a", "name": "Álbum", "tracks": [{"title": "Intro"}],
+                     "subfolders": [{"name": "Demos", "tracks": [{"title": "Demo"}]},
+                                    {"name": "Demos", "tracks": []}, {"name": "Remixes", "tracks": []}]},
+                    {"id": "proj_b", "name": "Single", "subfolders": [{"name": "Demos", "tracks": []}]},
+                ]}
+
+    def folder_ids(self, data):
+        return [s["id"] for p in data["projects"] for s in p["subfolders"]]
+
+    def test_un_archivo_v1_se_migra_y_deja_copia(self):
+        original = self.v1()
+        self.write(original)
+        data = ds.get_data()
+        self.assertEqual(data["schema_version"], 2)
+        self.assertEqual(data["deleted"], [])
+        with open(ds.DATA_FILE + ".v1.bak", encoding="utf-8") as f:
+            self.assertEqual(json.load(f), original)
+
+    def test_las_carpetas_reciben_ids_distintos_y_estables(self):
+        self.write(self.v1())
+        ids = self.folder_ids(ds.get_data())
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(len(set(ids)), 4)   # dos «Demos» en el mismo álbum y otra en otro álbum
+        self.assertTrue(all(i.startswith("fold_") for i in ids))
+
+    def test_los_ids_de_carpeta_no_dependen_de_la_instalacion(self):
+        self.write(self.v1())
+        first = self.folder_ids(ds.get_data())
+        ds._cache = None
+        self.write(self.v1())   # el mismo archivo antiguo, migrado otra vez desde cero
+        self.assertEqual(self.folder_ids(ds.get_data()), first)
+
+    def test_se_reescribe_al_migrar_para_que_los_ids_queden_guardados(self):
+        self.write(self.v1())
+        data = ds.get_data()
+        disco = self.on_disk()                  # sin haber guardado nada
+        self.assertEqual(disco["schema_version"], 2)
+        self.assertEqual(self.folder_ids(disco), self.folder_ids(data))
+        self.assertTrue(disco["contacts"][0]["id"].startswith("cont_"))
+        ds._cache = None                        # recarga: nada cambia
+        self.assertEqual(self.folder_ids(ds.get_data()), self.folder_ids(data))
+
+    def test_ids_de_temas_guardados_en_el_archivo_migrado(self):
+        self.write(self.v1())
+        data = ds.get_data()
+        ids = [t["id"] for t in data["projects"][0]["tracks"] + data["projects"][0]["subfolders"][0]["tracks"]]
+        disco = self.on_disk()["projects"][0]
+        self.assertEqual([t["id"] for t in disco["tracks"] + disco["subfolders"][0]["tracks"]], ids)
+
+    def test_un_archivo_que_ya_es_v2_no_se_reescribe_al_cargar(self):
+        text = json.dumps({"schema_version": 2, "deleted": [], "contacts": [{"id": "cont_1", "name": "Ana"}]})
+        self.write(text)
+        ds.get_data()
+        with open(ds.DATA_FILE, encoding="utf-8") as f:
+            self.assertEqual(f.read(), text)
+        self.assertEqual([f for f in os.listdir(self.dir) if f.endswith(".bak")], [])
+
+    def test_un_archivo_ilegible_no_se_reescribe_al_cargar(self):
+        self.write("{esto no es json")
+        with self.assertLogs(LOGGER, level="WARNING"):
+            ds.get_data()
+        with open(ds.DATA_FILE, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{esto no es json")
+
+    def test_migrar_no_inventa_fechas_de_modificacion(self):
+        self.write(self.v1())
+        ds.get_data()
+        ds.save_data()
+        self.assertNotIn("updated_at", json.dumps(self.on_disk()))
+        self.assertEqual(self.on_disk()["deleted"], [])
+
+    def test_si_no_se_puede_escribir_el_archivo_migrado_se_sigue_adelante(self):
+        self.write(self.v1())
+        real = ds._write_json_atomic
+
+        def fail(*a, **k):
+            raise OSError("solo lectura")
+
+        ds._write_json_atomic = fail
+        try:
+            with self.assertLogs(LOGGER, level="WARNING"):
+                data = ds.get_data()
+        finally:
+            ds._write_json_atomic = real
+        self.assertEqual(data["schema_version"], 2)
+        self.assertEqual(self.on_disk()["schema_version"], 1)   # el archivo sigue como estaba
+
+
+class CambiosPorRegistroTest(Base):
+    """save_data anota `updated_at` y las marcas de borrado sin que los módulos se enteren."""
+
+    T1 = "2030-01-01T00:00:00Z"
+    T2 = "2030-01-02T00:00:00Z"
+
+    def v2(self):
+        return {"schema_version": 2, "deleted": [], "theme_mode": "Oscuro",
+                "projects": [{"id": "proj_a", "name": "Álbum",
+                              "tracks": [{"id": "track_1", "title": "Intro", "lyrics": "a"},
+                                         {"id": "track_2", "title": "Outro", "lyrics": "b"}],
+                              "subfolders": [{"id": "fold_1", "name": "Demos",
+                                              "tracks": [{"id": "track_3", "title": "Demo", "lyrics": "c"}]}]}],
+                "contacts": [{"id": "cont_1", "name": "Ana"}],
+                "events": [{"id": "evt_1", "title": "Bolo", "cache": 300.0}],
+                "finances": [{"id": "fin_1", "event_id": "evt_1", "income": 300.0,
+                              "expenses": [{"id": "exp_1", "concept": "Gasolina", "amount": 20.0}]}]}
+
+    def setUp(self):
+        super().setUp()
+        self.real_now = ds._now
+        self.now = self.T1
+        ds._now = lambda: self.now
+        self.addCleanup(setattr, ds, "_now", self.real_now)
+        self.write(self.v2())
+        self.data = ds.get_data()
+
+    def stamped(self, when=None):
+        """ids de los registros cuya fecha es `when` (por defecto, la del momento actual)."""
+        when = when or self.now
+        return {rid for rid, *_rest, rec, _s in ds._iter_records(ds.get_data()) if rec.get("updated_at") == when}
+
+    def track(self, tid):
+        for _rid, _k, _p, rec, _s in ds._iter_records(ds.get_data()):
+            if rec.get("id") == tid:
+                return rec
+
+    def test_la_fecha_tiene_formato_utc(self):
+        self.assertRegex(self.real_now(), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_guardar_sin_cambios_no_mueve_ninguna_fecha_ni_borra_nada(self):
+        ds.save_data()
+        self.assertEqual(self.stamped(), set())
+        self.assertNotIn("updated_at", json.dumps(self.on_disk()))
+        self.assertEqual(self.on_disk()["deleted"], [])
+
+    def test_editar_un_tema_solo_mueve_el_suyo(self):
+        self.track("track_1")["lyrics"] = "nueva letra"
+        ds.save_data()
+        self.assertEqual(self.stamped(), {"track_1"})
+
+    def test_cambiar_el_proyecto_no_mueve_sus_temas_ni_al_reves(self):
+        self.data["projects"][0]["name"] = "Otro nombre"
+        ds.save_data()
+        self.assertEqual(self.stamped(), {"proj_a"})
+
+    def test_cambiar_un_contacto_un_bolo_o_una_carpeta(self):
+        self.data["contacts"][0]["phone"] = "600"
+        self.data["events"][0]["cache"] = 500.0
+        self.data["projects"][0]["subfolders"][0]["name"] = "Maquetas"
+        ds.save_data()
+        self.assertEqual(self.stamped(), {"cont_1", "evt_1", "fold_1"})
+
+    def test_lo_nuevo_sin_id_recibe_id_y_fecha(self):
+        proj = self.data["projects"][0]
+        proj["subfolders"].append({"name": "Remixes", "tracks": []})   # como lo crea Producer
+        proj["tracks"].append({"title": "Nuevo"})
+        self.data["contacts"].append({"name": "Luis"})
+        ds.save_data()
+        folder, track, contact = proj["subfolders"][1], proj["tracks"][2], self.data["contacts"][1]
+        self.assertTrue(folder["id"].startswith("fold_"))
+        self.assertTrue(track["id"].startswith("track_"))
+        self.assertTrue(contact["id"].startswith("cont_"))
+        self.assertEqual(self.stamped(), {folder["id"], track["id"], contact["id"]})
+
+    def test_mover_un_tema_de_carpeta_lo_cuenta_como_cambio(self):
+        proj = self.data["projects"][0]
+        moved = proj["tracks"].pop(1)
+        proj["subfolders"][0]["tracks"].append(moved)
+        ds.save_data()
+        self.assertEqual(self.stamped(), {"track_2"})
+        self.assertEqual(self.on_disk()["deleted"], [])
+
+    def test_un_gasto_nuevo_recibe_id_y_fecha_sin_mover_el_expediente(self):
+        self.data["finances"][0]["expenses"].append({"concept": "Peaje", "amount": 5.0})
+        ds.save_data()
+        new_id = self.data["finances"][0]["expenses"][1]["id"]
+        self.assertTrue(new_id.startswith("exp_"))
+        self.assertEqual(self.stamped(), {new_id})
+
+    def test_borrar_un_tema_deja_una_marca_y_no_se_repite(self):
+        del self.data["projects"][0]["tracks"][0]
+        ds.save_data()
+        mark = {"id": "track_1", "kind": "track", "deleted_at": self.T1}
+        self.assertEqual(self.on_disk()["deleted"], [mark])
+        self.now = self.T2
+        ds.save_data()
+        self.data["contacts"][0]["name"] = "Ana B"
+        ds.save_data()
+        self.assertEqual(self.on_disk()["deleted"], [mark])   # una sola, con su fecha original
+
+    def test_borrar_un_proyecto_marca_tambien_sus_carpetas_y_temas(self):
+        self.data["projects"].clear()
+        ds.save_data()
+        marks = {m["id"]: m["kind"] for m in self.on_disk()["deleted"]}
+        self.assertEqual(marks, {"proj_a": "project", "fold_1": "folder",
+                                 "track_1": "track", "track_2": "track", "track_3": "track"})
+
+    def test_un_gasto_borrado_deja_marca(self):
+        self.data["finances"][0]["expenses"].clear()
+        ds.save_data()
+        self.assertEqual(self.on_disk()["deleted"], [{"id": "exp_1", "kind": "expense", "deleted_at": self.T1}])
+
+    def test_un_registro_que_vuelve_pierde_su_marca(self):
+        record = self.data["projects"][0]["tracks"].pop(0)
+        ds.save_data()
+        self.assertEqual([m["id"] for m in self.on_disk()["deleted"]], ["track_1"])
+        self.now = self.T2
+        self.data["projects"][0]["tracks"].insert(0, record)
+        ds.save_data()
+        self.assertEqual(self.on_disk()["deleted"], [])
+        self.assertEqual(self.stamped(), {"track_1"})
+
+    def test_lo_guardado_no_cuenta_como_cambio_al_recargar(self):
+        self.track("track_1")["lyrics"] = "nueva"
+        ds.save_data()
+        ds._cache = None
+        self.now = self.T2
+        ds.get_data()
+        ds.save_data()
+        self.assertEqual(self.stamped(), set())
+        self.assertEqual(self.track("track_1")["updated_at"], self.T1)
+
+    def test_si_falla_la_escritura_el_cambio_se_anota_en_el_siguiente_guardado(self):
+        del self.data["projects"][0]["tracks"][0]
+        self.track("track_2")["lyrics"] = "cambiada"
+        real = ds._write_json_atomic
+
+        def fail(*a, **k):
+            raise OSError("disco lleno")
+
+        ds._write_json_atomic = fail
+        try:
+            with self.assertRaises(OSError):
+                ds.save_data()
+        finally:
+            ds._write_json_atomic = real
+        self.assertEqual(self.on_disk()["deleted"], [])          # el archivo no cambió
+        self.now = self.T2
+        ds.save_data()
+        self.assertEqual([m["id"] for m in self.on_disk()["deleted"]], ["track_1"])   # sin duplicados
+        self.assertEqual(self.track("track_2")["updated_at"], self.T2)
+
+    def test_importar_deja_la_base_al_dia_y_conserva_las_fechas_recibidas(self):
+        # Dispositivo A: edita un tema, guarda y exporta
+        self.track("track_1")["lyrics"] = "desde A"
+        ds.save_data()
+        path = os.path.join(self.dir, "a.json")
+        ds.export_shared(path)
+        # Dispositivo B: otros datos
+        ds._cache = None
+        other = self.v2()
+        other["projects"] = [{"id": "proj_b", "name": "Del móvil", "tracks": [], "subfolders": []}]
+        self.write(other)
+        ds.get_data()
+        ds.import_shared(ds.read_export(path))
+        self.now = self.T2
+        ds.save_data()
+        self.assertEqual(self.stamped(), set())                      # nada se da por cambiado
+        self.assertEqual(self.track("track_1")["updated_at"], self.T1)   # la fecha de A se respeta
+        self.assertEqual(self.on_disk()["deleted"], [])                  # y lo que B tenía no es un borrado
+
+    def test_lo_que_viaja_incluye_las_marcas_de_borrado(self):
+        del self.data["projects"][0]["tracks"][0]
+        ds.save_data()
+        self.assertEqual([m["id"] for m in ds.shared_data()["deleted"]], ["track_1"])
 
 
 if __name__ == "__main__":
