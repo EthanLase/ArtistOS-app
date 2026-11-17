@@ -164,20 +164,24 @@ def build_hub_view(page: ft.Page, file_picker=None):
         file_picker.pick_files(dialog_title="Importar datos de ArtistOS", file_type=ft.FilePickerFileType.ANY,
                                allow_multiple=False)
 
-    def backup_btn(text, icon, handler, disabled=False, tooltip=None):
-        return ft.OutlinedButton(text, icon=icon, on_click=handler, style=ft.ButtonStyle(color=theme["accent"]),
-                                 disabled=disabled or file_picker is None, tooltip=tooltip)
-
-    backup_note = ("Sincroniza tus datos (proyectos, letras, bolos, finanzas y contactos) con tu otro dispositivo "
-                   "por la wifi, o llévalos con un archivo: importar sustituye lo que tienes y guarda antes una copia.")
-    if not desktop:
-        backup_note += " En Android todavía no se puede exportar: expórtalo desde el PC."
+    def top_btn(icon, tooltip, handler, disabled=False):
+        return ft.IconButton(icon=icon, icon_color=theme["accent"], tooltip=tooltip, on_click=handler,
+                             disabled=disabled)
 
     render_projects()
     ready["v"] = True
 
-    settings_btn = ft.IconButton(icon=ft.Icons.SETTINGS, icon_color=theme["accent"],
-                                 tooltip="Ajustes y Selector de Tema", on_click=lambda _: open_settings(page))
+    # Los tres botones de datos van arriba, junto a Ajustes. Importar sustituye lo que tienes (guarda antes
+    # una copia) y en Android todavía no se puede exportar: lo dicen sus tooltips.
+    top_buttons = [
+        top_btn(ft.Icons.SYNC, "Sincronizar con otro dispositivo (wifi)", lambda _: page.go("/sync")),
+        top_btn(ft.Icons.UPLOAD_FILE, "Exportar datos a un archivo" if desktop else "Exportar datos (solo en el PC)",
+                do_export, disabled=not desktop or file_picker is None),
+        top_btn(ft.Icons.DOWNLOAD, "Importar datos de un archivo (sustituye los tuyos)", do_import,
+                disabled=file_picker is None),
+        ft.IconButton(icon=ft.Icons.SETTINGS, icon_color=theme["accent"],
+                      tooltip="Ajustes y Selector de Tema", on_click=lambda _: open_settings(page)),
+    ]
 
     return ft.View(
         route="/",
@@ -192,7 +196,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                             ft.Text("Gestión integral y producción musical (PC y Android)", size=13,
                                     color=theme["text_secondary"]),
                         ], expand=True, spacing=2),
-                        settings_btn,
+                        ft.Row(top_buttons, spacing=0, tight=True),
                     ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
                     ft.Divider(height=15, color=theme["border_color"]),
                     ft.Text("Módulos ArtistOS:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
@@ -201,17 +205,6 @@ def build_hub_view(page: ft.Page, file_picker=None):
                     ft.Text("Proyectos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
                     ft.Container(content=projects_col, padding=10, bgcolor=theme["surface_bg"], border_radius=8,
                                  border=ft.border.all(1, theme["border_color"])),
-                    ft.Divider(height=15, color=theme["border_color"]),
-                    ft.Text("Datos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
-                    ft.Text(backup_note, size=12, color=theme["text_secondary"]),
-                    ft.Row([
-                        ft.OutlinedButton("Sincronizar con otro dispositivo", icon=ft.Icons.SYNC,
-                                          on_click=lambda _: page.go("/sync"),
-                                          style=ft.ButtonStyle(color=theme["accent"])),
-                        backup_btn("Exportar datos", ft.Icons.UPLOAD_FILE, do_export, disabled=not desktop,
-                                   tooltip=None if desktop else "Solo disponible en el PC"),
-                        backup_btn("Importar datos", ft.Icons.DOWNLOAD, do_import),
-                    ], wrap=True, spacing=10, run_spacing=10),
                 ], scroll=ft.ScrollMode.AUTO, expand=True, spacing=10),
                 padding=20,
                 expand=True,

@@ -193,7 +193,13 @@ class ExportarImportarHubTest(HubBase):
         os.makedirs(self.out, exist_ok=True)
 
     def buttons(self):
-        return {c.args[0]: c for c in walk(self.view) if type(c).__name__ == "OutlinedButton"}
+        """Botones de datos de la barra superior, por nombre (el tooltip sin la aclaración entre paréntesis)."""
+        names = ("Sincronizar con otro dispositivo", "Exportar datos", "Importar datos")
+        found = {}
+        for c in walk(self.view):
+            if type(c).__name__ == "IconButton" and c.tooltip and c.tooltip.startswith(names):
+                found[next(n for n in names if c.tooltip.startswith(n))] = c
+        return found
 
     def last_text(self):
         """Texto del último SnackBar o diálogo abierto."""
@@ -210,13 +216,26 @@ class ExportarImportarHubTest(HubBase):
         self.write(sample_data())
         return path
 
-    def test_hay_dos_botones_y_no_se_confunden_con_los_de_proyectos(self):
+    def test_hay_tres_botones_arriba_junto_a_ajustes_y_no_se_confunden_con_los_de_proyectos(self):
         self.build(self.picker)
         self.assertEqual(list(self.buttons()), ["Sincronizar con otro dispositivo", "Exportar datos", "Importar datos"])
         self.assertFalse(self.buttons()["Exportar datos"].disabled)
         self.assertFalse(self.buttons()["Importar datos"].disabled)
         texts = [c.args[0] for c in walk(self.view) if type(c).__name__ == "ElevatedButton" and c.args]
         self.assertEqual(texts, ["Abrir", "Abrir"])
+        top_row = self.view.controls[0].content.controls[0]            # la cabecera: título + botones
+        tooltips = [c.tooltip for c in top_row.controls[1].controls]
+        self.assertEqual(len(tooltips), 4)
+        self.assertEqual(tooltips[-1], "Ajustes y Selector de Tema")   # Ajustes sigue al final
+        self.assertEqual([t.split(" (")[0].split(" a ")[0].split(" de ")[0] for t in tooltips[:3]],
+                         ["Sincronizar con otro dispositivo", "Exportar datos", "Importar datos"])
+
+    def test_ya_no_hay_seccion_datos_con_botones_de_texto(self):
+        self.build(self.picker)
+        kinds = [type(c).__name__ for c in walk(self.view)]
+        self.assertNotIn("OutlinedButton", kinds)
+        texts = [c.value for c in walk(self.view) if type(c).__name__ == "Text"]
+        self.assertNotIn("Datos:", texts)
 
     def test_el_engranaje_del_hub_abre_ajustes_y_recuerda_que_se_vuelve_al_hub(self):
         self.build(self.picker)
