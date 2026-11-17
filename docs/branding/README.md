@@ -1,7 +1,7 @@
 # Identidad visual de ArtistOS
 
-> Estado a 2026-11-12: **exploración, nada decidido del todo y nada aplicado en la app.**
-> Ningún módulo usa todavía estos archivos, colores ni tipografías.
+> Estado a 2026-11-17: **logo elegido: «Clips»** (cian `#19C2C9` sobre grafito `#0E1013`), aplicado como icono de la app (Windows y Android) y pantalla de arranque.
+> Los colores y tipografías por modo siguen sin usarse dentro de la app. «Disco» queda descartado como icono.
 
 ## Idea general
 
@@ -29,7 +29,7 @@ No cambian. Siguen saliendo de `modules/theme_manager.py`. El color de marca se 
 
 ## Logos
 
-Hay dos finalistas. **Falta elegir cuál es el principal.**
+Hay dos finalistas. **Elegido el 2026-11-17: Clips** (se lee mejor a 48 px y en el recorte circular de Android, y el cian destaca sobre fondo claro y oscuro). Disco se conserva solo como referencia.
 
 | Logo | Qué es | Oscuro | Clásico | Vintage | Icono de app |
 |---|---|---|---|---|---|
@@ -58,3 +58,15 @@ De las cinco exploradas, se dejaron fuera como estilo principal:
 
 - Sin degradados, sombras ni texturas: todo debe poder dibujarse con contenedores planos de Flet.
 - El color de marca nunca sustituye al color de un módulo dentro de ese módulo.
+
+## Icono de la app (2026-11-17)
+
+`python docs/branding/make_icons.py` (necesita Pillow) genera en `assets/` los PNG que `flet build` 0.25.0 busca por nombre (comprobado en el código de flet-cli):
+
+| Archivo | Uso |
+|---|---|
+| `assets/icon.png` (1024², fondo a sangre) | Icono de Windows y por defecto en el resto |
+| `assets/icon_android.png` (1024², transparente) | Primer plano del icono adaptable de Android; el fondo es el color `adaptive_icon_background` de `pyproject.toml` |
+| `assets/splash.png` (768², transparente) | Pantalla de arranque; el color de fondo es `[tool.flet.splash]` en `pyproject.toml`. Sin este archivo `flet build` usaría el icono |
+
+El símbolo ocupa el 62 % del lienzo (zona segura de Android: 66 %). La geometría del script es la de `logos/icono-clips.svg`; si se cambia una, hay que cambiar la otra. Los PNG se versionan (se necesitan en el CI) pero el origen es el script.
