@@ -8,7 +8,7 @@ import io
 import os
 import sys
 import tempfile
-import time
+import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -162,11 +162,22 @@ class CopiaTest(BeatsBase):
 
 
 class CancelarYCortesTest(BeatsBase):
-    def wait_clean(self, *roots):
-        for _ in range(60):
-            if not self.leftovers(*roots):
-                return
-            time.sleep(0.05)
+    def watch_receiving(self):
+        """Un Event que se activa cuando el servidor termina de atender una recepción de archivo (bien o mal).
+
+        Esperar a «que no queden temporales» no vale: si el servidor aún no ha empezado, tampoco hay ninguno
+        y la prueba seguiría antes de tiempo (falló una vez en Ubuntu por eso).
+        """
+        done, real = threading.Event(), self.host.handlers.file_receive
+
+        def wrapped(rel, sha256, size, read):
+            try:
+                return real(rel, sha256, size, read)
+            finally:
+                done.set()
+
+        self.host.handlers.file_receive = wrapped
+        return done
 
     def test_cancelar_al_traer_no_deja_archivos_a_medias(self):
         data = os.urandom(sf.CHUNK * 6)
@@ -184,11 +195,12 @@ class CancelarYCortesTest(BeatsBase):
         data = os.urandom(sf.CHUNK * 6)
         self.put(self.root_a, BEATS["track_2"], data)
         session = self.connect()
+        received = self.watch_receiving()
         seen = []
         result = session.copy_files(session.plan_files(), progress=lambda d, t, n: seen.append(d),
                                     cancel=lambda: len(seen) >= 1)
         self.assertTrue(result.cancelled)
-        self.wait_clean(self.root_b)
+        self.assertTrue(received.wait(10), "el servidor no terminó de atender la recepción cortada")
         self.assertFalse(self.exists(self.root_b, BEATS["track_2"]))
         self.assertEqual(self.leftovers(self.root_a, self.root_b), [])
         # y el otro sigue funcionando: se puede volver a intentar
