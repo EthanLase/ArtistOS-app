@@ -35,3 +35,13 @@ exclude = [
 # ft.Audio (el reproductor) necesita su paquete Flutter en el build.
 [tool.flet.flutter]
 dependencies = ["flet_audio"]
+
+# Identidad visual (logo «Clips», ver docs/branding/). Los PNG viven en assets/
+# (icon.png, icon_android.png, splash.png) y se generan con docs/branding/make_icons.py.
+# `flet build` los busca por nombre en assets/; si no hay splash.png usaría el icono.
+[tool.flet.android]
+adaptive_icon_background = "#0E1013"
+
+[tool.flet.splash]
+color = "#0E1013"
+dark_color = "#0E1013"
