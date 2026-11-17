@@ -3,6 +3,7 @@ import os
 import sys
 import subprocess
 import flet as ft
+from modules import data_store as ds
 
 
 # ----------------------------------------------------------------- plataforma
@@ -59,14 +60,37 @@ def field(theme, hint, **kw):
     )
 
 
-def build_appbar(page: ft.Page, theme, title, show_settings=True):
+def open_settings(page: ft.Page):
+    """Abre Ajustes recordando desde qué pantalla, para volver a ella (y no siempre al Hub)."""
+    ds.STATE["settings_return"] = page.route if isinstance(page.route, str) else "/"
+    page.go("/settings")
+
+
+def settings_return_route():
+    """La ruta a la que vuelven los Ajustes: la pantalla desde la que se abrieron, o el Hub."""
+    route = ds.STATE.get("settings_return")
+    ok = isinstance(route, str) and route.startswith("/") and not route.startswith("//") and route != "/settings"
+    return route if ok else "/"
+
+
+def return_from_settings(page: ft.Page):
+    """Sale de los Ajustes y vuelve a la pantalla de la que venías, para que deje lo que estabas viendo."""
+    route = settings_return_route()
+    if route != "/":
+        ds.STATE["restore_view"] = route    # el módulo lo lee al construirse y main.py lo borra después
+    page.go(route)
+
+
+def build_appbar(page: ft.Page, theme, title, show_settings=True, on_back=None):
+    """Barra superior. `on_back()` sustituye al «volver al Hub» (los Ajustes vuelven a donde estabas)."""
     actions = []
     if show_settings:
         actions.append(ft.IconButton(icon=ft.Icons.SETTINGS, icon_color=theme["accent"],
-                                     tooltip="Ajustes y Estilos", on_click=lambda _: page.go("/settings")))
+                                     tooltip="Ajustes y Estilos", on_click=lambda _: open_settings(page)))
     return ft.AppBar(
         leading=ft.IconButton(icon=ft.Icons.ARROW_BACK, icon_color=theme["accent"],
-                              tooltip="Volver al Hub", on_click=lambda _: page.go("/")),
+                              tooltip="Volver" if on_back else "Volver al Hub",
+                              on_click=(lambda _: on_back()) if on_back else (lambda _: page.go("/"))),
         title=ft.Text(title, size=17, weight=ft.FontWeight.BOLD, color=theme["accent"],
                       max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         bgcolor=theme["appbar_bg"],

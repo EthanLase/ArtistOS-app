@@ -1220,8 +1220,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         ], spacing=10, expand=True), padding=15, expand=True,
     )
 
-    def on_tab_change(e):
-        idx = e.control.selected_index
+    def show_tab(idx):
+        ds.STATE["laselecta_tab"] = idx          # solo en memoria: para volver aquí tras pasar por Ajustes
         if idx in (1, 2, 3) and not state["scanned"]:
             scan_library()
         if idx == 2:
@@ -1230,8 +1230,15 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             refresh_sync_dd()
             render_sync()
 
+    def on_tab_change(e):
+        show_tab(e.control.selected_index)
+
+    # Venimos de Ajustes: la misma pestaña que estabas viendo. Si no, se empieza en Descargas.
+    start_tab = ds.STATE.get("laselecta_tab", 0) if ds.STATE.get("restore_view") == "/laselecta" else 0
+    start_tab = start_tab if start_tab in (0, 1, 2, 3) else 0
+    ds.STATE["laselecta_tab"] = start_tab
     tabs = ft.Tabs(
-        selected_index=0, animation_duration=200, expand=True, on_change=on_tab_change,
+        selected_index=start_tab, animation_duration=200, expand=True, on_change=on_tab_change,
         indicator_color=theme["accent"], label_color=theme["accent"],
         unselected_label_color=theme["text_secondary"],
         tabs=[
@@ -1242,6 +1249,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         ],
     )
 
+    if start_tab:
+        show_tab(start_tab)                      # carga lo mismo que si se hubiera tocado esa pestaña
     log("🎧 LaSelecta lista.", theme["text_secondary"])
     refresh_playlist_dd()
     render_playlist()

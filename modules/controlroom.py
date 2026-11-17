@@ -11,7 +11,7 @@ from modules import applog
 from modules.lyricraft import build_lyricraft_tab
 from modules.producer import build_producer_tab
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import build_appbar
+from modules.ui_helpers import build_appbar, register_cleanup
 
 _log = applog.get_logger("controlroom")
 
@@ -85,6 +85,20 @@ class ControlRoomState:
         for fn in self._on_tree:
             fn()
 
+    def restore_selection(self, track_id):
+        """Vuelve a seleccionar el tema con ese id (al volver de Ajustes). False si ya no existe."""
+        for pi, proj in enumerate(self.data["projects"]):
+            for ti, trk in enumerate(proj.get("tracks", [])):
+                if trk.get("id") == track_id:
+                    self.current.update(proj_idx=pi, sub_idx=None, trk_idx=ti)
+                    return True
+            for si, sub in enumerate(proj.get("subfolders", [])):
+                for ti, trk in enumerate(sub.get("tracks", [])):
+                    if trk.get("id") == track_id:
+                        self.current.update(proj_idx=pi, sub_idx=si, trk_idx=ti)
+                        return True
+        return False
+
     def select(self, proj_idx, sub_idx, trk_idx):
         """Guarda lo pendiente, cambia de tema y avisa a las dos pestañas."""
         self.flush_pending()
@@ -97,6 +111,11 @@ def build_controlroom_view(page: ft.Page, file_picker: ft.FilePicker):
     theme = get_theme_colors("LyriCraft")  # la paleta conserva su clave (ADR 0001)
     ds.ensure_folder(ds.MUSIC_DIR)
     state = ControlRoomState(ds.get_data(), ds.STATE.get("project_id"))
+    if ds.STATE.get("restore_view") in ("/controlroom", "/lyricraft"):
+        # Venimos de Ajustes: el mismo tema que había abierto (la pestaña ya se recuerda en ds.STATE)
+        state.restore_selection(ds.STATE.get("controlroom_track"))
+    # Al salir (a Ajustes o a donde sea) se anota el tema abierto, que puede haber cambiado sin pasar por select()
+    register_cleanup(page, lambda: ds.STATE.__setitem__("controlroom_track", (state.track() or {}).get("id")))
 
     # LyriCraft primero: fija state.flush_pending antes de que Producer pueda usarlo
     lyricraft_tab = build_lyricraft_tab(page, file_picker, theme, state)
