@@ -93,3 +93,5 @@ jobs:
         run: python -m unittest -v modules.test_sync_files
       - name: Pruebas de la copia de beats entre dispositivos
         run: python -m unittest -v modules.test_sync_beats
+      - name: Pruebas de Ajustes (volver a la pantalla de origen)
+        run: python -m unittest -v modules.test_settings

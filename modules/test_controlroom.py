@@ -122,6 +122,65 @@ class ControlRoomTest(unittest.TestCase):
     def tree(self):
         return self.producer.content.controls[2]
 
+    # ------------------------------------------------------------ volver de Ajustes
+    def test_restore_selection_encuentra_temas_de_la_raiz_y_de_las_carpetas(self):
+        state = cr.ControlRoomState(ds.get_data())
+        self.assertTrue(state.restore_selection("t_outro"))
+        self.assertEqual(state.current, {"proj_idx": 0, "sub_idx": None, "trk_idx": 1})
+        self.assertTrue(state.restore_selection("t_demo"))
+        self.assertEqual(state.current, {"proj_idx": 0, "sub_idx": 0, "trk_idx": 0})
+        before = dict(state.current)
+        for missing in ("no_existe", None, ""):
+            self.assertFalse(state.restore_selection(missing))
+        self.assertEqual(state.current, before)                       # lo que no existe no mueve nada
+
+    def leave_and_return(self, flag="/controlroom"):
+        """Sale de la pantalla (como al ir a Ajustes) y la vuelve a construir, con o sin la marca de vuelta."""
+        self.page.run_cleanups()
+        if flag:
+            ds.STATE["restore_view"] = flag
+        page = Page()
+        page.route = "/controlroom"
+        self.build(page)
+
+    def test_al_volver_de_ajustes_se_abre_el_mismo_tema(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)                      # un tema dentro de una carpeta
+        self.assertEqual(self.title_field.value, "Demo 1")
+        self.leave_and_return()
+        self.assertEqual(ds.STATE["controlroom_track"], "t_demo")
+        self.assertEqual(self.title_field.value, "Demo 1")
+        self.assertEqual(self.tabs.selected_index, cr.TAB_LYRICRAFT)  # y la pestaña, que ya se recordaba
+
+    def test_sin_la_marca_de_vuelta_se_abre_como_siempre(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)
+        self.leave_and_return(flag=None)                               # p. ej. entrando desde el Hub
+        self.assertEqual(self.title_field.value, "Intro")
+
+    def test_la_marca_de_otra_pantalla_no_vale(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)
+        self.leave_and_return(flag="/laselecta")
+        self.assertEqual(self.title_field.value, "Intro")
+
+    def test_si_el_tema_ya_no_existe_no_rompe_y_abre_el_primero(self):
+        self.build()
+        self.track_tile("Demo 1").on_click(None)
+        self.page.run_cleanups()
+        data = ds.get_data()
+        data["projects"][0]["subfolders"][0]["tracks"].clear()
+        ds.STATE["restore_view"] = "/controlroom"
+        self.build()
+        self.assertEqual(self.title_field.value, "Intro")
+
+    def test_se_anota_el_tema_que_hay_abierto_aunque_cambie_sin_pasar_por_select(self):
+        self.build()
+        self.track_tile("Outro").on_click(None)
+        self.delete("Outro")                                           # borrar recoloca la selección por su cuenta
+        self.page.run_cleanups()
+        self.assertEqual(ds.STATE["controlroom_track"], "t_intro")
+
     def track_tile(self, title):
         for c in walk(self.tree()):
             if type(c).__name__ == "ListTile" and c.title.value == title:

@@ -218,6 +218,15 @@ class ExportarImportarHubTest(HubBase):
         texts = [c.args[0] for c in walk(self.view) if type(c).__name__ == "ElevatedButton" and c.args]
         self.assertEqual(texts, ["Abrir", "Abrir"])
 
+    def test_el_engranaje_del_hub_abre_ajustes_y_recuerda_que_se_vuelve_al_hub(self):
+        self.build(self.picker)
+        ds.STATE["settings_return"] = "/stagepass"                 # de una visita anterior
+        gear = [c for c in walk(self.view) if type(c).__name__ == "IconButton"
+                and c.tooltip == "Ajustes y Selector de Tema"][0]
+        gear.on_click(None)
+        self.assertEqual(self.page.routes, ["/settings"])
+        self.assertEqual(ds.STATE["settings_return"], "/")        # el Hub es "/", no lo de antes
+
     def test_sincronizar_lleva_a_la_pantalla_de_sincronizacion_incluso_sin_selector_de_archivos(self):
         self.build(None)
         button = self.buttons()["Sincronizar con otro dispositivo"]

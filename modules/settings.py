@@ -1,6 +1,6 @@
 import flet as ft
 from modules.theme_manager import get_theme_colors, get_theme_mode, set_theme_mode
-from modules.ui_helpers import build_appbar
+from modules.ui_helpers import build_appbar, return_from_settings
 
 
 def build_settings_view(page: ft.Page):
@@ -9,7 +9,7 @@ def build_settings_view(page: ft.Page):
 
     def change_mode(e):
         set_theme_mode(radio_group.value)
-        page.go("/")  # route_change reconstruye todo con el nuevo tema
+        return_from_settings(page)  # route_change reconstruye la pantalla de donde venías con el nuevo tema
 
     def radio(value, label):
         return ft.Radio(value=value, label=label, label_style=ft.TextStyle(color=theme["text_primary"]),
@@ -29,7 +29,8 @@ def build_settings_view(page: ft.Page):
         route="/settings",
         bgcolor=theme["bg_main"],
         padding=0,
-        appbar=build_appbar(page, theme, "ArtistOS - Ajustes y Estilos", show_settings=False),
+        appbar=build_appbar(page, theme, "ArtistOS - Ajustes y Estilos", show_settings=False,
+                            on_back=lambda: return_from_settings(page)),
         controls=[
             ft.Container(
                 content=ft.Column([

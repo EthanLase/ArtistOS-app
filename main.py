@@ -11,6 +11,7 @@ from modules.balance import build_balance_view
 from modules.roster import build_roster_view
 from modules.settings import build_settings_view
 from modules.sync_ui import build_sync_view
+from modules.ui_helpers import return_from_settings
 
 _log = applog.get_logger("main")
 
@@ -67,13 +68,19 @@ def main(page: ft.Page):
             page.views.append(builder(page, file_picker))
         # Barra del reproductor en la vista visible (la música no se corta al navegar)
         player.decorate_view(page.views[-1], get_theme_colors(MODULE_BY_ROUTE.get(page.route, "HUB")))
+        # «Volver desde Ajustes»: el módulo ya ha leído la marca al construirse; que no valga para otra visita
+        data_store.STATE.pop("restore_view", None)
         page.update()
 
     def view_pop(e):
-        # Pila real: [Hub, Módulo]. El botón atrás de Android vuelve al Hub sin IndexError.
+        # Pila real: [Hub, Módulo]. El botón atrás de Android vuelve al Hub sin IndexError,
+        # salvo desde Ajustes, que vuelve a la pantalla de la que venías.
         if len(page.views) > 1:
-            page.views.pop()
-            page.go(page.views[-1].route)
+            top = page.views.pop()
+            if top.route == "/settings":
+                return_from_settings(page)
+            else:
+                page.go(page.views[-1].route)
 
     page.on_route_change = route_change
     page.on_view_pop = view_pop

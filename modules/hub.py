@@ -11,7 +11,7 @@ from modules import data_store as ds
 from modules.controlroom import TAB_PRODUCER
 from modules.producer import project_summary, DEFAULT_STATUS
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn, confirm_dialog, is_desktop, snack
+from modules.ui_helpers import btn, confirm_dialog, is_desktop, open_settings, snack
 
 _log = applog.get_logger("hub")
 
@@ -177,7 +177,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
     ready["v"] = True
 
     settings_btn = ft.IconButton(icon=ft.Icons.SETTINGS, icon_color=theme["accent"],
-                                 tooltip="Ajustes y Selector de Tema", on_click=lambda _: page.go("/settings"))
+                                 tooltip="Ajustes y Selector de Tema", on_click=lambda _: open_settings(page))
 
     return ft.View(
         route="/",
