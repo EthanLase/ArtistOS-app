@@ -465,7 +465,7 @@ class Player:
             ], spacing=0),
             padding=ft.padding.symmetric(horizontal=10, vertical=4),
             margin=ft.margin.only(left=10, right=10, bottom=8, top=4),
-            bgcolor=theme["surface_bg"], border_radius=10, border=ft.border.all(1, theme["border_color"]),
+            bgcolor=theme["surface_bg"], border_radius=theme.get("radius") or 10, border=ft.border.all(1, theme["border_color"]),
             visible=False)
         self.ui = ui
         self._apply_ui(send=False)

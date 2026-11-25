@@ -1,6 +1,6 @@
 import flet as ft
 from modules import data_store
-from modules.theme_manager import get_theme_mode, get_theme_colors
+from modules.theme_manager import LIGHT_MODES, get_theme_mode, get_player_colors
 from modules.player import get_player
 from modules import applog
 from modules.hub import build_hub_view
@@ -59,7 +59,7 @@ def main(page: ft.Page):
 
     def route_change(e):
         run_cleanups()
-        page.theme_mode = ft.ThemeMode.LIGHT if get_theme_mode() == "Vintage" else ft.ThemeMode.DARK
+        page.theme_mode = ft.ThemeMode.LIGHT if get_theme_mode() in LIGHT_MODES else ft.ThemeMode.DARK
 
         page.views.clear()
         page.views.append(build_hub_view(page, file_picker))
@@ -67,7 +67,7 @@ def main(page: ft.Page):
         if builder:
             page.views.append(builder(page, file_picker))
         # Barra del reproductor en la vista visible (la música no se corta al navegar)
-        player.decorate_view(page.views[-1], get_theme_colors(MODULE_BY_ROUTE.get(page.route, "HUB")))
+        player.decorate_view(page.views[-1], get_player_colors(MODULE_BY_ROUTE.get(page.route, "HUB")))
         # «Volver desde Ajustes»: el módulo ya ha leído la marca al construirse; que no valga para otra visita
         data_store.STATE.pop("restore_view", None)
         page.update()

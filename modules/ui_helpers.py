@@ -44,12 +44,22 @@ def snack(page: ft.Page, message):
     page.open(ft.SnackBar(ft.Text(message)))
 
 
+def radius(theme, default):
+    """Esquinas del tema. Los modos que no fijan ninguna (`radius` es None) conservan la de cada pantalla."""
+    value = theme.get("radius")
+    return default if value is None else value
+
+
 def btn(theme, text, icon=None, on_click=None, bgcolor=None, **kw):
+    if theme.get("radius") is not None and "style" not in kw:
+        kw["style"] = ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=theme["radius"]))
     return ft.ElevatedButton(text, icon=icon, on_click=on_click,
                              bgcolor=bgcolor or theme["button_bg"], color=ft.Colors.WHITE, **kw)
 
 
 def field(theme, hint, **kw):
+    if theme.get("radius") is not None:
+        kw.setdefault("border_radius", theme["radius"])
     return ft.TextField(
         hint_text=hint,
         color=theme["text_primary"],

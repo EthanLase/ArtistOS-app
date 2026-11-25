@@ -144,7 +144,7 @@ def project_summary(proj):
 def build_producer_tab(page: ft.Page, theme, state):
     """Devuelve el contenido de la pestaña. `state` es el ControlRoomState compartido."""
     data = state.data
-    vintage = theme["mode"] == "Vintage"
+    vintage = theme["light"]
     ready = {"v": False}
     current = state.current
     player = get_player(page)

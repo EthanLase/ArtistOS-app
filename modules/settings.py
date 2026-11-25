@@ -1,6 +1,6 @@
 import flet as ft
 from modules.theme_manager import get_theme_colors, get_theme_mode, set_theme_mode
-from modules.ui_helpers import build_appbar, return_from_settings
+from modules.ui_helpers import build_appbar, radius, return_from_settings
 
 
 def build_settings_view(page: ft.Page):
@@ -17,9 +17,9 @@ def build_settings_view(page: ft.Page):
 
     radio_group = ft.RadioGroup(
         content=ft.Column([
-            radio("Oscuro", "Modo Oscuro (Cyberpunk / Studio Default)"),
-            radio("Clasico", "Modo Clásico (Estudio Analógico / Madera Oscura)"),
-            radio("Vintage", "Modo Vintage (Pergamino / Amarillo Pastel Suave)"),
+            radio("Oscuro", "Modo Oscuro (estilo Sesión: grafito y cian)"),
+            radio("Clasico", "Modo Clásico (estilo Cursor: papel y violeta)"),
+            radio("Vintage", "Modo Vintage (estilo Cinta: crema y ciruela)"),
         ]),
         value=current_mode,
         on_change=change_mode,
@@ -50,11 +50,11 @@ def build_settings_view(page: ft.Page):
                             ft.Text("Cada módulo mantiene su identidad Pantone combinada con el tema elegido.",
                                     size=12, color=theme["text_secondary"], expand=True),
                         ]),
-                        bgcolor=ft.Colors.with_opacity(0.05, theme["tint"]), padding=12, border_radius=8,
+                        bgcolor=ft.Colors.with_opacity(0.05, theme["tint"]), padding=12, border_radius=radius(theme, 8),
                         border=ft.border.all(1, theme["border_color"]),
                     ),
                 ], spacing=15, scroll=ft.ScrollMode.AUTO),
-                padding=25, bgcolor=theme["surface_bg"], border_radius=12,
+                padding=25, bgcolor=theme["surface_bg"], border_radius=radius(theme, 12),
                 border=ft.border.all(1, theme["border_color"]), margin=15,
             )
         ],

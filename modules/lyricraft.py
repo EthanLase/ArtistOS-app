@@ -113,7 +113,7 @@ class MetronomeController:
 def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state):
     """Devuelve el contenido de la pestaña. `state` es el ControlRoomState compartido."""
     desktop = is_desktop(page)
-    vintage = theme["mode"] == "Vintage"
+    vintage = theme["light"]
     ready = {"v": False}
     dirty = {"v": False}
 
@@ -124,9 +124,6 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     if vintage:  # fondo claro: tonos más profundos para que se lean
         color_map = {"Blanco": "#1a1a1a", "Negro": "#000000", "Morado": "#6b21a8", "Amarillo/Naranja": "#c2410c",
                      "Verde": "#15803d", "Verde neón oscuro": "#047857", "Azul claro": "#0284c7", "Azul": "#1d4ed8"}
-    elif theme["mode"] == "Clasico":
-        color_map = {"Blanco": "#f4ecd8", "Negro": "#000000", "Morado": "#c084fc", "Amarillo/Naranja": "#f59e0b",
-                     "Verde": "#4ade80", "Verde neón oscuro": "#00c853", "Azul claro": "#7dd3fc", "Azul": "#3b82f6"}
     else:
         color_map = {"Blanco": ft.Colors.WHITE, "Negro": "#94a3b8", "Morado": "#c084fc",
                      "Amarillo/Naranja": ft.Colors.AMBER_ACCENT,

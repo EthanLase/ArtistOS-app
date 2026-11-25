@@ -11,7 +11,7 @@ from modules import data_store as ds
 from modules.controlroom import TAB_PRODUCER
 from modules.producer import project_summary, DEFAULT_STATUS
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn, confirm_dialog, is_desktop, open_settings, snack
+from modules.ui_helpers import btn, confirm_dialog, is_desktop, open_settings, radius, snack
 
 _log = applog.get_logger("hub")
 
@@ -25,7 +25,7 @@ def describe(summary):
 def build_hub_view(page: ft.Page, file_picker=None):
     theme = get_theme_colors("HUB")
     data = ds.get_data()
-    vintage = theme["mode"] == "Vintage"
+    vintage = theme["light"]   # fondo claro: tonos de módulo más profundos
     ready = {"v": False}
 
     projects_col = ft.Column(spacing=10)
@@ -63,7 +63,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                         ]),
                         padding=12,
                         border=ft.border.all(1, theme["border_color"]),
-                        border_radius=8,
+                        border_radius=radius(theme, 8),
                     ),
                 )
             )
@@ -98,7 +98,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                         spacing=4),
                     width=150, height=100,
                     bgcolor=ft.Colors.with_opacity(0.06, mod["tint"]),
-                    border_radius=12,
+                    border_radius=radius(theme, 12),
                     padding=10,
                     alignment=ft.alignment.center,
                     border=ft.border.all(1.5, ft.Colors.with_opacity(0.3, mod["tint"])),
@@ -203,7 +203,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                     modules_row,
                     ft.Divider(height=15, color=theme["border_color"]),
                     ft.Text("Proyectos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
-                    ft.Container(content=projects_col, padding=10, bgcolor=theme["surface_bg"], border_radius=8,
+                    ft.Container(content=projects_col, padding=10, bgcolor=theme["surface_bg"], border_radius=radius(theme, 8),
                                  border=ft.border.all(1, theme["border_color"])),
                 ], scroll=ft.ScrollMode.AUTO, expand=True, spacing=10),
                 padding=20,
