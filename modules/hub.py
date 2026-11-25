@@ -10,8 +10,8 @@ from modules import applog
 from modules import data_store as ds
 from modules.controlroom import TAB_PRODUCER
 from modules.producer import project_summary, DEFAULT_STATUS
-from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn, confirm_dialog, is_desktop, open_settings, radius, snack, wordmark
+from modules.theme_manager import get_theme_colors, module_tile_colors
+from modules.ui_helpers import btn, confirm_dialog, icon_box, is_desktop, open_settings, radius, snack, wordmark
 
 _log = applog.get_logger("hub")
 
@@ -87,26 +87,37 @@ def build_hub_view(page: ft.Page, file_picker=None):
 
     # Row con wrap: se adapta solo a móvil y escritorio (más fiable que un GridView sin altura)
     modules_row = ft.Row(wrap=True, spacing=10, run_spacing=10, alignment=ft.MainAxisAlignment.START)
+    def tile_hover(tile, c):
+        def hover(e):
+            on = e.data == "true"
+            tile.bgcolor = c["hover_fill"] if on else c["fill"]
+            tile.border = ft.border.all(2, c["hover_border"] if on else c["border"])
+            tile.scale = 1.04 if on else 1
+            tile.update()
+        return hover
+
     for mod in modules:
-        fill = get_theme_colors(mod["theme"])["button_bg"]      # relleno sólido con el color del módulo
-        modules_row.controls.append(
-            ft.GestureDetector(
-                on_tap=lambda e, r=mod["route"]: page.go(r),
-                content=ft.Container(
-                    content=ft.Column([
-                        ft.Icon(mod["icon"], size=30, color=ft.Colors.WHITE),
-                        ft.Text(mod["name"], weight=ft.FontWeight.BOLD, size=14, color=ft.Colors.WHITE),
-                        ft.Text(mod["desc"], size=10, color=ft.Colors.with_opacity(0.85, ft.Colors.WHITE)),
-                    ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                        spacing=4),
-                    width=150, height=100,
-                    bgcolor=fill,
-                    border_radius=radius(theme, 12),
-                    padding=10,
-                    alignment=ft.alignment.center,
-                ),
-            )
+        c = module_tile_colors(mod["theme"])      # relleno sólido, recuadro y colores al pasar el ratón
+        tile = ft.Container(
+            content=ft.Column([
+                ft.Icon(mod["icon"], size=30, color=c["text"]),
+                ft.Text(mod["name"], weight=ft.FontWeight.BOLD, size=14, color=c["text"]),
+                ft.Text(mod["desc"], size=10, color=c["text"]),
+            ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=4),
+            width=150, height=100,
+            bgcolor=c["fill"],
+            border=ft.border.all(2, c["border"]),
+            border_radius=radius(theme, 12),
+            padding=10,
+            alignment=ft.alignment.center,
+            ink=True,                                   # velo al pulsar
+            on_click=lambda e, r=mod["route"]: page.go(r),
+            animate=ft.Animation(120, "easeOut"),
+            animate_scale=ft.Animation(120, "easeOut"),
         )
+        tile.on_hover = tile_hover(tile, c)
+        modules_row.controls.append(tile)
 
     # ---- Exportar e importar los datos a mano (ADR 0010, tarea 3)
     desktop = is_desktop(page)
@@ -167,8 +178,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                                allow_multiple=False)
 
     def top_btn(icon, tooltip, handler, disabled=False):
-        return ft.IconButton(icon=icon, icon_color=theme["accent"], tooltip=tooltip, on_click=handler,
-                             disabled=disabled)
+        return icon_box(theme, icon, tooltip, handler, disabled)
 
     render_projects()
     ready["v"] = True
@@ -181,8 +191,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                 do_export, disabled=not desktop or file_picker is None),
         top_btn(ft.Icons.DOWNLOAD, "Importar datos de un archivo (sustituye los tuyos)", do_import,
                 disabled=file_picker is None),
-        ft.IconButton(icon=ft.Icons.SETTINGS, icon_color=theme["accent"],
-                      tooltip="Ajustes y Selector de Tema", on_click=lambda _: open_settings(page)),
+        icon_box(theme, ft.Icons.SETTINGS, "Ajustes y Selector de Tema", lambda _: open_settings(page)),
     ]
 
     return ft.View(

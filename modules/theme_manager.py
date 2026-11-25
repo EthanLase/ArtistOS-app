@@ -123,6 +123,20 @@ def get_theme_colors(module_name="HUB"):
     return t
 
 
+def module_tile_colors(module_name):
+    """Colores del mosaico de un módulo en el Hub. Relleno sólido; el texto sigue al del modo (claro en Oscuro,
+    oscuro en Clásico y Vintage, donde el relleno es el tono vivo del módulo para que contraste); recuadro más
+    marcado que el relleno, y colores más claros al pasar el ratón."""
+    t = get_theme_colors(module_name)
+    if t["light"]:
+        vivid = t["tint"]
+        return dict(fill=_mix(vivid, "#ffffff", 0.20), text=t["text_primary"], border=_mix(vivid, "#000000", 0.35),
+                    hover_fill=_mix(vivid, "#ffffff", 0.30), hover_border=t["text_primary"])
+    vivid = t["button_bg"]       # en oscuro el color vivo va en el recuadro y el relleno es su versión profunda
+    return dict(fill=_mix(vivid, "#000000", 0.40), text=t["text_primary"], border=vivid,
+                hover_fill=_mix(vivid, "#000000", 0.20), hover_border=t["text_primary"])
+
+
 def available_fonts(assets_dir):
     """Las tipografías que se pueden registrar: {nombre: archivo}. Si la carpeta assets/ no está junto al código
     (app empaquetada, donde los recursos van aparte) se dan todas por buenas; si está, solo las que existen."""
