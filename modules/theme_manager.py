@@ -24,10 +24,10 @@ FONTS = {
 # Fraunces son fuentes variables: un solo archivo con todos los pesos.
 FONT_FILES = {
     "IBM Plex Sans Condensed": "fonts/IBMPlexSansCondensed-SemiBold.ttf",
-    "IBM Plex Sans": "fonts/IBMPlexSans[wdth,wght].ttf",
-    "Space Grotesk": "fonts/SpaceGrotesk[wght].ttf",
-    "Inter": "fonts/Inter[opsz,wght].ttf",
-    "Fraunces": "fonts/Fraunces[SOFT,WONK,opsz,wght].ttf",
+    "IBM Plex Sans": "fonts/IBMPlexSans-Variable.ttf",
+    "Space Grotesk": "fonts/SpaceGrotesk-Variable.ttf",
+    "Inter": "fonts/Inter-Variable.ttf",
+    "Fraunces": "fonts/Fraunces-Variable.ttf",
     "DM Mono": "fonts/DMMono-Regular.ttf",
 }
 # Esquinas de botones, campos y tarjetas globales. Es la forma de los botones de «Sesión» para todos los modos.

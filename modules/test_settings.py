@@ -252,6 +252,14 @@ class TemaTest(SettingsBase):
             f.write(b"x")
         self.assertEqual(available_fonts(assets), {"Fraunces": archivo})
 
+    def test_los_archivos_de_fuente_del_repositorio_existen_y_tienen_licencia(self):
+        from modules.theme_manager import FONT_FILES, available_fonts
+        assets = os.path.join(os.path.dirname(HERE), "assets")
+        self.assertEqual(available_fonts(assets), FONT_FILES)
+        for path in FONT_FILES.values():
+            self.assertTrue(path.endswith(".ttf") and "[" not in path, path)      # sin corchetes: van en una URL
+        self.assertGreaterEqual(len(os.listdir(os.path.join(assets, "fonts", "licenses"))), 6)
+
     def test_la_mezcla_de_colores(self):
         from modules.theme_manager import _mix
         self.assertEqual(_mix("#000000", "#ffffff", 0), "#000000")
