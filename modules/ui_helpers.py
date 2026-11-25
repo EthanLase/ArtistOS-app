@@ -50,6 +50,21 @@ def radius(theme, default):
     return default if value is None else value
 
 
+def wordmark(theme, size=26):
+    """«ArtistOS» como en el branding: «Artist» en el color del texto y «OS» en el de la marca.
+    Oscuro va en mayúsculas; Vintage lleva «OS» dentro de una píldora con contorno."""
+    mode, head = theme["mode"], theme.get("font_head")
+    base = dict(size=size, weight=ft.FontWeight.BOLD, font_family=head)
+    artist = ft.Text("ARTIST" if mode == "Oscuro" else "Artist", color=theme["text_primary"], **base)
+    if mode == "Vintage":
+        os_part = ft.Container(
+            ft.Text("OS", color=theme["brand"], size=round(size * 0.6), weight=ft.FontWeight.BOLD, font_family=head),
+            border=ft.border.all(2, theme["brand"]), border_radius=size,
+            padding=ft.padding.symmetric(horizontal=8, vertical=1))
+        return ft.Row([artist, os_part], spacing=8, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+    return ft.Row([artist, ft.Text("OS", color=theme["brand"], **base)], spacing=0, tight=True)
+
+
 def btn(theme, text, icon=None, on_click=None, bgcolor=None, **kw):
     if theme.get("radius") is not None and "style" not in kw:
         kw["style"] = ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=theme["radius"]))

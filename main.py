@@ -1,6 +1,7 @@
+import os
 import flet as ft
 from modules import data_store
-from modules.theme_manager import LIGHT_MODES, get_theme_mode, get_player_colors
+from modules.theme_manager import LIGHT_MODES, available_fonts, get_theme_colors, get_theme_mode, get_player_colors
 from modules.player import get_player
 from modules import applog
 from modules.hub import build_hub_view
@@ -14,6 +15,8 @@ from modules.sync_ui import build_sync_view
 from modules.ui_helpers import return_from_settings
 
 _log = applog.get_logger("main")
+
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
 # Ruta -> constructor de vista. El Hub siempre es la vista base de la pila.
 ROUTES = {
@@ -57,9 +60,17 @@ def main(page: ft.Page):
         page.on_resized = None
         file_picker.on_result = None
 
+    def apply_fonts():
+        """Tipografía del modo (docs/branding). Solo se usan las que están en assets/fonts/; sin ellas, la de siempre."""
+        fonts = available_fonts(ASSETS_DIR)
+        page.fonts = fonts
+        body = get_theme_colors("HUB")["font_body"]
+        page.theme = ft.Theme(font_family=body) if body in fonts else ft.Theme()
+
     def route_change(e):
         run_cleanups()
         page.theme_mode = ft.ThemeMode.LIGHT if get_theme_mode() in LIGHT_MODES else ft.ThemeMode.DARK
+        apply_fonts()
 
         page.views.clear()
         page.views.append(build_hub_view(page, file_picker))
@@ -88,4 +99,4 @@ def main(page: ft.Page):
 
 
 if __name__ == "__main__":
-    ft.app(target=main)
+    ft.app(target=main, assets_dir=ASSETS_DIR)

@@ -151,7 +151,7 @@ class TemaTest(SettingsBase):
     """Identidad visual de los tres modos: Sesión (Oscuro), Cursor (Clásico) y Cinta (Vintage)."""
     MODULES = ("HUB", "LyriCraft", "LaSelecta", "StagePass", "Balance", "Roster")
     MODES = ("Oscuro", "Clasico", "Vintage")
-    BRAND = {"Oscuro": "#19C2C9", "Clasico": "#5B3BE8", "Vintage": "#6B2D5C"}
+    BRAND = {"Oscuro": "#19C2C9", "Clasico": "#6D4AFF", "Vintage": "#6B2D5C"}
 
     def set_mode(self, mode):
         ds.get_data()["theme_mode"] = mode
@@ -190,7 +190,7 @@ class TemaTest(SettingsBase):
             self.assertEqual(get_theme_colors("LaSelecta")["light"], light)
 
     def test_el_hub_es_neutro_y_los_modulos_se_tiñen_cada_uno_de_lo_suyo(self):
-        base = {"Oscuro": "#0e1013", "Clasico": "#fafafb", "Vintage": "#ede3cf"}
+        base = {"Oscuro": "#0e1013", "Clasico": "#ffffff", "Vintage": "#ede3cf"}
         for mode in self.MODES:
             self.set_mode(mode)
             hub = get_theme_colors("HUB")
@@ -227,6 +227,30 @@ class TemaTest(SettingsBase):
                         self.assertGreater(contraste(theme["text_secondary"], theme[fondo]), 3.5)
                 with self.subTest(mode=mode, module=module, boton=True):      # texto blanco de los botones
                     self.assertGreater(contraste("#ffffff", theme["button_bg"]), 3)
+
+    def test_cada_modo_trae_su_tipografia_y_hay_archivo_para_cada_una(self):
+        from modules.theme_manager import FONT_FILES, FONTS
+        esperado = {"Oscuro": ("IBM Plex Sans Condensed", "IBM Plex Sans"), "Clasico": ("Space Grotesk", "Inter"),
+                    "Vintage": ("Fraunces", "DM Mono")}
+        for mode, (head, body) in esperado.items():
+            self.set_mode(mode)
+            theme = get_theme_colors("LaSelecta")
+            self.assertEqual((theme["font_head"], theme["font_body"]), (head, body))
+            self.assertEqual((FONTS[mode]["head"], FONTS[mode]["body"]), (head, body))
+            self.assertIn(head, FONT_FILES)
+            self.assertIn(body, FONT_FILES)
+
+    def test_solo_se_registran_las_fuentes_que_existen(self):
+        import tempfile
+        from modules.theme_manager import FONT_FILES, available_fonts
+        self.assertEqual(available_fonts(os.path.join(TMP, "no_existe")), FONT_FILES)   # app empaquetada: todas
+        assets = tempfile.mkdtemp(dir=TMP)
+        self.assertEqual(available_fonts(assets), {})                                    # carpeta sin fuentes
+        os.makedirs(os.path.join(assets, "fonts"))
+        archivo = FONT_FILES["Fraunces"]
+        with open(os.path.join(assets, archivo), "wb") as f:
+            f.write(b"x")
+        self.assertEqual(available_fonts(assets), {"Fraunces": archivo})
 
     def test_la_mezcla_de_colores(self):
         from modules.theme_manager import _mix

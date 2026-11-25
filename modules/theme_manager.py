@@ -10,8 +10,25 @@ LIGHT_MODES = ("Clasico", "Vintage")
 # módulo las superficies se tiñen un poco con el color del módulo.
 BRAND = {
     "Oscuro": {"accent": "#19C2C9", "tint": "#19C2C9", "dark_accent": "#0e8a90", "classic_btn": "#0e8a90"},
-    "Clasico": {"accent": "#5B3BE8", "tint": "#6D4AFF", "dark_accent": "#6D4AFF", "classic_btn": "#6D4AFF"},
+    "Clasico": {"accent": "#6D4AFF", "tint": "#8A6CFF", "dark_accent": "#7B5CFF", "classic_btn": "#7B5CFF"},
     "Vintage": {"accent": "#6B2D5C", "tint": "#6B2D5C", "dark_accent": "#6B2D5C", "classic_btn": "#6B2D5C"},
+}
+# Tipografías de cada modo (docs/branding): «head» para titulares y marca, «body» para textos y cifras.
+# Son los nombres con que main.py registra los archivos de assets/fonts/ (si falta alguno se usa la fuente por defecto).
+FONTS = {
+    "Oscuro": {"head": "IBM Plex Sans Condensed", "body": "IBM Plex Sans"},
+    "Clasico": {"head": "Space Grotesk", "body": "Inter"},
+    "Vintage": {"head": "Fraunces", "body": "DM Mono"},
+}
+# Archivo de cada tipografía, relativo a la carpeta assets/. Los de IBM Plex Sans, Space Grotesk, Inter y
+# Fraunces son fuentes variables: un solo archivo con todos los pesos.
+FONT_FILES = {
+    "IBM Plex Sans Condensed": "fonts/IBMPlexSansCondensed-SemiBold.ttf",
+    "IBM Plex Sans": "fonts/IBMPlexSans[wdth,wght].ttf",
+    "Space Grotesk": "fonts/SpaceGrotesk[wght].ttf",
+    "Inter": "fonts/Inter[opsz,wght].ttf",
+    "Fraunces": "fonts/Fraunces[SOFT,WONK,opsz,wght].ttf",
+    "DM Mono": "fonts/DMMono-Regular.ttf",
 }
 # Esquinas de botones, campos y tarjetas globales. Es la forma de los botones de «Sesión» para todos los modos.
 RADIUS = 4
@@ -42,14 +59,14 @@ def _module_colors(light):
     C = ft.Colors
     if light:
         return {
-            "LyriCraft": {"accent": "#b45309", "tint": "#d97706", "dark_accent": "#b45309", "classic_btn": "#b45309"},
+            "LyriCraft": {"accent": "#b45309", "tint": "#d97706", "dark_accent": "#a16207", "classic_btn": "#a16207"},
             "LaSelecta": {"accent": "#c2410c", "tint": "#ff6d00", "dark_accent": "#9a3412", "classic_btn": "#c2410c"},
             "StagePass": {"accent": "#b91c1c", "tint": "#ff1744", "dark_accent": "#991b1b", "classic_btn": "#b91c1c"},
             "Balance": {"accent": "#15803d", "tint": "#16a34a", "dark_accent": "#166534", "classic_btn": "#15803d"},
             "Roster": {"accent": "#1d4ed8", "tint": "#2979ff", "dark_accent": "#1e40af", "classic_btn": "#1d4ed8"},
         }
     return {
-        "LyriCraft": {"accent": C.YELLOW_ACCENT, "tint": "#ffd600", "dark_accent": "#d97706", "classic_btn": "#d4a017"},
+        "LyriCraft": {"accent": C.YELLOW_ACCENT, "tint": "#ffd600", "dark_accent": "#b8860b", "classic_btn": "#d4a017"},
         "LaSelecta": {"accent": C.ORANGE_ACCENT, "tint": "#ff6d00", "dark_accent": "#e65100", "classic_btn": "#c2410c"},
         "StagePass": {"accent": C.RED_ACCENT, "tint": "#ff1744", "dark_accent": "#c62828", "classic_btn": "#b91c1c"},
         "Balance": {"accent": C.GREEN_ACCENT, "tint": "#00e676", "dark_accent": "#2e7d32", "classic_btn": "#15803d"},
@@ -61,7 +78,7 @@ def _module_colors(light):
 _SURFACES = {
     "Oscuro": dict(text_primary="#e9ecef", text_secondary="#8a9099", bg_main="#0e1013", surface_bg="#1b1d21",
                    card_bg="#16181c", appbar_bg="#1b1d21", dropdown_bg="#1b1d21", border_color="#2a2d33"),
-    "Clasico": dict(text_primary="#17171c", text_secondary="#5e5e6b", bg_main="#fafafb", surface_bg="#ffffff",
+    "Clasico": dict(text_primary="#17171c", text_secondary="#5e5e6b", bg_main="#ffffff", surface_bg="#f6f6f9",
                     card_bg="#ffffff", appbar_bg="#ffffff", dropdown_bg="#ffffff", border_color="#e2e2e9"),
     "Vintage": dict(text_primary="#2a2024", text_secondary="#6b5c5e", bg_main="#ede3cf", surface_bg="#f7f1e3",
                     card_bg="#fbf7ec", appbar_bg="#e4d8bf", dropdown_bg="#f7f1e3", border_color="#d3c6ac"),
@@ -90,6 +107,8 @@ def get_theme_colors(module_name="HUB"):
     t.update(
         mode=mode,
         light=light,
+        font_head=FONTS[mode]["head"],
+        font_body=FONTS[mode]["body"],
         brand=brand,                                   # color de marca del modo
         radius=RADIUS,
         accent=pantone["accent"],
@@ -102,6 +121,15 @@ def get_theme_colors(module_name="HUB"):
         neutral_btn="#4b5563" if light else C.BLUE_GREY_700,
     )
     return t
+
+
+def available_fonts(assets_dir):
+    """Las tipografías que se pueden registrar: {nombre: archivo}. Si la carpeta assets/ no está junto al código
+    (app empaquetada, donde los recursos van aparte) se dan todas por buenas; si está, solo las que existen."""
+    import os
+    if not os.path.isdir(assets_dir):
+        return dict(FONT_FILES)
+    return {name: path for name, path in FONT_FILES.items() if os.path.isfile(os.path.join(assets_dir, path))}
 
 
 def get_player_colors(module_name="HUB"):
