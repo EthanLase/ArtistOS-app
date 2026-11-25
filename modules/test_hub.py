@@ -211,7 +211,7 @@ class MarcaTest(HubBase):
             self.set_mode(mode)
             self.build()
             tiles = self.view.controls[0].content.controls[3].controls
-            fills = [t.bgcolor for t in tiles]
+            fills = [t.style.bgcolor["DEFAULT"] for t in tiles]
             self.assertEqual(fills, [module_tile_colors(m)["fill"] for m in names.values()], mode)
             self.assertEqual(len(set(fills)), 5, mode)
 
@@ -220,8 +220,7 @@ class MarcaTest(HubBase):
             self.set_mode(mode)
             self.build()
             for tile in self.view.controls[0].content.controls[3].controls:
-                self.assertIsNotNone(tile.border, mode)
-                self.assertTrue(tile.ink)
+                self.assertIn("DEFAULT", tile.style.side, mode)                  # recuadro
                 icono, nombre, desc = tile.content.controls
                 self.assertEqual((icono.color, nombre.color, desc.color), (texto,) * 3, mode)
 
@@ -229,14 +228,10 @@ class MarcaTest(HubBase):
         for mode in ("Oscuro", "Clasico", "Vintage"):
             self.set_mode(mode)
             self.build()
-            tile = self.view.controls[0].content.controls[3].controls[1]
-            base = (tile.bgcolor, tile.border)
-            tile.on_hover(types.SimpleNamespace(data="true"))
-            self.assertNotEqual(tile.bgcolor, base[0], mode)
-            self.assertEqual(tile.scale, 1.04)
-            tile.on_hover(types.SimpleNamespace(data="false"))
-            self.assertEqual((tile.bgcolor, tile.scale), (base[0], 1), mode)
-            self.assertEqual(repr(tile.border), repr(base[1]), mode)
+            style = self.view.controls[0].content.controls[3].controls[1].style
+            self.assertNotEqual(style.bgcolor["HOVERED"], style.bgcolor["DEFAULT"], mode)
+            self.assertNotEqual(repr(style.side["HOVERED"]), repr(style.side["DEFAULT"]), mode)
+            self.assertIsNotNone(style.overlay_color)                               # velo al pulsar
 
     def test_el_texto_de_los_mosaicos_se_lee_sobre_su_relleno(self):
         def lum(c):

@@ -87,18 +87,11 @@ def build_hub_view(page: ft.Page, file_picker=None):
 
     # Row con wrap: se adapta solo a móvil y escritorio (más fiable que un GridView sin altura)
     modules_row = ft.Row(wrap=True, spacing=10, run_spacing=10, alignment=ft.MainAxisAlignment.START)
-    def tile_hover(tile, c):
-        def hover(e):
-            on = e.data == "true"
-            tile.bgcolor = c["hover_fill"] if on else c["fill"]
-            tile.border = ft.border.all(2, c["hover_border"] if on else c["border"])
-            tile.scale = 1.04 if on else 1
-            tile.update()
-        return hover
-
     for mod in modules:
         c = module_tile_colors(mod["theme"])      # relleno sólido, recuadro y colores al pasar el ratón
-        tile = ft.Container(
+        # Es un botón de Flet (no un Container con ink y animaciones): el estado «pasar el ratón» y el velo al
+        # pulsar los resuelve el propio ButtonStyle, igual que en los botones de icono
+        tile = ft.ElevatedButton(
             content=ft.Column([
                 ft.Icon(mod["icon"], size=30, color=c["text"]),
                 ft.Text(mod["name"], weight=ft.FontWeight.BOLD, size=14, color=c["text"]),
@@ -106,17 +99,16 @@ def build_hub_view(page: ft.Page, file_picker=None):
             ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=4),
             width=150, height=100,
-            bgcolor=c["fill"],
-            border=ft.border.all(2, c["border"]),
-            border_radius=radius(theme, 12),
-            padding=10,
-            alignment=ft.alignment.center,
-            ink=True,                                   # velo al pulsar
             on_click=lambda e, r=mod["route"]: page.go(r),
-            animate=ft.Animation(120, "easeOut"),
-            animate_scale=ft.Animation(120, "easeOut"),
+            style=ft.ButtonStyle(
+                bgcolor={ft.ControlState.HOVERED: c["hover_fill"], ft.ControlState.DEFAULT: c["fill"]},
+                side={ft.ControlState.HOVERED: ft.BorderSide(2, c["hover_border"]),
+                      ft.ControlState.DEFAULT: ft.BorderSide(2, c["border"])},
+                shape=ft.RoundedRectangleBorder(radius=radius(theme, 12)),
+                overlay_color=ft.Colors.with_opacity(0.18, c["text"]),
+                padding=10, elevation=0,
+            ),
         )
-        tile.on_hover = tile_hover(tile, c)
         modules_row.controls.append(tile)
 
     # ---- Exportar e importar los datos a mano (ADR 0010, tarea 3)
