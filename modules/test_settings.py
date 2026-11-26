@@ -147,5 +147,154 @@ class VueltaTest(SettingsBase):
         self.assertEqual((page.routes, ds.STATE["restore_view"]), (["/roster"], "/roster"))
 
 
+class TemaTest(SettingsBase):
+    """Identidad visual de los tres modos: Sesión (Oscuro), Cursor (Clásico) y Cinta (Vintage)."""
+    MODULES = ("HUB", "LyriCraft", "LaSelecta", "StagePass", "Balance", "Roster")
+    MODES = ("Oscuro", "Clasico", "Vintage")
+    BRAND = {"Oscuro": "#19C2C9", "Clasico": "#6D4AFF", "Vintage": "#6B2D5C"}
+
+    def set_mode(self, mode):
+        ds.get_data()["theme_mode"] = mode
+
+    def test_los_modos_validos_y_la_caida_a_oscuro(self):
+        from modules.theme_manager import VALID_MODES, get_theme_mode, set_theme_mode
+        self.assertEqual(VALID_MODES, self.MODES)
+        set_theme_mode("Vintage")
+        self.assertEqual(get_theme_mode(), "Vintage")
+        for retirado in ("Sesion", "Inventado", None, 5):                   # «Sesion» fue una prueba, ya es Oscuro
+            self.set_mode(retirado)
+            self.assertEqual(get_theme_mode(), "Oscuro")
+
+    def test_todos_los_modos_y_modulos_dan_las_mismas_claves(self):
+        self.set_mode("Oscuro")
+        claves = set(get_theme_colors("HUB"))
+        for mode in self.MODES:
+            self.set_mode(mode)
+            for module in self.MODULES:
+                with self.subTest(mode=mode, module=module):
+                    self.assertEqual(set(get_theme_colors(module)), claves)
+
+    def test_cada_modo_tiene_su_marca_y_las_esquinas_de_sesion_en_todos(self):
+        for mode in self.MODES:
+            self.set_mode(mode)
+            for module in self.MODULES:
+                theme = get_theme_colors(module)
+                self.assertEqual((theme["brand"], theme["radius"]), (self.BRAND[mode], 4))
+            self.assertEqual(get_theme_colors("HUB")["accent"], self.BRAND[mode])
+
+    def test_claro_solo_en_clasico_y_vintage(self):
+        from modules.theme_manager import LIGHT_MODES
+        self.assertEqual(LIGHT_MODES, ("Clasico", "Vintage"))
+        for mode, light in (("Oscuro", False), ("Clasico", True), ("Vintage", True)):
+            self.set_mode(mode)
+            self.assertEqual(get_theme_colors("LaSelecta")["light"], light)
+
+    def test_el_hub_es_neutro_y_los_modulos_se_tiñen_cada_uno_de_lo_suyo(self):
+        base = {"Oscuro": "#0e1013", "Clasico": "#ffffff", "Vintage": "#ede3cf"}
+        for mode in self.MODES:
+            self.set_mode(mode)
+            hub = get_theme_colors("HUB")
+            self.assertEqual(hub["bg_main"], base[mode])
+            fondos = {m: get_theme_colors(m)["bg_main"] for m in self.MODULES[1:]}
+            self.assertEqual(len(set(fondos.values())), 5, mode)
+            self.assertTrue(all(f != hub["bg_main"] for f in fondos.values()), mode)
+            for module in self.MODULES:
+                theme = get_theme_colors(module)
+                for key in ("bg_main", "surface_bg", "card_bg", "appbar_bg", "dropdown_bg", "border_color"):
+                    self.assertRegex(theme[key], r"^#[0-9a-f]{6}$")
+        self.set_mode("Oscuro")
+        r, g, b = (int(get_theme_colors("LaSelecta")["bg_main"][i:i + 2], 16) for i in (1, 3, 5))
+        self.assertTrue(r > b)                                                # naranja: más rojo que azul
+
+    def test_el_texto_se_lee_sobre_el_fondo_en_todos_los_modos(self):
+        def lum(c):
+            def ch(v):
+                v = v / 255
+                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            r, g, b = (ch(int(c[i:i + 2], 16)) for i in (1, 3, 5))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        def contraste(a, b):
+            la, lb = sorted((lum(a), lum(b)), reverse=True)
+            return (la + 0.05) / (lb + 0.05)
+        for mode in self.MODES:
+            self.set_mode(mode)
+            for module in self.MODULES:
+                theme = get_theme_colors(module)
+                for fondo in ("bg_main", "surface_bg", "card_bg"):
+                    with self.subTest(mode=mode, module=module, fondo=fondo):
+                        self.assertGreater(contraste(theme["text_primary"], theme[fondo]), 7)
+                        self.assertGreater(contraste(theme["text_secondary"], theme[fondo]), 3.5)
+                with self.subTest(mode=mode, module=module, boton=True):      # texto blanco de los botones
+                    self.assertGreater(contraste("#ffffff", theme["button_bg"]), 3)
+
+    def test_cada_modo_trae_su_tipografia_y_hay_archivo_para_cada_una(self):
+        from modules.theme_manager import FONT_FILES, FONTS
+        esperado = {"Oscuro": ("IBM Plex Sans Condensed", "IBM Plex Sans"), "Clasico": ("Space Grotesk", "Inter"),
+                    "Vintage": ("Fraunces", "DM Mono")}
+        for mode, (head, body) in esperado.items():
+            self.set_mode(mode)
+            theme = get_theme_colors("LaSelecta")
+            self.assertEqual((theme["font_head"], theme["font_body"]), (head, body))
+            self.assertEqual((FONTS[mode]["head"], FONTS[mode]["body"]), (head, body))
+            self.assertIn(head, FONT_FILES)
+            self.assertIn(body, FONT_FILES)
+
+    def test_solo_se_registran_las_fuentes_que_existen(self):
+        import tempfile
+        from modules.theme_manager import FONT_FILES, available_fonts
+        self.assertEqual(available_fonts(os.path.join(TMP, "no_existe")), FONT_FILES)   # app empaquetada: todas
+        assets = tempfile.mkdtemp(dir=TMP)
+        self.assertEqual(available_fonts(assets), {})                                    # carpeta sin fuentes
+        os.makedirs(os.path.join(assets, "fonts"))
+        archivo = FONT_FILES["Fraunces"]
+        with open(os.path.join(assets, archivo), "wb") as f:
+            f.write(b"x")
+        self.assertEqual(available_fonts(assets), {"Fraunces": archivo})
+
+    def test_los_archivos_de_fuente_del_repositorio_existen_y_tienen_licencia(self):
+        from modules.theme_manager import FONT_FILES, available_fonts
+        assets = os.path.join(os.path.dirname(HERE), "assets")
+        self.assertEqual(available_fonts(assets), FONT_FILES)
+        for path in FONT_FILES.values():
+            self.assertTrue(path.endswith(".ttf") and "[" not in path, path)      # sin corchetes: van en una URL
+        self.assertGreaterEqual(len(os.listdir(os.path.join(assets, "fonts", "licenses"))), 6)
+
+    def test_la_mezcla_de_colores(self):
+        from modules.theme_manager import _mix
+        self.assertEqual(_mix("#000000", "#ffffff", 0), "#000000")
+        self.assertEqual(_mix("#000000", "#ffffff", 1), "#ffffff")
+        self.assertEqual(_mix("#102030", "#ffffff", 0.0), "#102030")
+
+    def test_el_reproductor_lleva_la_marca_aunque_estes_en_un_modulo(self):
+        from modules.theme_manager import get_player_colors
+        for mode in ("Oscuro", "Clasico"):
+            self.set_mode(mode)
+            self.assertEqual(get_player_colors("LaSelecta"), get_theme_colors("HUB"))
+        self.set_mode("Vintage")                                              # Cinta: barra rellena de ciruela
+        barra = get_player_colors("LaSelecta")
+        self.assertEqual((barra["surface_bg"], barra["accent"]), ("#6B2D5C", "#f7f1e3"))
+        self.assertEqual(barra["text_primary"], "#f7f1e3")
+
+    def test_botones_y_campos_usan_las_esquinas_del_tema(self):
+        for mode in self.MODES:
+            self.set_mode(mode)
+            theme = get_theme_colors("LaSelecta")
+            self.assertIsNotNone(ui.btn(theme, "Ok").style)
+            self.assertEqual(ui.btn(theme, "Ok", style="propio").style, "propio")   # no pisa un style propio
+            self.assertEqual(ui.field(theme, "x").border_radius, 4)
+            self.assertEqual(ui.radius(theme, 8), 4)
+        self.assertEqual(ui.radius({}, 8), 8)                                  # un tema sin esquinas: la de siempre
+        self.assertIsNone(ui.btn({"button_bg": "#000"}, "Ok").style)
+
+    def test_ajustes_ofrece_los_tres_modos_y_elegir_uno_vuelve_a_la_pantalla_de_origen(self):
+        page, view = self.open_settings_from("/laselecta")
+        valores = [c.value for c in walk(view) if type(c).__name__ == "Radio"]
+        self.assertEqual(valores, list(self.MODES))
+        self.choose_theme(view, "Vintage")
+        self.assertEqual(ds.get_data()["theme_mode"], "Vintage")
+        self.assertEqual(page.routes, ["/laselecta"])
+
+
 if __name__ == "__main__":
     unittest.main()

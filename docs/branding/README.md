@@ -1,7 +1,7 @@
 # Identidad visual de ArtistOS
 
 > Estado a 2026-11-17: **logo elegido: «Clips»** (cian `#19C2C9` sobre grafito `#0E1013`), aplicado como icono de la app (Windows y Android) y pantalla de arranque.
-> Los colores y tipografías por modo siguen sin usarse dentro de la app. «Disco» queda descartado como icono.
+> **2026-11-25:** los colores por modo ya se usan dentro de la app (`modules/theme_manager.py`), con las superficies teñidas por el color del módulo y la marca en el reproductor y el Hub; las esquinas son de 4 px en los tres modos. **Siguen sin usarse** las tipografías (sin empaquetar). «Disco» queda descartado como icono.
 
 ## Idea general
 

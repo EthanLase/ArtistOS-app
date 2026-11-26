@@ -26,6 +26,7 @@ ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra
 ds.MUSIC_DIR = os.path.join(TMP, "Proyectos")
 from modules import controlroom as cr  # noqa: E402
 from modules import hub  # noqa: E402
+from modules.theme_manager import module_tile_colors  # noqa: E402
 
 
 def sample_data():
@@ -95,7 +96,7 @@ class HubBase(unittest.TestCase):
             first, second = card.content.content.controls
             name, open_btn = first.controls
             chip, count, summary = second.controls
-            out[name.value] = (open_btn, [chip.label.value, count.value, summary.value])
+            out[name.value] = (open_btn, [chip.content.value, count.value, summary.value])
         return out
 
 
@@ -156,9 +157,101 @@ class HubTest(HubBase):
     def test_las_tarjetas_de_modulo_siguen_llevando_a_cada_modulo(self):
         self.build()
         modules_row = self.view.controls[0].content.controls[3]
-        for gd in modules_row.controls:
-            gd.on_tap(None)
+        for tile in modules_row.controls:
+            tile.on_click(None)
         self.assertEqual(self.page.routes, ["/controlroom", "/laselecta", "/stagepass", "/balance", "/roster"])
+
+
+class MarcaTest(HubBase):
+    """Logotipo, mosaicos de módulo sólidos y píldora de ControlRoom del Hub."""
+
+    def set_mode(self, mode):
+        ds.get_data()["theme_mode"] = mode
+
+    def wordmark(self):
+        header = self.view.controls[0].content.controls[0]            # Row: [Column(logotipo, subtítulo), botones]
+        return header.controls[0].controls[0]
+
+    def partes(self):
+        artist, os_part = self.wordmark().controls
+        return artist, os_part
+
+    def test_logotipo_oscuro_artist_en_blanco_y_os_en_cian_en_mayusculas(self):
+        self.set_mode("Oscuro")
+        self.build()
+        artist, os_part = self.partes()
+        self.assertEqual((artist.value, artist.color), ("ARTIST", "#e9ecef"))
+        self.assertEqual((os_part.value, os_part.color), ("OS", "#19C2C9"))
+
+    def test_logotipo_clasico_artist_en_negro_y_os_en_violeta(self):
+        self.set_mode("Clasico")
+        self.build()
+        artist, os_part = self.partes()
+        self.assertEqual((artist.value, artist.color), ("Artist", "#17171c"))
+        self.assertEqual((os_part.value, os_part.color), ("OS", "#6D4AFF"))
+
+    def test_logotipo_vintage_artist_en_negro_y_os_en_pildora_del_color_del_tema(self):
+        self.set_mode("Vintage")
+        self.build()
+        artist, pill = self.partes()
+        self.assertEqual((artist.value, artist.color), ("Artist", "#2a2024"))
+        self.assertEqual((pill.content.value, pill.content.color), ("OS", "#6B2D5C"))
+        self.assertIsNotNone(pill.border)
+
+    def test_el_logotipo_usa_la_tipografia_titular_del_modo(self):
+        for mode, head in (("Oscuro", "IBM Plex Sans Condensed"), ("Clasico", "Space Grotesk"), ("Vintage", "Fraunces")):
+            self.set_mode(mode)
+            self.build()
+            self.assertEqual(self.partes()[0].font_family, head)
+
+    def test_los_mosaicos_de_modulo_son_de_relleno_solido_y_distintos(self):
+        names = {"ControlRoom": "LyriCraft", "LaSelecta": "LaSelecta", "StagePass": "StagePass",
+                 "Balance": "Balance", "Roster": "Roster"}
+        for mode in ("Oscuro", "Clasico", "Vintage"):
+            self.set_mode(mode)
+            self.build()
+            tiles = self.view.controls[0].content.controls[3].controls
+            fills = [t.style.bgcolor["DEFAULT"] for t in tiles]
+            self.assertEqual(fills, [module_tile_colors(m)["fill"] for m in names.values()], mode)
+            self.assertEqual(len(set(fills)), 5, mode)
+
+    def test_los_mosaicos_tienen_recuadro_y_texto_del_color_del_modo(self):
+        for mode, texto in (("Oscuro", "#e9ecef"), ("Clasico", "#17171c"), ("Vintage", "#2a2024")):
+            self.set_mode(mode)
+            self.build()
+            for tile in self.view.controls[0].content.controls[3].controls:
+                self.assertIn("DEFAULT", tile.style.side, mode)                  # recuadro
+                icono, nombre, desc = tile.content.controls
+                self.assertEqual((icono.color, nombre.color, desc.color), (texto,) * 3, mode)
+
+    def test_los_mosaicos_reaccionan_al_pasar_el_raton(self):
+        for mode in ("Oscuro", "Clasico", "Vintage"):
+            self.set_mode(mode)
+            self.build()
+            style = self.view.controls[0].content.controls[3].controls[1].style
+            self.assertNotEqual(style.bgcolor["HOVERED"], style.bgcolor["DEFAULT"], mode)
+            self.assertNotEqual(repr(style.side["HOVERED"]), repr(style.side["DEFAULT"]), mode)
+            self.assertIsNotNone(style.overlay_color)                               # velo al pulsar
+
+    def test_el_texto_de_los_mosaicos_se_lee_sobre_su_relleno(self):
+        def lum(c):
+            def ch(v):
+                v = v / 255
+                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            r, g, b = (ch(int(c[i:i + 2], 16)) for i in (1, 3, 5))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        for mode in ("Oscuro", "Clasico", "Vintage"):
+            self.set_mode(mode)
+            for m in ("LyriCraft", "LaSelecta", "StagePass", "Balance", "Roster"):
+                c = module_tile_colors(m)
+                la, lb = sorted((lum(c["fill"]), lum(c["text"])), reverse=True)
+                self.assertGreater((la + 0.05) / (lb + 0.05), 4.5, (mode, m))
+
+    def test_la_etiqueta_de_controlroom_es_una_pildora_y_no_un_chip_apagado(self):
+        self.build()
+        chip = self.projects_col.controls[0].content.content.controls[1].controls[0]
+        self.assertEqual(type(chip).__name__, "Container")
+        self.assertEqual(chip.content.color, "WHITE")
 
 
 class Picker:

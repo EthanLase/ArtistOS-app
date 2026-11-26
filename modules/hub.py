@@ -10,8 +10,8 @@ from modules import applog
 from modules import data_store as ds
 from modules.controlroom import TAB_PRODUCER
 from modules.producer import project_summary, DEFAULT_STATUS
-from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn, confirm_dialog, is_desktop, open_settings, snack
+from modules.theme_manager import get_theme_colors, module_tile_colors
+from modules.ui_helpers import btn, confirm_dialog, icon_box, is_desktop, open_settings, radius, snack, wordmark
 
 _log = applog.get_logger("hub")
 
@@ -25,7 +25,6 @@ def describe(summary):
 def build_hub_view(page: ft.Page, file_picker=None):
     theme = get_theme_colors("HUB")
     data = ds.get_data()
-    vintage = theme["mode"] == "Vintage"
     ready = {"v": False}
 
     projects_col = ft.Column(spacing=10)
@@ -55,56 +54,62 @@ def build_hub_view(page: ft.Page, file_picker=None):
                                 btn(theme, "Abrir", ft.Icons.FOLDER_OPEN, open_proj),
                             ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
                             ft.Row([
-                                ft.Chip(label=ft.Text("ControlRoom", color=ft.Colors.WHITE),
-                                        bgcolor=theme["dark_accent"]),
+                                ft.Container(ft.Text("ControlRoom", size=12, color=ft.Colors.WHITE),
+                                             bgcolor=get_theme_colors("LyriCraft")["button_bg"],
+                                             border_radius=radius(theme, 8),
+                                             padding=ft.padding.symmetric(horizontal=10, vertical=4)),
                                 ft.Text(f"{ds.count_tracks(proj)} Temas", size=12, color=theme["text_secondary"]),
                                 ft.Text(project_summary(proj) or DEFAULT_STATUS, size=12, color=theme["ok"]),
                             ], wrap=True, spacing=12),
                         ]),
                         padding=12,
                         border=ft.border.all(1, theme["border_color"]),
-                        border_radius=8,
+                        border_radius=radius(theme, 8),
                     ),
                 )
             )
         if ready["v"]:
             projects_col.update()
 
+    # «theme» es el nombre del módulo en theme_manager (ControlRoom conserva la paleta de LyriCraft)
     modules = [
         {"name": "ControlRoom", "icon": ft.Icons.EDIT_NOTE, "desc": "Producción y letras", "route": "/controlroom",
-         "color": "#b45309" if vintage else ft.Colors.YELLOW_ACCENT, "tint": "#ffd600"},
+         "theme": "LyriCraft"},
         {"name": "LaSelecta", "icon": ft.Icons.MUSIC_NOTE, "desc": "Descargas & Beats", "route": "/laselecta",
-         "color": "#c2410c" if vintage else ft.Colors.ORANGE_ACCENT, "tint": "#ff6d00"},
+         "theme": "LaSelecta"},
         {"name": "StagePass", "icon": ft.Icons.EVENT, "desc": "Giras y Bolos", "route": "/stagepass",
-         "color": "#b91c1c" if vintage else ft.Colors.RED_ACCENT, "tint": "#ff1744"},
+         "theme": "StagePass"},
         {"name": "Balance", "icon": ft.Icons.ACCOUNT_BALANCE_WALLET, "desc": "Finanzas", "route": "/balance",
-         "color": "#15803d" if vintage else ft.Colors.GREEN_ACCENT, "tint": "#00e676"},
+         "theme": "Balance"},
         {"name": "Roster", "icon": ft.Icons.PEOPLE, "desc": "CRM & Contactos", "route": "/roster",
-         "color": "#1d4ed8" if vintage else ft.Colors.BLUE_ACCENT, "tint": "#2979ff"},
+         "theme": "Roster"},
     ]
 
     # Row con wrap: se adapta solo a móvil y escritorio (más fiable que un GridView sin altura)
     modules_row = ft.Row(wrap=True, spacing=10, run_spacing=10, alignment=ft.MainAxisAlignment.START)
     for mod in modules:
-        modules_row.controls.append(
-            ft.GestureDetector(
-                on_tap=lambda e, r=mod["route"]: page.go(r),
-                content=ft.Container(
-                    content=ft.Column([
-                        ft.Icon(mod["icon"], size=30, color=mod["color"]),
-                        ft.Text(mod["name"], weight=ft.FontWeight.BOLD, size=14, color=theme["text_primary"]),
-                        ft.Text(mod["desc"], size=10, color=theme["text_secondary"]),
-                    ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                        spacing=4),
-                    width=150, height=100,
-                    bgcolor=ft.Colors.with_opacity(0.06, mod["tint"]),
-                    border_radius=12,
-                    padding=10,
-                    alignment=ft.alignment.center,
-                    border=ft.border.all(1.5, ft.Colors.with_opacity(0.3, mod["tint"])),
-                ),
-            )
+        c = module_tile_colors(mod["theme"])      # relleno sólido, recuadro y colores al pasar el ratón
+        # Es un botón de Flet (no un Container con ink y animaciones): el estado «pasar el ratón» y el velo al
+        # pulsar los resuelve el propio ButtonStyle, igual que en los botones de icono
+        tile = ft.ElevatedButton(
+            content=ft.Column([
+                ft.Icon(mod["icon"], size=30, color=c["text"]),
+                ft.Text(mod["name"], weight=ft.FontWeight.BOLD, size=14, color=c["text"]),
+                ft.Text(mod["desc"], size=10, color=c["text"]),
+            ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=4),
+            width=150, height=100,
+            on_click=lambda e, r=mod["route"]: page.go(r),
+            style=ft.ButtonStyle(
+                bgcolor={ft.ControlState.HOVERED: c["hover_fill"], ft.ControlState.DEFAULT: c["fill"]},
+                side={ft.ControlState.HOVERED: ft.BorderSide(2, c["hover_border"]),
+                      ft.ControlState.DEFAULT: ft.BorderSide(2, c["border"])},
+                shape=ft.RoundedRectangleBorder(radius=radius(theme, 12)),
+                overlay_color=ft.Colors.with_opacity(0.18, c["text"]),
+                padding=10, elevation=0,
+            ),
         )
+        modules_row.controls.append(tile)
 
     # ---- Exportar e importar los datos a mano (ADR 0010, tarea 3)
     desktop = is_desktop(page)
@@ -165,8 +170,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                                allow_multiple=False)
 
     def top_btn(icon, tooltip, handler, disabled=False):
-        return ft.IconButton(icon=icon, icon_color=theme["accent"], tooltip=tooltip, on_click=handler,
-                             disabled=disabled)
+        return icon_box(theme, icon, tooltip, handler, disabled)
 
     render_projects()
     ready["v"] = True
@@ -179,8 +183,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                 do_export, disabled=not desktop or file_picker is None),
         top_btn(ft.Icons.DOWNLOAD, "Importar datos de un archivo (sustituye los tuyos)", do_import,
                 disabled=file_picker is None),
-        ft.IconButton(icon=ft.Icons.SETTINGS, icon_color=theme["accent"],
-                      tooltip="Ajustes y Selector de Tema", on_click=lambda _: open_settings(page)),
+        icon_box(theme, ft.Icons.SETTINGS, "Ajustes y Selector de Tema", lambda _: open_settings(page)),
     ]
 
     return ft.View(
@@ -192,7 +195,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                 content=ft.Column([
                     ft.Row([
                         ft.Column([
-                            ft.Text("ArtistOS Studio", size=26, weight=ft.FontWeight.BOLD, color=theme["accent"]),
+                            wordmark(theme),
                             ft.Text("Gestión integral y producción musical (PC y Android)", size=13,
                                     color=theme["text_secondary"]),
                         ], expand=True, spacing=2),
@@ -203,7 +206,7 @@ def build_hub_view(page: ft.Page, file_picker=None):
                     modules_row,
                     ft.Divider(height=15, color=theme["border_color"]),
                     ft.Text("Proyectos:", weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
-                    ft.Container(content=projects_col, padding=10, bgcolor=theme["surface_bg"], border_radius=8,
+                    ft.Container(content=projects_col, padding=10, bgcolor=theme["surface_bg"], border_radius=radius(theme, 8),
                                  border=ft.border.all(1, theme["border_color"])),
                 ], scroll=ft.ScrollMode.AUTO, expand=True, spacing=10),
                 padding=20,

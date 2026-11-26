@@ -83,6 +83,6 @@ def install():
         setattr(m, cls.__name__ if cls is not Ctl else "Control", cls)
     m.Icons = m.Colors = m.colors = m.icons = _Names()
     m.FontWeight = m.TextOverflow = m.CrossAxisAlignment = m.MainAxisAlignment = _Names()
-    m.ScrollMode = m.TextAlign = m.InputBorder = m.KeyboardType = _Names()
+    m.ScrollMode = m.TextAlign = m.InputBorder = m.KeyboardType = m.ControlState = _Names()
     sys.modules["flet"] = m
     return m
