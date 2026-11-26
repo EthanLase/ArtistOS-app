@@ -1,7 +1,7 @@
 # Identidad visual de ArtistOS
 
-> Estado a 2026-11-17: **logo elegido: «Clips»** (cian `#19C2C9` sobre grafito `#0E1013`), aplicado como icono de la app (Windows y Android) y pantalla de arranque.
-> **2026-11-25:** los colores por modo ya se usan dentro de la app (`modules/theme_manager.py`), con las superficies teñidas por el color del módulo y la marca en el reproductor y el Hub; las esquinas son de 4 px en los tres modos. **Siguen sin usarse** las tipografías (sin empaquetar). «Disco» queda descartado como icono.
+> Estado a 2026-11-26: **aplicada en la app.** El logo elegido, **«Clips»** (cian `#19C2C9` sobre grafito `#0E1013`), es el icono (Windows y Android) y la pantalla de arranque desde el 2026-11-17. Los colores y las tipografías por modo están dentro de la app desde el PR #49. «Disco» queda descartado.
+> La tabla de abajo es el diseño de partida; lo que la app hace distinto está en [En qué difiere la app](#en-qué-difiere-la-app).
 
 ## Idea general
 
@@ -13,11 +13,20 @@ Un estilo por modo de tema. La forma del logo es la misma en los tres; cambian e
 | Clásico | Cursor | Violeta `#6D4AFF` (texto: `#5B3BE8`) | Papel `#FAFAFB` / `#FFFFFF` | `#17171C` | Space Grotesk 500/700 | Inter | Redondas (12–16 px) |
 | Vintage | Cinta | Ciruela `#6B2D5C` | Crema `#EDE3CF` / `#F7F1E3` | `#2A2024` | Fraunces 700 | DM Mono | Medias (10 px), contorno de 2 px |
 
-Todas las tipografías están en Google Fonts con licencia SIL Open Font License. Para usarlas en la app hay que empaquetar los archivos de fuente (también en el APK); no se ha hecho.
+Todas las tipografías están en Google Fonts con licencia SIL Open Font License.
+
+## En qué difiere la app
+
+Los valores exactos están en `modules/theme_manager.py`.
+
+- **Esquinas:** 4 px en los tres modos (botones, campos, Hub, Ajustes y reproductor), a petición del usuario. No se han aplicado las esquinas redondas de Cursor, ni las medias y el contorno de 2 px de Cinta. El interior de los demás módulos conserva muchas de sus esquinas anteriores.
+- **Clásico:** fondo `#FFFFFF` y superficies `#F6F6F9`, en lugar del papel `#FAFAFB`; botones en `#7B5CFF`. No se usa el violeta de texto `#5B3BE8`.
+- **Oscuro:** los botones usan un cian más profundo, `#0E8A90`. No se usa IBM Plex Mono.
+- **Tipografías:** empaquetadas en `assets/fonts/` (unos 2,1 MB), con sus licencias en `assets/fonts/licenses/`. Sin verificar en el `.exe` ni en el APK.
 
 ## Colores de módulo
 
-No cambian. Siguen saliendo de `modules/theme_manager.py`. El color de marca se reserva para lo global (logo, Hub, barra del reproductor, búsqueda) y se eligió para no coincidir con ningún módulo:
+Cada módulo conserva su familia de color; los tonos exactos salen de `modules/theme_manager.py` (el de LyriCraft se oscureció para distinguirlo de LaSelecta). Dentro de cada módulo, las superficies se tiñen un poco con su color. El color de marca se reserva para lo global (logo, Hub, barra del reproductor) y se eligió para no coincidir con ningún módulo:
 
 | Módulo | Familia |
 |---|---|
@@ -39,7 +48,7 @@ Hay dos finalistas. **Elegido el 2026-11-17: Clips** (se lee mejor a 48 px y en 
 - Los símbolos tienen fondo transparente y lienzo de 64 × 64.
 - Los iconos de app son de 512 × 512 con fondo a sangre; el símbolo ocupa el 62 % central para caber en la zona segura del icono adaptativo de Android.
 - El icono de app es fijo: vive fuera de la app y no cambia con el modo.
-- El nombre se escribe «ArtistOS», con «OS» en el color de marca. No hay SVG del logotipo porque depende de fuentes que aún no están empaquetadas.
+- El nombre se escribe «ArtistOS», con «OS» en el color de marca. No hay SVG del logotipo: en la app lo dibuja `ui_helpers.wordmark` con la tipografía del modo (en mayúsculas en Oscuro; con «OS» en una píldora en Vintage).
 
 ### Pendiente de comprobar
 

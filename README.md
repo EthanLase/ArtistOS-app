@@ -24,7 +24,7 @@ Un único código que corre en **escritorio (Windows)** y empaquetado como **APK
 | **Balance** | Finanzas vinculadas a los bolos. |
 | **Roster** | CRM de contactos; los contactos se pueden vincular a bolos y a proyectos. |
 
-Un **reproductor global** sigue sonando al cambiar de módulo (volumen, silencio y repetición de cola o de un tema). Cada módulo tiene su paleta y la app tiene tres modos de tema: Oscuro, Clásico y Vintage.
+Un **reproductor global** sigue sonando al cambiar de módulo (volumen, silencio y repetición de cola o de un tema). La app tiene tres modos de tema con colores y tipografía propios (Oscuro, grafito y cian; Clásico, claro con violeta; y Vintage, crema y ciruela), y las pantallas de cada módulo se tiñen con su color ([identidad visual](docs/branding/)).
 
 ## Arquitectura
 
@@ -90,7 +90,7 @@ Todo cambio entra por **rama y pull request**; `main` no recibe commits directos
 
 | Qué | Cómo |
 |---|---|
-| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las ocho suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check` + importación de todos los módulos con el Flet real). |
+| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 15 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check` + importación de todos los módulos con el Flet real). |
 | **Dependencias** | `requirements*.lock.txt` fijan versión y hash de cada paquete, generados con `uv pip compile --universal`. No se editan a mano. |
 | **Versión** | Un único sitio: `project.version` en [pyproject.toml](pyproject.toml). El CI falla si no es `X.Y.Z` o si [CHANGELOG.md](CHANGELOG.md) no tiene su sección. |
 | **Changelog** | Generado con [git-cliff](https://git-cliff.org) a partir de commits convencionales (`feat(...)`, `fix(...)`). |
@@ -113,13 +113,14 @@ El APK va firmado con la clave de depuración: se instala, pero no es publicable
 main.py                 enrutador y arranque
 modules/                un archivo por módulo, más data_store, player, applog y helpers
 modules/test_*.py       pruebas (junto al código, con fake_flet.py)
+assets/                 icono, pantalla de arranque y tipografías
 docs/adr/               registros de decisiones de arquitectura
 docs/modulos/           diseño y backlog de cada módulo
-docs/branding/          exploración de identidad visual (aún no aplicada)
+docs/branding/          identidad visual: colores, tipografías, logo y generador del icono
 .github/workflows/      CI y releases
 .github/scripts/        comprobaciones del CI (versión, importaciones)
 ```
 
 ## Licencia
 
-[MIT](LICENSE).
+El código es [MIT](LICENSE). Las tipografías de `assets/fonts/` no: se distribuyen con la SIL Open Font License, y el texto de cada una está en [assets/fonts/licenses](assets/fonts/licenses/).
