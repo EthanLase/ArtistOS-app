@@ -1,0 +1,197 @@
+# LaSelecta: backlog
+
+Tareas del rediseño en el orden en que deben hacerse. Cada una es **un PR** desde su propia rama (la 4, uno por prueba
+más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en los ADR 0011–0019.
+
+## Definición de terminado (vale para todas)
+
+| Qué | Cuándo |
+|---|---|
+| Rama, PR y CI en verde | Siempre |
+| Resumen de archivos y decisiones antes de escribir código; cambios mínimos | Siempre |
+| Pruebas de la lógica; una suite nueva se añade a `.github/workflows/ci.yml`, al README y a CLAUDE.md | Al cambiar código |
+| `ruff check .` limpio | Al cambiar código |
+| Textos nuevos o rehechos con `t()` | Desde la tarea 1 |
+| ADR nuevo, o anotación en el que corresponda | Al elegir entre alternativas |
+| Documentación al día en el mismo PR | Al cambiar lo que describe |
+| `requirements*.txt` y lockfiles regenerados | Al añadir o cambiar dependencias |
+| Lista de lo **no** verificado (Flet real, `.exe`, Android) | Siempre |
+| La app sigue funcionando entera | Siempre |
+
+- Las pruebas usan datos y archivos inventados, en carpetas temporales. **Nunca el `artist_os_data.json` real ni música
+  real.**
+- La interfaz se prueba en PC antes de fusionar: Flet simulado no detecta todos los fallos.
+- En cada PR se explica qué cambia, por qué y cómo se comprueba.
+- Al terminar cada entrega se valora publicar una versión. El tag lo crea el autor.
+
+---
+
+## Entrega 1: base de traducción
+
+### 1. `feat(i18n): base de traducción y «Desconocido» fuera de los datos`
+
+- **Qué:** `modules/i18n.py` con `t(clave, …)` y plurales, y el diccionario español. `"Desconocido"` deja de guardarse y
+  de usarse como condición en `laselecta.py` y `tracklists.py`: artista y álbum vacíos, mostrados traducidos.
+- **Hecho cuando:** hay pruebas de huecos, plurales y clave inexistente; una prueba recorre el código y falla si una
+  clave usada no está en el diccionario; ordenar, «Añadir temas» y exportar se comportan igual que antes; un
+  `"Desconocido"` guardado en una tracklist antigua se trata como vacío.
+- **JSON:** sin cambios de esquema.
+
+## Entrega 2: copia segura de Gig Sync
+
+### 2. `feat(usb): copia verificada en un módulo propio`
+
+- **Qué:** `modules/usb_copy.py`, sin interfaz: plan de copia (qué falta, qué ya está igual, nombres que chocan,
+  originales no encontrados) y copia a un archivo temporal que solo recibe su nombre definitivo tras comprobar tamaño y
+  contenido. Partir del método de `sync_files.DiskFiles.receive`.
+- **Hecho cuando:** `modules/test_usb_copy.py` cubre copia a medias, versión distinta con el mismo nombre (no se pisa),
+  dos temas con el mismo nombre de archivo (se copian los dos y repetir no los duplica), original que falta, disco sin
+  espacio o desconectado a mitad, y cancelar. Ningún caso deja un archivo a medias con el nombre definitivo.
+
+### 3. `fix(laselecta): Gig Sync usa la copia verificada`
+
+- **Qué:** la pantalla actual usa el módulo, con progreso, cancelar y una sola copia a la vez. Estados distintos para «sin
+  comprobar», «igual», «falta», «hay otro archivo con ese nombre» y «original no encontrado»; resumen al terminar.
+- **Hecho cuando:** pruebas de la pantalla con `fake_flet`; **probado por el autor en PC con un USB real**; quitado el
+  aviso sobre el verde en CLAUDE.md y en el diseño.
+
+## Entrega 3: pruebas de riesgo
+
+### 4. `spike: lo que hay que saber antes de construir`
+
+Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se anota en los ADR en un PR de documentación.
+
+| Prueba | Pregunta | Cómo se sabe |
+|---|---|---|
+| **SQLite** | ¿Funciona `sqlite3` en el `.exe` y en el APK, y persiste? | APK de prueba con **otro identificador**, que instala el autor; nunca llega a `main` |
+| **Huella** | ¿Cómo calcularla en cada formato de `AUDIO_EXTS` sin `librosa`, para que no cambie al editar etiquetas? | Con archivos generados para la prueba; medir el tiempo por archivo y estimar el primer escaneo |
+| **Lista grande** | ¿Aguanta Flet una lista de miles de filas, o hacen falta tandas? | Datos inventados, en PC y móvil |
+| **Arrastre** | ¿Sirven `Draggable` y `DragTarget` para reordenar sin estorbar al desplazar? | En PC y móvil |
+
+- **Hecho cuando:** cada pregunta tiene respuesta escrita, con lo medido. Si una falla, se revisa su ADR **antes** de
+  seguir.
+
+## Entrega 4: base del catálogo
+
+### 5. `refactor(downloads): el descargador, en su propio módulo`
+
+- **Qué:** Descargas sale de `laselecta.py` a un módulo propio, **sin cambiar su comportamiento** (ADR 0019).
+- **Hecho cuando:** pasan las pruebas actuales; el descargador no importa código de la biblioteca y avisa de una
+  descarga terminada con una función que recibe; descarga y búsqueda desde Spotify probadas en PC.
+
+### 6. `feat(catalog): base SQLite con esquema versionado`
+
+- **Qué:** `modules/catalog.py`: crear y abrir `artist_os_catalog.db`, `PRAGMA user_version`, migraciones con copia
+  previa y acceso desde hilos. **En el mismo PR:** el catálogo y sus copias en `.gitignore` y en las exclusiones de
+  `flet build`. Revisar de paso que las copias `.vN.bak` e `.import-*.bak` del JSON, que hoy **no** figuran en esas
+  exclusiones, tampoco puedan empaquetarse.
+- **Hecho cuando:** `modules/test_catalog.py` cubre base nueva, migración con copia, migración que falla (no deja nada a
+  medias) y archivo de una versión más nueva; comprobado cómo trata las exclusiones `flet build` (si admite comodines).
+
+### 7. `feat(catalog): copia de seguridad, exportación e importación`
+
+- **Qué:** copia coherente de la base, exportar a un archivo e importar validando antes de tocar nada y guardando lo
+  anterior. El botón va en LaSelecta.
+- **Hecho cuando:** ida y vuelta sin pérdidas; un archivo dañado o de otra versión no cambia nada. Desde aquí, **toda
+  tarea que añada datos los incluye** en la exportación y lo prueba.
+
+### 8. `feat(catalog): carpetas, escaneo y huella`
+
+- **Qué:** añadir y quitar carpetas, escanear en un hilo con progreso y cancelar, crear fichas con las etiquetas del
+  archivo y su huella. Sin interfaz nueva.
+- **Hecho cuando:** reescanear no duplica fichas ni borra ninguna; lo que no aparece queda «no encontrado» (también una
+  carpeta entera, como un disco desconectado); quitar una carpeta con datos escritos a mano avisa de lo que se pierde; no
+  se modifica ningún archivo.
+
+### 9. `feat(catalog): relocalizar archivos`
+
+- **Qué:** emparejar por huella los archivos movidos o renombrados; devolver las dudas para que decida el usuario; enlace
+  manual.
+- **Hecho cuando:** pruebas de movido, renombrado, etiquetas editadas, copias duplicadas (pregunta, no elige) y archivo
+  convertido (no empareja). No se usa la búsqueda por nombre de `ds.resolve_path`.
+
+### 10. `feat(laselecta): la app pasa a usar el catálogo`
+
+- **Qué:** importar una vez las tracklists y el análisis de `data["laselecta"]` sin borrarlos; Biblioteca, Tracklist y
+  Gig Sync leen del catálogo; «Añadir carpeta» en escritorio; «Buscar archivo» en lo que falte; Ajustes enseña dónde
+  están los datos y, en PC, abre la carpeta.
+- **Hecho cuando:** pruebas de la importación con un JSON inventado (rutas relativas, absolutas y heredadas, archivos
+  que faltan, `"Desconocido"`, repetir no duplica); el JSON queda igual y `schema_version` no cambia; el autor hace una
+  copia de sus datos y comprueba en PC que siguen sus tracklists y su análisis.
+- Es la tarea más grande: **si no cabe en un PR revisable, se divide** (importación primero, pantallas después).
+
+## Entrega 5: pantalla de biblioteca
+
+### 11. `feat(library): lista con búsqueda y filtros`
+
+- **Qué:** pantalla nueva en su módulo: columnas, búsqueda, orden (incluido Camelot), filtros por tipo, etiqueta y
+  carpeta; vista de móvil. Con lo aprendido sobre tandas.
+- **Hecho cuando:** búsqueda y filtros probados con miles de fichas inventadas; se anota cuánto tardan; no desborda a
+  360 px.
+
+### 12. `feat(library): tipos y etiquetas`
+
+- **Qué:** tipos iniciales y propios, etiquetas, tipo por defecto por carpeta.
+- **Hecho cuando:** renombrar un tipo inicial no cambia cómo lo reconoce la app; un reescaneo no deshace cambios
+  manuales; borrar un tipo en uso tiene un comportamiento definido y probado.
+
+### 13. `feat(library): selección múltiple`
+
+- **Qué:** etiquetar, cambiar el tipo y añadir a una tracklist varias fichas.
+- **Hecho cuando:** pruebas de la selección con filtros activos: se ve cuántas hay seleccionadas, también las ocultas.
+
+### 14. `feat(library): ficha y escritura a petición`
+
+- **Qué:** ficha editable. Editar y analizar **dejan de escribir en los archivos**; «Escribir en los archivos», para una
+  o varias fichas, con vista previa y aviso de formatos no admitidos.
+- **Hecho cuando:** pruebas de que nada escribe sin pedirlo; un fallo en un archivo no para los demás y se informa; un
+  reescaneo no pisa lo editado. Probado en PC **con copias** de archivos.
+
+## Entrega 6: parte creativa
+
+### 15. `feat(library): usar un beat en un tema`
+
+- **Qué:** «Usar en un tema», `beat_origin` y la lista de temas que usan cada ficha (ADR 0016).
+- **Hecho cuando:** cargar otro beat desde LyriCraft vacía el origen; un id desconocido no falla ni se borra;
+  `beat_origin` sobrevive a sincronizar; `SCHEMA_VERSION` sigue igual.
+
+### 16. `feat(library): origen y licencia`
+
+- **Qué:** los cuatro campos de la ficha. Antes, acordar los tipos de licencia y si el justificante es una ruta, un
+  enlace o ambos.
+- **Hecho cuando:** son opcionales, migran el esquema del catálogo con su copia y van en la exportación.
+
+### 17. `feat(library): fuentes de samples`
+
+- **Qué:** crear, buscar y enlazar fuentes; fragmento y permiso en cada uso; ver dónde se usa una fuente; filtrar por
+  estado del permiso. Antes, acordar los estados.
+- **Hecho cuando:** la misma fuente en dos fichas puede tener permisos distintos; borrar una fuente en uso avisa; van en
+  la exportación.
+
+## Entrega 7: Tracklist
+
+### 18. `feat(tracklist): reordenar arrastrando`
+
+- **Qué:** arrastre según la prueba de la tarea 4. Subir y bajar se quedan.
+- **Hecho cuando:** pruebas del nuevo orden (principio, final, mismo sitio); probado en PC y móvil. Si en móvil estorba,
+  allí quedan solo los botones.
+
+### 19. `feat(tracklist): duplicar`
+
+- **Hecho cuando:** la copia es independiente y recibe un nombre que no se confunde con el original.
+
+### 20. `feat(tracklist): importar M3U y M3U8`
+
+- **Qué:** leer la lista, emparejar por ruta y proponer lo demás por nombre y duración para que **confirme el usuario**.
+- **Hecho cuando:** pruebas con rutas relativas, absolutas y de otro sistema, codificaciones distintas, líneas
+  inválidas, duplicados y archivos que no están; se importa lo que exporta la propia app.
+
+---
+
+## Después
+
+Ver [laselecta.md, §8](laselecta.md#8-después). No se empieza sin pedirlo.
+
+## Pendiente fuera del código
+
+- Revisar Descargas **antes** de distribuir la app o hacer público el repositorio (ADR 0019).
