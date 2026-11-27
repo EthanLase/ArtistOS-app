@@ -28,7 +28,7 @@ más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en l
 
 ## Entrega 1: base de traducción
 
-### 1. `feat(i18n): base de traducción y «Desconocido» fuera de los datos`
+### 1. `feat(i18n): base de traducción y «Desconocido» fuera de los datos` — hecha el 2026-11-28
 
 - **Qué:** `modules/i18n.py` con `t(clave, …)` y plurales, y el diccionario español. `"Desconocido"` deja de guardarse y
   de usarse como condición en `laselecta.py` y `tracklists.py`: artista y álbum vacíos, mostrados traducidos.
@@ -36,6 +36,8 @@ más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en l
   clave usada no está en el diccionario; ordenar, «Añadir temas» y exportar se comportan igual que antes; un
   `"Desconocido"` guardado en una tracklist antigua se trata como vacío.
 - **JSON:** sin cambios de esquema.
+- **Excepción acordada a «igual que antes»:** en el CSV, el artista y el álbum desconocidos salen vacíos (antes,
+  «Desconocido»). Tampoco los encuentra ya el buscador por esa palabra.
 
 ## Entrega 2: copia segura de Gig Sync
 

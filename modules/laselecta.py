@@ -22,6 +22,7 @@ from modules import data_store as ds
 from modules import tracklists as tl
 from modules import spotify_match as sm
 from modules import applog
+from modules import i18n
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
 from modules.theme_manager import get_theme_colors
@@ -109,7 +110,7 @@ def sort_tracks(tracks, key, ascending=True):
             c = camelot(t["key"])
             return (int(c[:-1]), c[-1]) if c else None
         s = t.get(key, "")
-        return s.lower() if s and s != "Desconocido" else None
+        return s.lower() if s else None        # sin dato: al final, en cualquier sentido
 
     pairs = [(val(t), t) for t in tracks]
     with_v = [p for p in pairs if p[0] is not None]
@@ -160,11 +161,11 @@ def _cache_key(path):
 def read_track_info(path, cfg=None):
     fname = os.path.basename(path)
     stem = os.path.splitext(fname)[0]
-    artist, title = "Desconocido", stem
+    artist, title = "", stem
     if " - " in stem:
         a, t = stem.split(" - ", 1)
         artist, title = a.strip(), t.strip()
-    info = {"path": path, "file": fname, "title": title, "artist": artist, "album": "Desconocido",
+    info = {"path": path, "file": fname, "title": title, "artist": artist, "album": "",
             "genre": "", "duration": 0.0, "bpm": "", "key": ""}
 
     if HAVE_MUTAGEN:
@@ -207,7 +208,14 @@ def read_track_info(path, cfg=None):
             info["duration"] = float(cached.get("duration") or 0.0)
     if not str(info["bpm"]).isdigit():
         info["bpm"] = ""
+    # El nombre o las etiquetas del archivo también pueden traer la palabra antigua.
+    info["artist"], info["album"] = tl.clean_meta(info["artist"]), tl.clean_meta(info["album"])
     return info
+
+
+def artist_label(artist):
+    """El artista tal como se enseña: si no se conoce, el texto traducido (nunca se guarda)."""
+    return artist or i18n.t("common.unknown_artist")
 
 
 def write_genre(path, genre):
@@ -604,7 +612,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 ft.Column([
                     ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
                             max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(t["artist"], size=12, color=theme["text_secondary"], max_lines=1),
+                    ft.Text(artist_label(t["artist"]), size=12, color=theme["text_secondary"], max_lines=1),
                     ft.Row(chips, wrap=True, spacing=6) if chips else ft.Container(height=0),
                 ], spacing=2, expand=True),
                 ft.PopupMenuButton(items=items, icon=ft.Icons.MORE_VERT),
@@ -768,8 +776,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             live = index.get(e["path"], {})
             t = {"path": ds.resolve_path(e["path"]), "file": os.path.basename(e["path"]),
                  "title": live.get("title") or e.get("title") or os.path.basename(e["path"]),
-                 "artist": live.get("artist") or e.get("artist") or "Desconocido",
-                 "album": live.get("album") or e.get("album", ""),
+                 # Si el tema está en la biblioteca manda ella, aunque no sepa el artista.
+                 "artist": tl.clean_meta(live["artist"] if live else e.get("artist")),
+                 "album": tl.clean_meta(live["album"] if live else e.get("album")),
                  "genre": live.get("genre") or e.get("genre", ""),
                  "duration": live.get("duration") or e.get("duration", 0.0),
                  "bpm": live.get("bpm") or e.get("bpm", ""),
@@ -806,7 +815,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 ft.Column([
                     ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
                             max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text("⚠️ Archivo no encontrado" if missing else t["artist"], size=12, max_lines=1,
+                    ft.Text("⚠️ Archivo no encontrado" if missing else artist_label(t["artist"]), size=12,
+                            max_lines=1,
                             overflow=ft.TextOverflow.ELLIPSIS,
                             color=theme["danger"] if missing else theme["text_secondary"]),
                     ft.Row(chips, wrap=True, spacing=6, run_spacing=4) if chips else ft.Container(height=0),
@@ -940,7 +950,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             rows.controls.clear()
             visible[:] = sort_tracks(filter_tracks(lib["tracks"], search.value), "title", True)[:250]
             for t in visible:
-                label = t["title"] if t["artist"] == "Desconocido" else f"{t['artist']} — {t['title']}"
+                label = f"{t['artist']} — {t['title']}" if t["artist"] else t["title"]
                 extra = " · ".join(x for x in (f"{t['bpm']} BPM" if t["bpm"] else "", t["key"]) if x)
                 rows.controls.append(ft.Checkbox(
                     label=label + (f"   [{extra}]" if extra else ""), value=t["path"] in selected,
@@ -1125,7 +1135,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                     content=ft.Row([
                         ft.Column([
                             ft.Text(t["title"], size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-                            ft.Text(f"{t['artist']} · {filename}", size=11, color=theme["text_secondary"]),
+                            ft.Text(f"{artist_label(t['artist'])} · {filename}", size=11,
+                                    color=theme["text_secondary"]),
                         ], spacing=2, expand=True),
                         status_chip,
                     ], vertical_alignment=ft.CrossAxisAlignment.CENTER),

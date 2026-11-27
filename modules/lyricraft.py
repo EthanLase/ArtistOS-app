@@ -205,7 +205,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         if not path:
             snack(page, "Primero carga un archivo de beat válido.")
             return
-        if not player.play({"path": path, "title": f"{trk.get('title', 'Tema')} · beat", "artist": "Desconocido"},
+        if not player.play({"path": path, "title": f"{trk.get('title', 'Tema')} · beat", "artist": ""},
                            source="LyriCraft"):
             snack(page, "No se pudo reproducir el beat.")
 

@@ -1,8 +1,8 @@
 # 0011. Interfaz traducible: claves de texto desde ahora, traducciones más adelante
 
-- **Estado:** aceptada (diseño; sin código todavía)
+- **Estado:** aceptada; la base está implementada (tarea 1 de [laselecta-backlog.md](../modulos/laselecta-backlog.md))
 - **Fecha:** 2026-11-27
-- **Código relacionado:** ninguno todavía. Tarea 1 de [laselecta-backlog.md](../modulos/laselecta-backlog.md)
+- **Código relacionado:** `modules/i18n.py`, `modules/test_i18n.py` y `clean_meta` en `modules/tracklists.py`
 
 ## Contexto
 
@@ -23,6 +23,16 @@ textos, y sobre todo el código que no admite traducción.
   completas con huecos; plurales bien resueltos; margen en botones y filas.
 - `"Desconocido"` deja de ser un dato: se guarda vacío y se muestra traducido. Lo ya guardado se trata como vacío.
 - El idioma será preferencia del dispositivo (`LOCAL_KEYS`) cuando haya más de uno. No hay selector hasta entonces.
+
+### Concretado al implementarla (2026-11-28)
+
+- Se importa el módulo y se llama `i18n.t("clave")`: en LaSelecta y en las tracklists `t` es la variable de cada tema,
+  así que importar la función suelta la habría tapado.
+- La clave se escribe literal. A cambio, una prueba lee el código y comprueba la clave y sus huecos sin ejecutarlo.
+- Una clave o un hueco que falten no cierran la app: se anotan en el registro.
+- En el CSV, el artista y el álbum desconocidos quedan **vacíos**: es un archivo de datos y otro programa tomaría la
+  palabra por un nombre. El buscador, por lo mismo, ya no encuentra «desconocido».
+- La regla del plural es la del español; con más idiomas tendrá que depender de cada uno (en francés el 0 es singular).
 
 ## Alternativas descartadas
 

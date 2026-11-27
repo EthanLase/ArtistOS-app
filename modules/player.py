@@ -498,7 +498,7 @@ class Player:
         ui["box"].visible = t is not None and not self.bar_hidden
         if t:
             artist = t.get("artist")
-            if artist and artist != "Desconocido":
+            if artist:
                 title = f"{artist} — {t.get('title', '')}"
             else:
                 title = t.get("title", "")

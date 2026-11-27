@@ -1,8 +1,8 @@
 # LaSelecta: la biblioteca maestra
 
-> Diseño cerrado el 2026-11-27. **Nada de esto está implementado todavía**: el código sigue siendo
-> `modules/laselecta.py` y `modules/tracklists.py`. Las tareas están en [laselecta-backlog.md](laselecta-backlog.md) y las
-> decisiones, en los ADR 0011–0019 de [`docs/adr/`](../adr/).
+> Diseño cerrado el 2026-11-27. **Implementada solo la tarea 1** (base de traducción): lo demás del rediseño no está en
+> el código, que sigue siendo `modules/laselecta.py` y `modules/tracklists.py`. Las tareas están en
+> [laselecta-backlog.md](laselecta-backlog.md) y las decisiones, en los ADR 0011–0019 de [`docs/adr/`](../adr/).
 >
 > Lo que dice del código actual se comprobó **leyéndolo**, sin ejecutarlo.
 
@@ -36,7 +36,8 @@ Uso real, de más a menos: Biblioteca, Descargas, Tracklist y Gig Sync (ahora si
 - Si un archivo de una tracklist no aparece, solo se puede mover la fila o quitarla.
 - No hay relación con ControlRoom: desde la biblioteca no se puede usar un beat en un tema.
 - **Gig Sync puede marcar en verde una copia mala** (ver §3).
-- `"Desconocido"` es a la vez texto de pantalla, dato guardado en las tracklists y condición del código.
+- `"Desconocido"` es a la vez texto de pantalla, dato guardado en las tracklists y condición del código
+  (**resuelto** en la tarea 1).
 - En el móvil, la fila de búsqueda y orden no cabe a lo ancho.
 
 ## 3. Pantallas
