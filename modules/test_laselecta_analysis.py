@@ -16,9 +16,12 @@ os.environ["FLET_APP_STORAGE_DATA"] = os.path.join(TMP, "store")
 
 import fake_flet  # noqa: E402
 ft = fake_flet.install()
+# Las tracklists reales leen las opciones de los desplegables, así que necesitan su clave.
+ft.dropdown = types.SimpleNamespace(
+    Option=lambda key=None, text=None, **kw: fake_flet.Ctl(key=key, text=text, **kw))
 
-# ---- módulos auxiliares simulados (no se han subido: tracklists, musickeys, ui_helpers, theme) ----
-SNACKS, BUTTONS = [], {}
+# ---- módulos auxiliares simulados (musickeys, ui_helpers, theme); las tracklists son las reales ----
+SNACKS, BUTTONS, DIALOGS = [], {}, []
 
 
 def _stub(name, **attrs):
@@ -43,9 +46,6 @@ class Theme(dict):
         return "#123456"
 
 
-_stub("modules.tracklists", get_playlists=lambda cfg: [], find_playlist=lambda cfg, i: None,
-      fmt_hms=lambda s: "0:00", total_duration=lambda t: 0, move_entry=lambda *a: False,
-      remove_entry=lambda *a: None)
 _stub("modules.musickeys", camelot=lambda k: "8A" if k else "", detect_key=lambda c: "Am")
 _stub("modules.theme_manager", get_theme_colors=lambda name="HUB": Theme(mode="Oscuro"))
 CLEANUPS = []
@@ -53,7 +53,8 @@ _stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambd
       register_cleanup=lambda page, fn: CLEANUPS.append(fn),
       snack=lambda page, msg: SNACKS.append(msg), btn=btn,
       field=lambda theme, hint, **kw: fake_flet.Ctl(hint=hint, **kw),
-      build_appbar=lambda *a, **k: fake_flet.Ctl(), form_dialog=lambda *a, **k: None,
+      build_appbar=lambda *a, **k: fake_flet.Ctl(),
+      form_dialog=lambda page, theme, title, controls, *a, **k: DIALOGS.append((title, controls)),
       confirm_dialog=lambda *a, **k: None)
 
 from modules import data_store as ds  # noqa: E402
@@ -342,6 +343,107 @@ class SpotifyDownloadTests(unittest.TestCase):
         self.assertTrue(wait(lambda: self.downloaded))
         self.assertEqual(self.downloaded, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
         self.assertFalse(self.cand_box.visible)
+
+
+def texts(control):
+    """Todos los textos que hay dentro de un control simulado, en orden."""
+    found = [control.value] if isinstance(getattr(control, "value", None), str) else []
+    content = getattr(control, "content", None)
+    for child in list(getattr(control, "controls", None) or []) + ([content] if content is not None else []):
+        found += texts(child)
+    return found
+
+
+class UnknownMetaTests(unittest.TestCase):
+    """Artista o álbum desconocidos: vacíos en los datos; la palabra solo se ve en pantalla."""
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear(); DIALOGS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        self.files = {}
+        for name in ("zeta.mp3", "Ana - uno.mp3", "Desconocido - viejo.mp3"):
+            self.files[name] = os.path.join(self.dir, name)
+            with open(self.files[name], "wb") as fh:
+                fh.write(b"x")
+
+    def playlist(self, *entries):
+        ds.get_data()["laselecta"] = {
+            "output_dir": self.dir, "library_dir": self.dir, "active_playlist": "pl",
+            "playlists": [{"id": "pl", "name": "Set", "tracks": list(entries)}]}
+
+    def build(self):
+        view = la.build_laselecta_view(Page(), fake_flet.Ctl())
+        self.tabs = view.controls[0].content
+        self.library = self.tabs.tabs[1].content.content.controls
+        self.tracklist = self.tabs.tabs[2].content.content.controls
+        self.sync = self.tabs.tabs[3].content.content.controls
+        return view
+
+    def open_tab(self, index):
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=index)))
+
+    def scan(self):
+        BUTTONS["Refrescar"].on_click(None)
+        self.assertTrue(wait(lambda: self.library[3].value == "3 / 3 pistas"))
+
+    def test_gig_sync_ensena_el_texto_traducido(self):
+        self.playlist({"path": self.files["zeta.mp3"], "title": "zeta", "artist": "", "album": ""})
+        ds.get_data()["laselecta"]["sync_dest_dir"] = tempfile.mkdtemp(dir=TMP)
+        self.build()
+        self.open_tab(3)
+        self.assertIn("Desconocido · zeta.mp3", texts(self.sync[-1]))
+
+    def test_leer_un_archivo_sin_datos(self):
+        for name in ("zeta.mp3", "Desconocido - viejo.mp3"):
+            info = la.read_track_info(self.files[name])
+            self.assertEqual((info["artist"], info["album"]), ("", ""), name)
+        self.assertEqual(la.read_track_info(self.files["Ana - uno.mp3"])["artist"], "Ana")
+
+    def test_sin_artista_va_al_final_en_los_dos_sentidos(self):
+        tracks = [la.read_track_info(p) for p in self.files.values()]
+        for ascending in (True, False):
+            ordered = la.sort_tracks(tracks, "artist", ascending)
+            self.assertEqual(ordered[0]["artist"], "Ana")
+            self.assertEqual([t["artist"] for t in ordered[1:]], ["", ""])
+
+    def test_la_biblioteca_ensena_el_texto_traducido(self):
+        self.playlist()
+        self.build()
+        self.scan()
+        rows = [texts(row) for row in self.library[-1].controls]
+        by_title = {r[0]: r[1] for r in rows}
+        self.assertEqual(by_title, {"uno": "Ana", "viejo": "Desconocido", "zeta": "Desconocido"})
+
+    def test_anadir_temas_sin_artista_pone_solo_el_titulo(self):
+        self.playlist()
+        self.build()
+        self.scan()
+        BUTTONS["Añadir temas"].on_click(None)
+        box = DIALOGS[-1][1][2]                         # Container con la lista de casillas
+        self.assertEqual([c.label for c in box.content.controls], ["Ana — uno", "viejo", "zeta"])
+
+    def test_tracklist_antigua_se_ve_igual_y_no_se_reescribe(self):
+        entry = {"path": self.files["zeta.mp3"], "title": "zeta", "artist": "Desconocido",
+                 "album": "Desconocido", "genre": "", "duration": 0.0, "bpm": "", "key": ""}
+        self.playlist(entry)
+        self.build()
+        shown = texts(self.tracklist[-1])
+        self.assertIn("Desconocido", shown)
+        self.assertEqual(entry["artist"], "Desconocido")          # lo guardado queda como estaba
+
+    def test_en_la_tracklist_manda_la_biblioteca(self):
+        entry = {"path": ds.to_stored_path(self.files["zeta.mp3"]), "title": "zeta",
+                 "artist": "Nombre antiguo", "album": "", "genre": "", "duration": 0.0, "bpm": "", "key": ""}
+        self.playlist(entry)
+        self.build()
+        self.assertIn("Nombre antiguo", texts(self.tracklist[-1]))     # sin escanear: lo guardado
+        self.scan()
+        self.open_tab(2)
+        self.assertNotIn("Nombre antiguo", texts(self.tracklist[-1]))
+        self.assertIn("Desconocido", texts(self.tracklist[-1]))
 
 
 def la_state_running(test):

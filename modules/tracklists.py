@@ -20,6 +20,16 @@ from modules.musickeys import camelot
 
 
 # ----------------------------------------------------------------- datos
+# Hasta la versión 0.6.0, un artista o álbum sin dato se guardaba con esta palabra. No es un texto
+# de pantalla (el que se ve sale de i18n): solo sirve para reconocer esos datos antiguos.
+_LEGACY_UNKNOWN = "Desconocido"
+
+
+def clean_meta(value):
+    """Artista o álbum tal como se guardan y se comparan: "" si no se conoce."""
+    return "" if not value or value == _LEGACY_UNKNOWN else value
+
+
 def get_playlists(cfg):
     return cfg.setdefault("playlists", [])
 
@@ -37,7 +47,8 @@ def create_playlist(cfg, name):
 def entry_from_track(t):
     return {
         "path": ds.to_stored_path(t["path"]),
-        "title": t.get("title", ""), "artist": t.get("artist", ""), "album": t.get("album", ""),
+        "title": t.get("title", ""), "artist": clean_meta(t.get("artist")),
+        "album": clean_meta(t.get("album")),
         "genre": t.get("genre", ""), "duration": float(t.get("duration") or 0.0),
         "bpm": str(t.get("bpm", "")), "key": t.get("key", ""),
     }
@@ -88,8 +99,8 @@ def fmt_hms(seconds):
 # ----------------------------------------------------------------- exportación
 # 'tracks' son diccionarios con 'path' ABSOLUTO existente + metadatos.
 def _label(t):
-    artist = t.get("artist", "")
-    if artist and artist != "Desconocido":
+    artist = clean_meta(t.get("artist"))
+    if artist:
         return f"{artist} - {t.get('title', '')}"
     return t.get("title", "") or os.path.splitext(os.path.basename(t["path"]))[0]
 
@@ -111,7 +122,8 @@ def export_csv(tracks, dest):
         w.writerow(["#", "Título", "Artista", "Álbum", "BPM", "Tonalidad", "Camelot",
                     "Duración (s)", "Género", "Ruta"])
         for i, t in enumerate(tracks, 1):
-            w.writerow([i, t.get("title", ""), t.get("artist", ""), t.get("album", ""), t.get("bpm", ""),
+            w.writerow([i, t.get("title", ""), clean_meta(t.get("artist")), clean_meta(t.get("album")),
+                        t.get("bpm", ""),
                         t.get("key", ""), camelot(t.get("key", "")), int(t.get("duration") or 0),
                         t.get("genre", ""), os.path.abspath(t["path"])])
     return len(tracks)

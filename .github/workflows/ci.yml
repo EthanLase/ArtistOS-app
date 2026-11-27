@@ -95,3 +95,7 @@ jobs:
         run: python -m unittest -v modules.test_sync_beats
       - name: Pruebas de Ajustes (volver a la pantalla de origen)
         run: python -m unittest -v modules.test_settings
+      - name: Pruebas de los textos por clave (traducción)
+        run: python -m unittest -v modules.test_i18n
+      - name: Pruebas de las tracklists
+        run: python -m unittest -v modules.test_tracklists
