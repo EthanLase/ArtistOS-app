@@ -1,6 +1,6 @@
 # 0020. Un original que falta no se sustituye: lo confirma el usuario
 
-- **Estado:** aceptada e implementada, pendiente de probarla el autor en la app
+- **Estado:** aceptada e implementada; el autor la probó en PC mientras se construía y la última versión le funciona (2026-11-28)
 - **Fecha:** 2026-11-28
 - **Código relacionado:** `modules/relocate.py` (búsqueda y diálogos), `modules/tracklists.py` (el cambio de ruta) y sus
   pruebas

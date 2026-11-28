@@ -50,7 +50,7 @@ Reglas que sostienen el diseño:
 - **Se pueden probar sin abrir una ventana.** `modules/fake_flet.py` simula Flet y las suites no leen ni escriben los datos reales.
 - **Los errores no se tragan.** `applog` anota cada excepción capturada con su traza, en `logs/artistos.log` (rota a 512 KB).
 
-Las decisiones de diseño están en [docs/adr](docs/adr/) y el diseño de ControlRoom en [docs/modulos/controlroom.md](docs/modulos/controlroom.md). El rediseño de LaSelecta, todavía sin programar, está en [docs/modulos/laselecta.md](docs/modulos/laselecta.md).
+Las decisiones de diseño están en [docs/adr](docs/adr/) y el diseño de ControlRoom en [docs/modulos/controlroom.md](docs/modulos/controlroom.md). El rediseño de LaSelecta, programado solo en parte (traducción y copia a USB), está en [docs/modulos/laselecta.md](docs/modulos/laselecta.md).
 
 ## Empezar
 

@@ -67,8 +67,8 @@ más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en l
 No estaba en el backlog: salió al probar la tarea 3 con un USB real. «Buscar archivo» en lo que falte, en Tracklist y en
 Gig Sync (escritorio), con confirmación, y «Buscar todos los que faltan» en un solo recorrido, con pantalla de revisión.
 Además, Tracklist deja de sustituir un original por otro del mismo nombre (ADR 0020).
-No usa huella ni catálogo: las tareas 9 y 10 siguen enteras y rehacen este enlace sobre las fichas. Pendiente de que el
-autor lo pruebe en la app.
+No usa huella ni catálogo: las tareas 9 y 10 siguen enteras y rehacen este enlace sobre las fichas. El autor lo probó en
+PC mientras se construía y la última versión le funciona (sin detallar los pasos).
 
 ## Entrega 3: pruebas de riesgo
 

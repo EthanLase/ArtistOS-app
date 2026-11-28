@@ -3,6 +3,39 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.7.0 - 2026-11-28
+
+### Funciones nuevas
+
+- **laselecta:** elegir el archivo desde la revisión de «Buscar todos» (4b8d264)
+- **laselecta:** buscar originales que faltan, de uno en uno o todos a la vez (5406b7a)
+- **usb:** copia verificada en un módulo propio (1147afe)
+- **i18n:** base de traducción y «Desconocido» fuera de los datos (9fd4317)
+- **hub:** recuadro y reacción al pasar el ratón en mosaicos y botones de icono (f7b3108)
+- **tema:** añadir las tipografías de cada modo (OFL) (6706db7)
+- **tema:** logotipo por modo, mosaicos sólidos y tipografías por modo (cableado) (a0be32b)
+- **tema:** identidad visual en los tres modos (Sesión, Cursor, Cinta) (931c73c)
+- **hub:** sincronizar, exportar e importar pasan a la cabecera, junto a Ajustes (e7fcbc7)
+- **branding:** icono y pantalla de arranque con el logo Clips (2437a7e)
+- **ajustes:** volver a la pantalla de la que venías, no siempre al Hub (072672d)
+
+### Correcciones
+
+- **laselecta:** Gig Sync usa la copia verificada (304dc14)
+- **hub:** los mosaicos de módulo vuelven a verse (botón con estilo en vez de Container animado) (329617b)
+
+### Pruebas
+
+- **sync:** esperar de verdad a que el servidor termine una recepción cortada (d9de6c4)
+
+### Documentación
+
+- **laselecta:** diseño de la biblioteca maestra, ADR 0011-0019 y backlog (8bf4ac2)
+- poner al día la documentación de la identidad visual (924fc08)
+- anotar lo comprobado en PC de la identidad visual (b3d3f30)
+- apuntar las ideas aparcadas de rimas y multidioma (bc3ad8e)
+- release v0.6.0 publicada y el reintento del APK (c30d2f3)
+
 ## 0.6.0 - 2026-11-16
 
 ### Funciones nuevas
@@ -25,6 +58,7 @@ Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los comm
 
 ### Documentación
 
+- **sync:** probada la copia de beats con dispositivos reales (1c17c5f)
 - **sync:** con la VPN conectada también funciona (f0e181f)
 - **sync:** completar lo anotado de la tarea 5 (2a246c2)
 - **sync:** resultado del prototipo de conexión PC ↔ móvil (f346182)
