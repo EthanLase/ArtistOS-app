@@ -4,7 +4,10 @@ name: Release
 #  - Al subir un tag vX.Y.Z: crea la Release en GitHub con sus notas y le adjunta el APK
 #    de Android y el .zip de la app de Windows.
 #  - A mano (pestaña Actions > Release > Run workflow): solo construye el APK y la app de Windows y los deja
-#    como artefactos descargables de la ejecución. No publica nada.
+#    como artefactos descargables de la ejecución durante 3 días. No publica nada.
+# Con un tag no se guarda ningún artefacto: los archivos van directos a la Release. Los artefactos
+# gastan una cuota de almacenamiento y, con ella llena, el guardado fallaba y la Release se quedaba
+# sin descargas. Los archivos de una Release no cuentan en esa cuota.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -81,11 +84,13 @@ jobs:
           cp "$origen" "$nombre"
           echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
       - name: Guardar el APK como artefacto de la ejecución
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.apk.outputs.nombre }}
           path: ${{ steps.apk.outputs.nombre }}
           if-no-files-found: error
+          retention-days: 3
       - name: Adjuntar el APK a la Release
         if: github.event_name == 'push'
         env:
@@ -147,11 +152,13 @@ jobs:
           echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
       # GitHub comprime el artefacto por su cuenta: se sube la carpeta tal cual.
       - name: Guardar la app como artefacto de la ejecución
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.pkg.outputs.nombre }}
           path: build/windows
           if-no-files-found: error
+          retention-days: 3
       - name: Adjuntar el .zip a la Release
         if: github.event_name == 'push'
         env:

@@ -24,6 +24,10 @@ Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los comm
 - **laselecta:** Gig Sync usa la copia verificada (304dc14)
 - **hub:** los mosaicos de módulo vuelven a verse (botón con estilo en vez de Container animado) (329617b)
 
+### Build y CI
+
+- **release:** con un tag, los archivos van directos a la Release (ba35bb2)
+
 ### Pruebas
 
 - **sync:** esperar de verdad a que el servidor termine una recepción cortada (d9de6c4)
