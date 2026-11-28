@@ -165,6 +165,26 @@ class CopyTests(Base):
         self.assertEqual(sum(written), plan.copy_bytes)
         self.assertEqual(plan.copy_bytes, len(OLD) + len(NEW))
 
+    def test_avisa_de_cada_archivo_que_empieza(self):
+        seen = []
+        self.run_copy(self.original("a.mp3"), self.original("b.mp3", NEW),
+                      on_item=lambda item, number, total: seen.append((item.target, number, total)))
+        self.assertEqual(seen, [("a.mp3", 1, 2), ("b.mp3", 2, 2)])
+
+    def test_espacio_necesario(self):
+        old, new = self.original("a.mp3", b"a" * 900), self.original("b.mp3", b"b" * 500)
+        self.assertEqual(self.plan(old, new).space_needed(), 1400 + usb.MIN_FREE)
+        self.run_copy(old, new)
+        self.assertEqual(self.plan(old, new).space_needed(), 0)
+
+    def test_al_actualizar_cuenta_el_hueco_que_deja_la_copia_anterior(self):
+        songs = [self.original("a.mp3", b"a" * 1000), self.original("b.mp3", b"b" * 1000)]
+        self.run_copy(*songs)
+        self.write(self.pc, "a.mp3", b"c" * 1000)
+        self.write(self.pc, "b.mp3", b"d" * 1000)
+        # Una detrás de otra solo hace falta sitio para un temporal, no para los dos.
+        self.assertEqual(self.plan(*songs).space_needed(), 1000 + usb.MIN_FREE)
+
     def test_planificar_no_escribe_nada(self):
         self.write(self.usb, "otro.mp3", NEW)
         self.write(self.usb, ".artistos-parte-0123abcd.tmp", b"resto")

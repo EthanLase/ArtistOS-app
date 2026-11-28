@@ -281,6 +281,24 @@ class RutasTest(Base):
         path = self.mk("Otra", "Carpeta", "suelto.mp3")
         self.assertEqual(ds.resolve_path("Album/suelto.mp3"), path)
 
+    def test_sin_buscar_por_nombre_no_sirve_otro_archivo(self):
+        self.mk("Otra", "Carpeta", "suelto.mp3")
+        self.assertEqual(ds.resolve_path("Album/suelto.mp3", by_name=False), "")
+
+    def test_la_ruta_esperada_no_se_sustituye_por_otra(self):
+        self.mk("Otra", "suelto.mp3")
+        self.assertEqual(ds.expected_path("Album/suelto.mp3"),
+                         os.path.join(ds.MUSIC_DIR, "Album", "suelto.mp3"))
+        outside = os.path.join(self.dir, "suelto.mp3").replace("\\", "/")
+        self.assertEqual(ds.expected_path(outside), outside)
+        self.assertEqual(ds.expected_path(""), "")
+
+    def test_la_ruta_esperada_resuelve_las_heredadas(self):
+        path = self.mk("Album", "tema.mp3")
+        self.assertEqual(ds.expected_path("Album/tema.mp3"), path)
+        legacy = "C:/Users/otra_persona/Documents/ArtistOS/Proyectos/Album/tema.mp3"
+        self.assertEqual(ds.expected_path(legacy), path)
+
     def test_ruta_inexistente_devuelve_cadena_vacia(self):
         self.assertEqual(ds.resolve_path("Album/no_existe.mp3"), "")
         self.assertEqual(ds.resolve_path(""), "")

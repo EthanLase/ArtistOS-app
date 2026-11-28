@@ -1,10 +1,9 @@
 # 0018. Gig Sync se mantiene; se rehace su forma de copiar
 
-- **Estado:** aceptada; la copia está en `modules/usb_copy.py` (tarea 2) y la pantalla aún no la usa (tarea 3). El
-  2026-11-28 se cambió la regla de no sobrescribir: ver más abajo
+- **Estado:** aceptada e implementada (tareas 2 y 3), probada por el autor con un USB real. El 2026-11-28 se cambió la regla
+  de no sobrescribir: ver más abajo
 - **Fecha:** 2026-11-27
-- **Código relacionado:** `modules/usb_copy.py` y `modules/test_usb_copy.py`; `render_sync` y `execute_sync` en
-  `modules/laselecta.py`
+- **Código relacionado:** `modules/usb_copy.py` (la copia), `modules/gig_sync.py` (la pantalla) y sus pruebas
 
 ## Contexto
 
@@ -39,6 +38,15 @@ otro original.** Todo lo demás se conserva y la versión nueva entra como «tem
 - Sin registro (borrado o dañado) se sigue copiando bien, sin actualizar.
 - El registro sigue anotando las copias que ningún original usa en ese momento, porque su contenido evita duplicados.
 
+### La pantalla (2026-11-28)
+
+- **«Comprobar»**, además de «Sincronizar»: compara sin escribir, para revisar el USB antes de un bolo, sobre todo tras
+  expulsarlo y volver a conectarlo (que es cuando la lectura ya no puede venir de la memoria del sistema).
+- Lo comprobado no se recuerda: al volver a la pestaña, el USB puede ser otro.
+- Salir de LaSelecta cancela. Seguir en segundo plano pediría un aviso y un estado fuera de la pantalla.
+- Si no cabe todo, no se empieza.
+- Un original que falta se dice que falta, aunque haya otro archivo con el mismo nombre en `Proyectos/`.
+
 ## Alternativas descartadas
 
 - **Sin registro, siempre «tema (2)»:** más simple, pero acumula versiones del mismo tema.
@@ -56,6 +64,6 @@ otro original.** Todo lo demás se conserva y la versión nueva entra como «tem
 - Comprobar el contenido es más lento que mirar el nombre, sobre todo en un USB lento: la pantalla tiene que distinguir
   «sin comprobar» de «copiado».
 - Dejar la lista en el destino es una función nueva y queda para después.
-- Falta probarlo con un USB real.
+- Probado con un USB real en PC; no consta una desconexión a mitad de copia, que solo está simulada.
 - Releer lo copiado puede leerlo de la memoria del sistema: no garantiza que el USB lo haya guardado.
 - En el destino aparece un archivo más, el registro.

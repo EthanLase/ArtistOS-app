@@ -529,8 +529,11 @@ def to_stored_path(abs_path):
     return abs_path.replace("\\", "/")
 
 
-def resolve_path(stored):
-    """Convierte la ruta guardada en una ruta real existente (o '' si no se encuentra)."""
+def resolve_path(stored, by_name=True):
+    """Convierte la ruta guardada en una ruta real existente (o '' si no se encuentra).
+
+    Con `by_name`, como último recurso vale otro archivo que se llame igual dentro de Proyectos/.
+    """
     if not stored:
         return ""
     p = str(stored).replace("\\", "/")
@@ -549,11 +552,28 @@ def resolve_path(stored):
             return cand
     # Último recurso: buscar por nombre de archivo dentro de la carpeta de proyectos
     name = os.path.basename(p)
-    if name and os.path.isdir(MUSIC_DIR):
+    if by_name and name and os.path.isdir(MUSIC_DIR):
         for root, _dirs, files in os.walk(MUSIC_DIR):
             if name in files:
                 return os.path.join(root, name)
     return ""
+
+
+def expected_path(stored):
+    """Dónde tiene que estar exactamente lo guardado en `stored`, exista o no ('' si no hay nada).
+
+    Nunca devuelve otro archivo por llamarse igual: sirve cuando copiar el que no es sería peor
+    que decir que falta.
+    """
+    if not stored:
+        return ""
+    p = str(stored).replace("\\", "/")
+    found = resolve_path(p, by_name=False)
+    if found:
+        return found
+    if os.path.isabs(p) or re.match(r"^[A-Za-z]:/", p):
+        return p
+    return os.path.join(MUSIC_DIR, *p.split("/"))
 
 
 def import_file(src, dest_folder):

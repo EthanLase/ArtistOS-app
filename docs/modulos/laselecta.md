@@ -1,7 +1,7 @@
 # LaSelecta: la biblioteca maestra
 
-> Diseño cerrado el 2026-11-27. **Implementadas solo las tareas 1 y 2** (base de traducción y lógica de la copia a
-> USB, que ninguna pantalla usa todavía): lo demás del rediseño no está en el código. Las tareas están en
+> Diseño cerrado el 2026-11-27. **Implementadas solo las tareas 1 a 3** (base de traducción y copia comprobada de
+> Gig Sync): lo demás del rediseño no está en el código. Las tareas están en
 > [laselecta-backlog.md](laselecta-backlog.md) y las decisiones, en los ADR 0011–0019 de [`docs/adr/`](../adr/).
 >
 > Lo que dice del código actual se comprobó **leyéndolo**, sin ejecutarlo.
@@ -125,7 +125,7 @@ y Serato; la exportación a Serato no consta probada con ese programa) y se aña
 
 ### Gig Sync (ADR 0018)
 
-La pantalla se queda como está. Cambia cómo copia. Fallos del código actual:
+La pantalla se queda como está. Cambia cómo copia. Fallos del código de la 0.6.0:
 
 1. Da un archivo por copiado si existe otro **con el mismo nombre**: una copia vieja o a medias sale en verde y no se
    repite.
@@ -142,10 +142,11 @@ queda para después. La lógica va en un módulo propio, sin interfaz.
 
 **Cada tema, una sola copia:** aunque esté en varias tracklists. Para que un tema que cambia no deje dos, el destino
 lleva un registro de las copias que hizo ArtistOS: esas, si nadie las ha modificado, se **actualizan**. Lo demás nunca se
-sobrescribe: la versión nueva entra como «tema (2)». La lógica ya está en `modules/usb_copy.py` (tarea 2); **la pantalla
-aún no la usa**.
+sobrescribe: la versión nueva entra como «tema (2)». La lógica está en `modules/usb_copy.py` (tarea 2) y la pantalla,
+en `modules/gig_sync.py` (tarea 3), con un botón «Comprobar» que compara sin escribir nada.
 
-**Mientras no esté arreglado, el verde no es de fiar:** hay que reproducir los temas desde el USB.
+**Probado por el autor en PC con un USB real** (2026-11-28; sin anotar el formato del USB). En la versión 0.6.0, anterior
+a este cambio, el verde **no es de fiar**.
 
 ## 4. Datos
 

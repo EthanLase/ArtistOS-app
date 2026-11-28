@@ -19,6 +19,7 @@ import subprocess
 import importlib.util
 import flet as ft
 from modules import data_store as ds
+from modules import gig_sync
 from modules import tracklists as tl
 from modules import spotify_match as sm
 from modules import applog
@@ -548,10 +549,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ds.save_data()
         elif pick["mode"] == "sync_dest":
             cfg["sync_dest_dir"] = e.path
-            sync_dest_text.value = e.path
-            _upd(sync_dest_text)
             ds.save_data()
-            render_sync()
+            gig.show_destination()
         else:
             cfg["library_dir"] = e.path
             lib_folder_text.value = e.path
@@ -767,7 +766,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         pl_dd.value = p["id"] if p else None
         _upd(pl_dd)
 
-    pl_dd.on_change = lambda e: (cfg.update(active_playlist=pl_dd.value), ds.save_data(), render_playlist(), render_sync())
+    pl_dd.on_change = lambda e: (cfg.update(active_playlist=pl_dd.value), ds.save_data(), render_playlist(), gig.render())
 
     def runtime_tracks(playlist):
         index = {_cache_key(t["path"]): t for t in lib["tracks"]}
@@ -856,8 +855,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         """Tras cualquier cambio en las tracklists: selector, lista y panel Gig Sync quedan coherentes."""
         refresh_playlist_dd()
         render_playlist()
-        refresh_sync_dd()
-        render_sync()
+        gig.refresh_playlists()
+        gig.render()
 
     # ---------------- botones de la pestaña Tracklist
     def play_playlist(start=0, restart=False):
@@ -1077,109 +1076,13 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
         form_dialog(page, theme, "Añadir a tracklist", [dd, name_in], "Añadir", ok)
 
-    # ============================================================ GIG SYNC (Sincronización de Directos)
-    sync_list = ft.ListView(expand=True, spacing=6, padding=4)
-    sync_dest_text = ft.Text(cfg["sync_dest_dir"] or "No configurado (Selecciona USB/Disco)", size=11,
-                             color=theme["text_secondary"] if cfg["sync_dest_dir"] else theme["warn"])
-    sync_status_text = ft.Text("", size=12, color=theme["accent"])
-    sync_pl_dd = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
-                             color=theme["text_primary"], border_color=theme["border_color"],
-                             hint_text="Selecciona Tracklist para sincronizar")
+    # ============================================================ GIG SYNC (en modules/gig_sync.py)
+    def sync_playlist(pid):
+        return tl.find_playlist(cfg, pid) if pid else active_playlist()
 
-    def refresh_sync_dd():
-        pls = tl.get_playlists(cfg)
-        sync_pl_dd.options = [ft.dropdown.Option(key=p["id"], text=f"{p['name']} ({len(p['tracks'])})") for p in pls]
-        p = active_playlist()
-        valid = {o.key for o in sync_pl_dd.options}
-        if sync_pl_dd.value not in valid:  # p. ej. se acaba de borrar la tracklist elegida
-            sync_pl_dd.value = p["id"] if p else None
-        _upd(sync_pl_dd)
-
-    def render_sync(e=None):
-        sync_list.controls.clear()
-        dest_dir = cfg["sync_dest_dir"]
-        p_id = sync_pl_dd.value
-        p = tl.find_playlist(cfg, p_id) if p_id else active_playlist()
-
-        if not dest_dir or not os.path.isdir(dest_dir):
-            sync_status_text.value = "⚠️ Configura una carpeta de destino válida (USB / Disco Externo)."
-            sync_list.controls.append(ft.Text("Define el disco externo arriba para iniciar la comparación.", size=12, italic=True, color=theme["text_secondary"]))
-            _upd(sync_list, sync_status_text)
-            return
-
-        if not p or not p["tracks"]:
-            sync_status_text.value = "Selecciona una tracklist con temas."
-            sync_list.controls.append(ft.Text("La tracklist seleccionada está vacía.", size=12, italic=True, color=theme["text_secondary"]))
-            _upd(sync_list, sync_status_text)
-            return
-
-        tracks = runtime_tracks(p)
-        missing_count = 0
-        ok_count = 0
-
-        for t in tracks:
-            src_path = t["path"]
-            filename = t["file"]
-            dest_path = os.path.join(dest_dir, filename)
-            exists_in_usb = os.path.isfile(dest_path)
-
-            if exists_in_usb:
-                ok_count += 1
-                status_chip = pill(theme, "🟢 En USB / Actualizado", theme["ok"])
-            else:
-                missing_count += 1
-                status_chip = pill(theme, "🟡 Falta en el USB", theme["warn"])
-
-            sync_list.controls.append(
-                ft.Container(
-                    content=ft.Row([
-                        ft.Column([
-                            ft.Text(t["title"], size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-                            ft.Text(f"{artist_label(t['artist'])} · {filename}", size=11,
-                                    color=theme["text_secondary"]),
-                        ], spacing=2, expand=True),
-                        status_chip,
-                    ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                    padding=6, bgcolor=theme["card_bg"], border_radius=8,
-                    border=ft.border.all(1, theme["border_color"]),
-                )
-            )
-
-        sync_status_text.value = f"Estado Gig Sync: {ok_count} en USB, {missing_count} pendientes de copiar."
-        _upd(sync_list, sync_status_text)
-
-    sync_pl_dd.on_change = render_sync
-
-    def execute_sync(e=None):
-        dest_dir = cfg["sync_dest_dir"]
-        p_id = sync_pl_dd.value
-        p = tl.find_playlist(cfg, p_id) if p_id else active_playlist()
-
-        if not dest_dir or not os.path.isdir(dest_dir):
-            snack(page, "Selecciona una carpeta de destino válida para el USB.")
-            return
-        if not p or not p["tracks"]:
-            snack(page, "No hay temas en la tracklist seleccionada.")
-            return
-
-        tracks = runtime_tracks(p)
-        copied = 0
-        errors = 0
-
-        for t in tracks:
-            src_path = t["path"]
-            if not src_path or not os.path.isfile(src_path):
-                continue
-            dest_path = os.path.join(dest_dir, t["file"])
-            if not os.path.isfile(dest_path):
-                try:
-                    shutil.copy2(src_path, dest_path)
-                    copied += 1
-                except OSError:
-                    errors += 1
-
-        render_sync()
-        snack(page, f"Sincronización completada: {copied} archivos copiados al USB" + (f" ({errors} errores)" if errors else ""))
+    gig = gig_sync.GigSyncTab(
+        page, theme, cfg, playlists=lambda: tl.get_playlists(cfg), playlist=sync_playlist,
+        tracks_of=runtime_tracks, artist_label=artist_label, pill=pill, pick_destination=pick_sync_dest)
 
     # ============================================================ MONTAJE DE VISTAS
     downloads_tab = ft.Container(
@@ -1214,23 +1117,6 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             pl_info, pl_list,
         ], spacing=8), padding=15, expand=True)
 
-    gig_sync_tab = ft.Container(
-        content=ft.Column([
-            ft.Text("Sincronización de Directos (Gig Sync)", size=16, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-            ft.Text("Compara tu biblioteca principal contra tu disco externo o portátil de bolos filtrando por Tracklist.", size=12, color=theme["text_secondary"]),
-            ft.Divider(height=10, color=theme["border_color"]),
-            ft.Row([
-                sync_pl_dd,
-                btn(theme, "Destino USB / Disco", ft.Icons.USB, pick_sync_dest, bgcolor=theme["neutral_btn"]),
-                btn(theme, "Sincronizar Tracklist", ft.Icons.SYNC, execute_sync, bgcolor=theme["accent"]),
-            ], wrap=True, spacing=8),
-            ft.Row([ft.Text("Ruta Destino:", size=11, weight=ft.FontWeight.BOLD, color=theme["text_secondary"]), sync_dest_text], wrap=True),
-            sync_status_text,
-            ft.Divider(height=5, color=theme["border_color"]),
-            sync_list,
-        ], spacing=10, expand=True), padding=15, expand=True,
-    )
-
     def show_tab(idx):
         ds.STATE["laselecta_tab"] = idx          # solo en memoria: para volver aquí tras pasar por Ajustes
         if idx in (1, 2, 3) and not state["scanned"]:
@@ -1238,8 +1124,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if idx == 2:
             render_playlist()
         if idx == 3:
-            refresh_sync_dd()
-            render_sync()
+            gig.refresh_playlists()
+            gig.render()
 
     def on_tab_change(e):
         show_tab(e.control.selected_index)
@@ -1256,7 +1142,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ft.Tab(text="Descargas", icon=ft.Icons.CLOUD_DOWNLOAD, content=downloads_tab),
             ft.Tab(text="Biblioteca", icon=ft.Icons.LIBRARY_MUSIC, content=library_tab),
             ft.Tab(text="Tracklist", icon=ft.Icons.QUEUE_MUSIC, content=tracklist_tab),
-            ft.Tab(text="Gig Sync", icon=ft.Icons.USB, content=gig_sync_tab),
+            ft.Tab(text="Gig Sync", icon=ft.Icons.USB, content=gig.container),
         ],
     )
 
@@ -1265,9 +1151,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     log("🎧 LaSelecta lista.", theme["text_secondary"])
     refresh_playlist_dd()
     render_playlist()
-    refresh_sync_dd()
+    gig.refresh_playlists()
 
     register_cleanup(page, lambda: state.update(alive=False))
+    register_cleanup(page, gig.close)
 
     return ft.View(
         route="/laselecta", bgcolor=theme["bg_main"], padding=0,
