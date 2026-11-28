@@ -226,7 +226,8 @@ otro beat desde LyriCraft vacía `beat_origin`.
 - **PC:** todo.
 - **Android:** biblioteca propia e independiente (ADR 0015), con lo que haya en las carpetas a las que llegue la app.
   Hoy «Cargar carpeta» solo existe en escritorio; elegir otras carpetas en Android **no está comprobado** y queda fuera
-  de la primera versión. El análisis sigue siendo solo de escritorio (`librosa`).
+  de la primera versión. Se probará en la tarea 4, para decidir con el resultado. El análisis sigue siendo solo de
+  escritorio (`librosa`).
 - La huella tiene que calcularse sin `librosa`.
 - **Sin comprobar** y a probar antes de construir encima: SQLite en el `.exe` y en el APK (en el `venv` del PC funciona),
   la huella en cada formato, una lista con miles de fichas en Flet real y el arrastre en PC y móvil.
