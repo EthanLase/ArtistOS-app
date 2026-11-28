@@ -3,11 +3,11 @@ name: Release
 # Dos formas de lanzarlo:
 #  - Al subir un tag vX.Y.Z: crea la Release en GitHub con sus notas y le adjunta el APK
 #    de Android y el .zip de la app de Windows.
-#  - A mano (pestaña Actions > Release > Run workflow): solo construye el APK y la app de Windows y los deja
-#    como artefactos descargables de la ejecución durante 3 días. No publica nada.
-# Con un tag no se guarda ningún artefacto: los archivos van directos a la Release. Los artefactos
-# gastan una cuota de almacenamiento y, con ella llena, el guardado fallaba y la Release se quedaba
-# sin descargas. Los archivos de una Release no cuentan en esa cuota.
+#  - A mano (pestaña Actions > Release > Run workflow): construye el APK y la app de Windows y los
+#    sube a una Release en BORRADOR, «prueba-…», para descargarlos y probarlos. No publica nada.
+#    El borrador no hay que publicarlo: se borra después de probar (nada lo borra solo).
+# No se guarda ningún artefacto: gastan una cuota de almacenamiento de Actions y, con ella agotada,
+# el guardado fallaba y se perdía lo construido.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -41,11 +41,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --title "ArtistOS $GITHUB_REF_NAME" --notes-file notas.md --verify-tag
 
+  draft:
+    name: Crear borrador de prueba
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.crear.outputs.tag }}
+    steps:
+      # La etiqueta no empieza por «v»: no activa la publicación ni la usa git-cliff.
+      # Lleva el número de ejecución y de intento porque GitHub admite varios borradores
+      # con la misma etiqueta y la subida no sabría cuál elegir.
+      - name: Crear la Release en borrador
+        id: crear
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="prueba-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Prueba ${GITHUB_SHA::7} (no publicar)" \
+            --notes "Compilación manual de prueba. No publicar este borrador: borrarlo después de probar."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   apk:
     name: Construir APK de Android
-    needs: release
-    # Se ejecuta también en el lanzamiento manual, donde el trabajo anterior se omite.
-    if: ${{ always() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    needs: [release, draft]
+    # Con un tag corre tras «release»; a mano, tras «draft». El otro trabajo se omite.
+    if: ${{ always() && (needs.release.result == 'success' || needs.draft.result == 'success') }}
     runs-on: ubuntu-latest
     env:
       FLET_CLI_NO_RICH_OUTPUT: "1"
@@ -83,25 +105,18 @@ jobs:
           origen=$(ls build/apk/*.apk | head -n 1)
           cp "$origen" "$nombre"
           echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
-      - name: Guardar el APK como artefacto de la ejecución
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.apk.outputs.nombre }}
-          path: ${{ steps.apk.outputs.nombre }}
-          if-no-files-found: error
-          retention-days: 3
       - name: Adjuntar el APK a la Release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.nombre }}"
+          # A mano, el borrador de prueba; con un tag, la Release de ese tag.
+          RELEASE_TAG: ${{ needs.draft.outputs.tag || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" "${{ steps.apk.outputs.nombre }}"
 
   windows:
     name: Construir app de Windows
-    needs: release
-    # Igual que el APK: también corre en el lanzamiento manual.
-    if: ${{ always() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    needs: [release, draft]
+    # Igual que el APK.
+    if: ${{ always() && (needs.release.result == 'success' || needs.draft.result == 'success') }}
     # windows-2022 y no windows-latest: Flutter 3.24.5 necesita Visual Studio 2022 y
     # no reconoce el de la imagen más nueva (falla con «could not find any instance
     # of Visual Studio»).
@@ -150,19 +165,10 @@ jobs:
             nombre="ArtistOS-v${version}-${GITHUB_SHA::7}-windows"
           fi
           echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
-      # GitHub comprime el artefacto por su cuenta: se sube la carpeta tal cual.
-      - name: Guardar la app como artefacto de la ejecución
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.pkg.outputs.nombre }}
-          path: build/windows
-          if-no-files-found: error
-          retention-days: 3
       - name: Adjuntar el .zip a la Release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.draft.outputs.tag || github.ref_name }}
         run: |
           (cd build/windows && 7z a -tzip "../../${{ steps.pkg.outputs.nombre }}.zip" .)
-          gh release upload "$GITHUB_REF_NAME" "${{ steps.pkg.outputs.nombre }}.zip"
+          gh release upload "$RELEASE_TAG" "${{ steps.pkg.outputs.nombre }}.zip"
