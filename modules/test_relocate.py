@@ -543,6 +543,169 @@ class BatchTests(Base):
         self.relocator.start_all()
         self.assertEqual((self.page.open_dialogs, self.snacks), ([], ["No falta ningún archivo."]))
 
+    # ---- elegir a mano
+    def pick_button(self, row):
+        buttons = []
+
+        def walk(control):
+            if getattr(control, "text", None) == "Elegir archivo…":
+                buttons.append(control)
+            content = getattr(control, "content", None)
+            for child in list(getattr(control, "controls", None) or []) + ([content] if content else []):
+                if not isinstance(child, str):
+                    walk(child)
+        walk(row)
+        self.assertEqual(len(buttons), 1)
+        return buttons[0]
+
+    def choose_by_hand(self, name, path):
+        self.pick_button(self.row(name)).on_click(None)
+        self.relocator.picked(path)                       # lo que contesta el selector
+
+    def folders_text(self):
+        return self.dialog().content.controls[4]
+
+    def test_todas_las_filas_dejan_elegir_a_mano(self):
+        self.write(self.library, "uno.mp3")
+        self.write(self.library, "a", "dos.mp3")
+        self.write(self.library, "b", "dos.mp3")
+        self.lists(Set=[self.lost("uno.mp3"), self.lost("dos.mp3"), self.lost("nada.mp3")])
+        self.relocator.start_all()
+        for row in self.rows():
+            self.pick_button(row)
+        self.assertEqual(self.picks, [])                   # no se abre ningún selector solo
+
+    def test_un_archivo_con_otro_nombre_se_marca_sin_guardar_y_no_se_mueve_de_sitio(self):
+        self.write(self.library, "uno.mp3")
+        self.lists(Set=[self.lost("uno.mp3"), self.lost("nada.mp3")])
+        self.relocator.start_all()
+        renamed = self.write(self.library, "version nueva.flac")
+        self.choose_by_hand("nada.mp3", renamed)
+        self.assertEqual([texts(r)[0] for r in self.rows()], ["uno.mp3", "nada.mp3"])
+        row = self.row("nada.mp3")
+        self.assertTrue(self.find(row, "Checkbox").value)
+        self.assertIn("Ahora: " + renamed, texts(row))
+        self.assertIn("Tiene otro nombre", " ".join(texts(row)))
+        self.assertNotIn("Tiene otro nombre", " ".join(texts(self.row("uno.mp3"))))
+        self.assertEqual(self.status(), "1 sin dudas · 1 elegido a mano")
+        self.assertEqual(self.apply_button().text, "Aplicar (2)")
+        self.assertEqual((self.saved, self.paths("Set")[1], self.read), (0, self.lost("nada.mp3"), []))
+
+        self.apply_button().on_click(None)
+        self.assertEqual(self.paths("Set")[1], ds.to_stored_path(renamed))
+        self.assertEqual(self.cfg["playlists"][0]["tracks"][1]["title"], "Leído")
+        self.assertEqual((self.saved, self.read), (1, [renamed]))
+
+    def test_con_varias_coincidencias_lo_elegido_a_mano_sale_primero_y_marcado(self):
+        self.write(self.library, "a", "dos.mp3")
+        self.write(self.library, "b", "dos.mp3")
+        self.lists(Set=[self.lost("dos.mp3")])
+        self.relocator.start_all()
+        other = self.write(self.library, "otro.mp3")
+        self.choose_by_hand("dos.mp3", other)
+        group = self.find(self.row("dos.mp3"), "RadioGroup")
+        self.assertEqual(group.value, other)
+        self.assertEqual(group.content.controls[1].controls[0].value, other)
+        self.assertEqual(self.apply_button().text, "Aplicar (1)")
+
+    def test_elegir_a_mano_uno_ya_encontrado_no_lo_repite(self):
+        found = self.write(self.library, "uno.mp3")
+        self.lists(Set=[self.lost("uno.mp3")])
+        self.relocator.start_all()
+        self.tick(self.row("uno.mp3"), False)
+        self.choose_by_hand("uno.mp3", found.replace(os.sep, "/"))      # escrito de otra forma
+        row = self.row("uno.mp3")
+        self.assertIsNone(self.find(row, "RadioGroup"))
+        self.assertIn("Ahora: " + found, texts(row))
+        self.assertTrue(self.find(row, "Checkbox").value)
+
+    def test_lo_elegido_a_mano_se_conserva_al_ampliar_la_busqueda(self):
+        self.lists(Set=[self.lost("nada.mp3"), self.lost("quitado.mp3")])
+        self.relocator.start_all()
+        first = self.write(self.library, "a mano.mp3")
+        self.choose_by_hand("nada.mp3", first)
+        self.choose_by_hand("quitado.mp3", self.write(self.library, "a mano 2.mp3"))
+        self.tick(self.row("quitado.mp3"), False)
+        disk = os.path.join(self.dir, "otro disco")
+        self.write(disk, "nada.mp3")
+        self.relocator.add_folder(disk)
+        self.assertEqual(self.find(self.row("nada.mp3"), "RadioGroup").value, first)
+        self.assertFalse(self.find(self.row("quitado.mp3"), "Checkbox").value)
+        self.assertEqual(self.apply_button().text, "Aplicar (1)")
+
+    def test_elegir_mientras_busca_se_ve_al_terminar(self):
+        self.lists(Set=[self.lost("nada.mp3")])
+        self.relocator.start_all()
+        button = self.pick_button(self.row("nada.mp3"))
+        self.run_now = False
+        self.relocator.add_folder(self.library)
+        button.on_click(None)
+        chosen = self.write(self.library, "a mano.mp3")
+        self.relocator.picked(chosen)
+        self.assertTrue(self.apply_button().disabled)
+        self.jobs.pop()()
+        self.assertTrue(self.find(self.row("nada.mp3"), "Checkbox").value)
+        self.assertEqual(self.apply_button().text, "Aplicar (1)")
+
+    def test_el_selector_empieza_en_la_ultima_carpeta_o_en_la_antigua_o_en_la_biblioteca(self):
+        self.lists(Set=[self.lost("sub", "nada.mp3")])
+        self.relocator.start_all()
+        self.pick_button(self.rows()[0]).on_click(None)
+        os.makedirs(os.path.join(self.dir, "antes", "sub"))
+        self.pick_button(self.rows()[0]).on_click(None)
+        disk = os.path.join(self.dir, "otro disco")
+        os.makedirs(disk)
+        self.relocator.add_folder(disk)
+        self.pick_button(self.rows()[0]).on_click(None)
+        old = os.path.dirname(ds.expected_path(self.lost("sub", "nada.mp3")))
+        self.assertEqual(self.picks, [self.library, old, disk])
+
+    def test_a_mano_tampoco_entra_lo_que_no_es_audio(self):
+        self.lists(Set=[self.lost("nada.mp3")])
+        self.relocator.start_all()
+        self.choose_by_hand("nada.mp3", self.write(self.library, "notas.txt"))
+        self.assertIn("no es de un formato de audio", self.snacks[0])
+        self.assertTrue(self.apply_button().disabled)
+
+    def test_un_selector_que_contesta_sin_que_se_haya_pedido_no_hace_nada(self):
+        self.lists(Set=[self.lost("nada.mp3")])
+        self.relocator.start_all()
+        path = self.write(self.library, "a mano.mp3")
+        self.relocator.picked(path)
+        self.assertTrue(self.apply_button().disabled)
+        self.pick_button(self.rows()[0]).on_click(None)
+        self.dialog().actions[0].on_click(None)            # se cierra la revisión
+        self.relocator.picked(path)
+        self.assertEqual((self.page.open_dialogs, self.saved), ([], 0))
+
+    def test_dice_cuantos_aparecen_en_cada_carpeta_aunque_sean_cero(self):
+        self.write(self.library, "uno.mp3")
+        self.lists(Set=[self.lost("uno.mp3"), self.lost("lejos.mp3")])
+        self.relocator.start_all()
+        self.assertFalse(self.folders_text().visible)
+        empty, disk = os.path.join(self.dir, "vacia"), os.path.join(self.dir, "otro disco")
+        os.makedirs(empty)
+        self.write(disk, "hondo", "lejos.mp3")
+        self.relocator.add_folder(empty)
+        self.relocator.add_folder(disk)
+        self.assertTrue(self.folders_text().visible)
+        self.assertEqual(self.folders_text().value.split("\n"), [
+            f"En «{empty}», originales que faltan encontrados por su nombre: 0 de 2.",
+            f"En «{disk}», originales que faltan encontrados por su nombre: 1 de 2."])
+
+    def test_lo_de_la_carpeta_anadida_no_se_queda_fuera_del_limite(self):
+        for i in range(5):
+            self.write(self.library, str(i), "uno.mp3")
+        disk = os.path.join(self.dir, "otro disco")
+        wanted = self.write(disk, "uno.mp3")
+        self.lists(Set=[self.lost("uno.mp3")])
+        with mock.patch.object(relocate, "MAX_CANDIDATES", 3):
+            self.relocator.start_all()
+            self.relocator.add_folder(disk)
+            group = self.find(self.row("uno.mp3"), "RadioGroup")
+        self.assertEqual(group.content.controls[1].controls[0].value, wanted)
+        self.assertIn("1 de 1", self.folders_text().value)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

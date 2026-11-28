@@ -602,6 +602,23 @@ class MissingOriginalTests(unittest.TestCase):
         self.assertFalse(button.visible or gig_button.visible)
         self.assertEqual(texts_of_pills(self.sync[-1]), ["Falta en el destino"] * 2)
 
+    def test_elegir_un_archivo_desde_la_revision(self):
+        renamed = os.path.join(self.library, "con otro nombre.flac")
+        with open(renamed, "wb") as fh:
+            fh.write(b"x")
+        BUTTONS["Buscar todos los que faltan (0)"].on_click(None)
+        dialog = self.dialogs[-1]
+        row_lines = dialog.content.controls[2].content.controls[0].content.controls
+        next(c for c in row_lines if c.text == "Elegir archivo…").on_click(None)
+        self.assertEqual(self.asked[-1]["file_type"], "CUSTOM")      # el selector que enseña archivos
+        self.picker.on_result(types.SimpleNamespace(path=None,
+                                                    files=[types.SimpleNamespace(path=renamed)]))
+        self.assertEqual(self.entry["path"], "Album/tema.mp3")        # aún sin aplicar
+        dialog.actions[2].on_click(None)
+        self.assertEqual(self.entry["path"], ds.to_stored_path(renamed))
+        self.assertEqual((self.entry["title"], self.entry["bpm"]), ("con otro nombre", ""))
+        self.assertIsNone(self.tracklist_button())
+
     def test_salir_de_la_vista_cierra_el_buscador(self):
         self.assertIn(la.relocate.Relocator.close, [getattr(fn, "__func__", None) for fn in CLEANUPS])
 

@@ -58,7 +58,10 @@ ES = {
     "relocate.other_folder": "Buscar en otra carpeta…",
     "relocate.folder_title": "Otra carpeta donde buscar",
     "relocate.leave": "No cambiar",
-    "relocate.no_match": "Sin coincidencias: seguirá como no encontrado.",
+    "relocate.no_match": "Sin coincidencias por su nombre.",
+    "relocate.pick_row": "Elegir archivo…",
+    "relocate.in_folder": "En «{folder}», originales que faltan encontrados por su nombre: {found} de {total}.",
+    "relocate.count_manual": {"one": "{n} elegido a mano", "other": "{n} elegidos a mano"},
     "relocate.shared_name": "Faltan varios originales distintos con este nombre: comprueba cuál es cada uno.",
     "relocate.same_file_twice": "Has elegido el mismo archivo para varios originales distintos. Comprueba que "
                                 "es correcto.",

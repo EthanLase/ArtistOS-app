@@ -40,6 +40,11 @@ def _file_name(stored):
     return os.path.basename(str(stored).replace("\\", "/"))
 
 
+def _same(a, b):
+    """Si dos rutas escritas de forma distinta son el mismo archivo."""
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
 def find_by_names(names, folders, limit=MAX_CANDIDATES, cancelled=lambda: False):
     """{nombre en minúsculas: [rutas]} de los archivos con alguno de esos nombres, sin mirar
     mayúsculas, dentro de esas carpetas y sus subcarpetas.
@@ -190,14 +195,22 @@ class Relocator:
         self.old, self.batch = "", None
 
     # ---------------- paso 2: confirmar
-    def picked(self, path):
-        if not self.old:
-            return
+    def _usable(self, path):
         if os.path.splitext(path)[1].lower() not in self.extensions:
             snack(self.page, i18n.t("relocate.not_audio"))
-            return
+            return False
         if not os.path.isfile(path):
             snack(self.page, i18n.t("relocate.gone"))
+            return False
+        return True
+
+    def picked(self, path):
+        """Un archivo elegido: el de «Buscar archivo» o el de una fila de «Buscar todos»."""
+        waiting = self.batch["picking"] if self.batch else None
+        if not (self.old or waiting) or not self._usable(path):
+            return
+        if waiting:
+            self._picked_in_batch(waiting, path)
             return
         old = self.old
         self._dismiss()
@@ -251,11 +264,16 @@ class Relocator:
                            bgcolor=self.theme["accent"], disabled=True)
         folder_button = btn(self.theme, i18n.t("relocate.other_folder"), ft.Icons.FOLDER_OPEN,
                             lambda e: self.pick_folder(), bgcolor=self.theme["neutral_btn"])
+        folders_text = self._text("", size=11, visible=False)
         self.batch = {
-            "items": items, "extra": [], "candidates": {}, "selected": {},
+            "items": items, "names": [_file_name(item["stored"]).casefold() for item in items],
+            "extra": [], "candidates": {}, "selected": {},
             "touched": {},          # lo que el usuario ha decidido: manda sobre lo marcado por la app
+            "manual": {},           # {ruta guardada: archivo elegido a mano}
+            "picking": None,        # el original para el que está abierto el selector
+            "groups": {}, "order": [],     # grupo de cada original y orden de las filas
             "searching": True, "status": status, "repeated": repeated, "rows": rows,
-            "apply": apply_button,
+            "apply": apply_button, "folders_text": folders_text,
         }
         height = max(160, min(380, int((getattr(self.page, "height", None) or 700) - 330)))
         self._open(i18n.t("relocate.all_title"), [
@@ -263,6 +281,7 @@ class Relocator:
             self._text(i18n.t("relocate.all_hint", apply=i18n.t("relocate.apply_name"))),
             ft.Container(rows, height=height, width=self._width(640)),
             repeated,
+            folders_text,
         ], [self._cancel_button(), folder_button, apply_button], wide=640)
         self._search_all()
 
@@ -281,7 +300,8 @@ class Relocator:
         self._refresh_apply()
         _upd(batch["status"])
         names = [_file_name(item["stored"]) for item in batch["items"]]
-        folders = self.folders() + batch["extra"]
+        # La última carpeta añadida va primero: sus archivos salen arriba y el límite no los deja fuera.
+        folders = batch["extra"][::-1] + self.folders()
 
         def run():
             def stopped():
@@ -301,34 +321,99 @@ class Relocator:
 
     def _show_all(self):
         batch = self.batch
-        names = [_file_name(item["stored"]).casefold() for item in batch["items"]]
-        sure, doubtful, none = [], [], []
-        batch["selected"] = {}
-        for item, name in zip(batch["items"], names):
-            stored = item["stored"]
-            paths = batch["candidates"][stored]
-            if not paths:
-                none.append(self._none_row(item))
-                continue
-            shared = names.count(name) > 1             # dos originales distintos que se llaman igual
-            clear = len(paths) == 1 and not shared and not tl.repeats_in(item, paths[0])
-            choice = batch["touched"].get(stored)
-            if choice is None or (choice and choice not in paths):
-                choice = paths[0] if clear else ""
-            batch["selected"][stored] = choice
-            row = self._item_row(item, paths, choice, shared)
-            (sure if clear else doubtful).append(row)
+        batch["selected"], batch["groups"] = {}, {}
+        # El orden de las filas: primero lo que pide decidir.
+        built = {"doubtful": [], "manual": [], "sure": [], "none": []}
+        for item in batch["items"]:
+            group, row = self._row_for(item)
+            built[group].append((item["stored"], row))
+        ordered = [pair for rows in built.values() for pair in rows]
+        batch["order"] = [stored for stored, _row in ordered]
+        batch["rows"].controls = [row for _stored, row in ordered]
+        self._show_counts()
+        self._show_folders()
+        self._refresh_apply()
+        _upd(batch["rows"])
+
+    def _row_for(self, item):
+        """(grupo, fila) de un original; deja anotado qué está elegido para él."""
+        batch = self.batch
+        stored = item["stored"]
+        found = batch["candidates"].get(stored, [])
+        manual = batch["manual"].get(stored)
+        # Lo elegido a mano va el primero y no se repite si además se ha encontrado por su nombre.
+        paths = [manual] + [p for p in found if not _same(p, manual)] if manual else list(found)
+        shared = batch["names"].count(_file_name(stored).casefold()) > 1    # dos originales se llaman igual
+        clear = not manual and len(paths) == 1 and not shared and not tl.repeats_in(item, paths[0])
+        group = "manual" if manual else "none" if not paths else "sure" if clear else "doubtful"
+        batch["groups"][stored] = group
+        if not paths:
+            batch["selected"].pop(stored, None)
+            return group, self._none_row(item)
+        choice = batch["touched"].get(stored)
+        if choice is None or (choice and choice not in paths):
+            choice = paths[0] if clear else ""
+        batch["selected"][stored] = choice
+        return group, self._item_row(item, paths, choice, shared, len(found) > MAX_CANDIDATES)
+
+    def _show_counts(self):
+        groups = list(self.batch["groups"].values())
+        sure, doubtful = groups.count("sure"), groups.count("doubtful")
+        manual, none = groups.count("manual"), groups.count("none")
         counts = []
         if sure:
-            counts.append(i18n.t("relocate.count_sure", n=len(sure)))
+            counts.append(i18n.t("relocate.count_sure", n=sure))
         if doubtful:
-            counts.append(i18n.t("relocate.count_doubtful", n=len(doubtful)))
+            counts.append(i18n.t("relocate.count_doubtful", n=doubtful))
+        if manual:
+            counts.append(i18n.t("relocate.count_manual", n=manual))
         if none:
-            counts.append(i18n.t("relocate.count_none", n=len(none)))
-        batch["status"].value = " · ".join(counts)
-        batch["rows"].controls = doubtful + sure + none        # primero lo que pide decidir
+            counts.append(i18n.t("relocate.count_none", n=none))
+        self.batch["status"].value = " · ".join(counts)
+        _upd(self.batch["status"])
+
+    def _show_folders(self):
+        """Por cada carpeta añadida, cuántos originales aparecen en ella, aunque sea ninguno."""
+        batch = self.batch
+        lines = []
+        for folder in batch["extra"]:
+            found = sum(1 for paths in batch["candidates"].values()
+                        if any(ds.is_inside(path, folder) for path in paths))
+            lines.append(i18n.t("relocate.in_folder", folder=folder, found=found, total=len(batch["items"])))
+        batch["folders_text"].value = "\n".join(lines)
+        batch["folders_text"].visible = bool(lines)
+        _upd(batch["folders_text"])
+
+    # ---- elegir a mano el archivo de un original
+    def pick_for(self, stored):
+        if self.batch is None:
+            return
+        self.batch["picking"] = stored
+        self.pick_file(self._start_folder(stored))
+
+    def _start_folder(self, stored):
+        """Dónde empieza el selector: la última carpeta añadida, la antigua o la de la biblioteca."""
+        old = os.path.dirname(ds.expected_path(stored))
+        for folder in self.batch["extra"][::-1] + [old] + self.folders()[::-1]:
+            if folder and os.path.isdir(folder):
+                return folder
+        return ""
+
+    def _picked_in_batch(self, stored, path):
+        batch = self.batch
+        batch["picking"] = None
+        # Si es uno de los encontrados, se usa la misma ruta que ya se estaba enseñando.
+        path = next((p for p in batch["candidates"].get(stored, []) if _same(p, path)), path)
+        batch["manual"][stored] = batch["touched"][stored] = path
+        if batch["searching"]:
+            return                                    # al terminar la búsqueda se pinta
+        # Solo se rehace su fila, en el mismo sitio: así no se pierde de vista.
+        item = next(i for i in batch["items"] if i["stored"] == stored)
+        _group, row = self._row_for(item)
+        batch["rows"].controls[batch["order"].index(stored)] = row
+        self._show_counts()
         self._refresh_apply()
-        _upd(batch["status"], batch["rows"])
+        _upd(batch["rows"])
 
     def _box(self, controls):
         return ft.Container(ft.Column(controls, spacing=3, tight=True), padding=8,
@@ -340,18 +425,25 @@ class Relocator:
                 self._text(i18n.t("relocate.before", path=ds.expected_path(item["stored"])), size=11),
                 self._text(i18n.t("relocate.affects", names=self._names(item["playlists"])), size=11)]
 
+    def _pick_button(self, stored):
+        return ft.TextButton(text=i18n.t("relocate.pick_row"), icon=ft.Icons.FOLDER_OPEN,
+                             on_click=lambda e: self.pick_for(stored))
+
     def _none_row(self, item):
-        return self._box(self._heading(item) + [self._text(i18n.t("relocate.no_match"),
-                                                          color=self.theme["danger"])])
+        return self._box(self._heading(item) + [
+            self._text(i18n.t("relocate.no_match"), color=self.theme["danger"]),
+            self._pick_button(item["stored"])])
 
     def _warnings(self, item, path):
+        warnings = []
+        if not tl.same_file_name(item["stored"], path):      # solo puede pasar eligiéndolo a mano
+            warnings.append(i18n.t("relocate.other_name"))
         repeated = tl.repeats_in(item, path)
-        if not repeated:
-            return []
-        return [self._text(i18n.t("relocate.would_repeat", names=self._names(repeated)),
-                           color=self.theme["warn"], size=11)]
+        if repeated:
+            warnings.append(i18n.t("relocate.would_repeat", names=self._names(repeated)))
+        return [self._text(warning, color=self.theme["warn"], size=11) for warning in warnings]
 
-    def _item_row(self, item, paths, choice, shared):
+    def _item_row(self, item, paths, choice, shared, truncated):
         stored = item["stored"]
         lines = self._heading(item)
         if shared:
@@ -365,8 +457,8 @@ class Relocator:
                         expand=True),
             ], vertical_alignment=ft.CrossAxisAlignment.CENTER))
             lines += self._warnings(item, path)
-            return self._box(lines)
-        if len(paths) > MAX_CANDIDATES:
+            return self._box(lines + [self._pick_button(stored)])
+        if truncated:
             lines.append(self._text(i18n.t("relocate.too_many", limit=MAX_CANDIDATES), size=11))
         options = [ft.Radio(value=_NONE, label=i18n.t("relocate.leave"))]
         for path in paths[:MAX_CANDIDATES]:
@@ -378,7 +470,7 @@ class Relocator:
             value=choice or _NONE, content=ft.Column(options, spacing=0, tight=True),
             on_change=lambda ev: self._choose(stored, "" if ev.control.value == _NONE
                                               else ev.control.value)))
-        return self._box(lines)
+        return self._box(lines + [self._pick_button(stored)])
 
     def _choose(self, stored, path):
         if self.batch is None:
@@ -405,7 +497,7 @@ class Relocator:
             return
         self.cancel()
         available = [(old, path) for old, path in chosen if os.path.isfile(path)]
-        changed = tl.relocate_many(self.cfg, available)
+        changed = tl.relocate_many(self.cfg, available, self.read_info)
         if changed:
             ds.save_data()
         messages = [i18n.t("relocate.all_done", n=changed)]

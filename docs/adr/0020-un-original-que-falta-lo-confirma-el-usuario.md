@@ -25,6 +25,11 @@ mientras Gig Sync lo daba por perdido (ADR 0018). El catálogo, que reconocerá 
   la biblioteca. **Viene marcado solo lo que no ofrece dudas:** una única coincidencia, que no dispute otro original
   con el mismo nombre y que no deje el archivo repetido en una lista. Lo demás lo decide el usuario. No cambia nada
   hasta «Aplicar», que es la confirmación, y lo que el usuario haya marcado o quitado se respeta al ampliar la búsqueda.
+- **En la revisión, cada original tiene «Elegir archivo…»** (también los que no aparecen). Al probar «Buscar en otra
+  carpeta…», el autor vio que el selector de carpetas de Windows no enseña los archivos, así que no podía saber si su
+  tema estaba ahí; en Flet 0.25.0 ese selector solo admite el título y la carpeta inicial. El selector de archivos sí
+  los enseña y deja elegir un tema renombrado. Lo elegido queda marcado y se aplica con el resto. Además, por cada
+  carpeta añadida se dice cuántos originales aparecen en ella por su nombre, aunque sean cero.
 - **Tracklist deja de buscar por nombre:** las dos pantallas usan la misma regla. Las rutas antiguas que contienen
   `/Proyectos/` se siguen reconociendo.
 - La ruta cambia en **todas** las tracklists que usaban ese original.
@@ -39,6 +44,9 @@ mientras Gig Sync lo daba por perdido (ADR 0018). El catálogo, que reconocerá 
   reproduciendo o exportando otro tema y las dos pantallas seguirían sin coincidir.
 - **Aceptar sin preguntar el único archivo con el mismo nombre:** el nombre no dice que sea la misma canción
   (`beat.mp3`, `intro.mp3`). En «Buscar todos» viene marcado, pero se ve y se confirma antes de guardar.
+- **Cambiar el selector de carpetas por «elige una canción de la carpeta»:** enseña los archivos, pero no sirve cuando
+  la carpeta de arriba solo tiene subcarpetas, y la canción que se pulsa no tiene por qué ser la que se busca.
+- **Un explorador de carpetas propio dentro de la app:** mucho trabajo para repetir lo que ya hace el del sistema.
 - **Solo de uno en uno** (la primera versión): con muchas canciones obliga a varios clics y a un recorrido de las
   carpetas por cada una.
 - **Pasar `Proyectos/` a `Música\ArtistOS\`, junto a la biblioteca, para buscar ahí:** lo propuso el autor al probarlo.
@@ -52,7 +60,8 @@ mientras Gig Sync lo daba por perdido (ADR 0018). El catálogo, que reconocerá 
 - Un tema que hasta ahora sonaba gracias a la búsqueda por nombre aparece como no encontrado hasta que se confirme.
 - Con el mismo nombre, la app no puede saber si es el mismo audio: se conservan BPM y tonalidad que podrían no ser los
   suyos. Por eso se pide confirmación.
-- «Buscar todos» solo encuentra por nombre: lo renombrado hay que enlazarlo de uno en uno.
+- «Buscar todos» solo encuentra por nombre: lo renombrado hay que elegirlo a mano, tema a tema, con las mismas reglas
+  que de uno en uno (con otro nombre, los datos se leen del archivo).
 - Con una biblioteca inventada de 5.000 archivos vacíos en 200 carpetas del disco del PC y 300 originales perdidos, la
   búsqueda conjunta tardó 0,16 s, y la pantalla se montó en 0,39 s **sin contar el dibujo en la ventana**. No dice nada
   de un disco externo, una unidad de red o la música real.

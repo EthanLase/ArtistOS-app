@@ -172,18 +172,21 @@ def relocate(cfg, old, new_path, info):
     return len(found)
 
 
-def relocate_many(cfg, changes):
-    """Varios `(ruta guardada, ruta nueva)` a la vez, solo entre archivos del mismo nombre.
+def relocate_many(cfg, changes, read_info=None):
+    """Varios `(ruta guardada, ruta nueva)` a la vez, con las mismas reglas que relocate.
 
-    Devuelve cuántos originales se han cambiado.
+    `read_info(ruta)` lee los datos de un archivo y solo se usa con los que cambian de nombre; sin él,
+    esos no se admiten. Devuelve cuántos originales se han cambiado.
     """
-    if not all(same_file_name(old, new) for old, new in changes):
-        raise ValueError("relocate_many solo enlaza archivos con el mismo nombre")
+    if read_info is None and not all(same_file_name(old, new) for old, new in changes):
+        raise ValueError("Para cambiar de nombre hace falta leer el archivo nuevo")
     index = _index(cfg)                       # antes de cambiar nada: los antiguos faltan, los nuevos no
-    found = [(index.get(_original_key(old), []), old, new) for old, new in changes]
-    for uses, old, new in found:
-        _move(cfg, uses, old, new, {})
-    return sum(1 for uses, _old, _new in found if uses)
+    # Todo se lee antes de tocar la primera entrada: si algo falla, no queda un cambio a medias.
+    found = [(index.get(_original_key(old), []), old, new,
+              {} if same_file_name(old, new) else read_info(new)) for old, new in changes]
+    for uses, old, new, info in found:
+        _move(cfg, uses, old, new, info)
+    return sum(1 for uses, _old, _new, _info in found if uses)
 
 
 def _move(cfg, found, old, new_path, info):

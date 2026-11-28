@@ -174,11 +174,32 @@ class MissingTests(unittest.TestCase):
         self.assertEqual(self.cfg["analysis"][ds.to_stored_path(one)], {"bpm": 90})
         self.assertEqual(tl.missing_originals(self.cfg), [])
 
-    def test_a_la_vez_solo_con_el_mismo_nombre(self):
+    def test_otro_nombre_sin_poder_leer_el_archivo_no_se_admite(self):
         good, bad = self.file("despues", "uno.mp3"), self.file("despues", "otro.mp3")
         with self.assertRaises(ValueError):
             tl.relocate_many(self.cfg, [(self.gone, good), (self.other, bad)])
         self.assertEqual(self.cfg["playlists"][0]["tracks"][0]["path"], self.gone)   # no cambia ninguno
+
+    def test_a_la_vez_con_otro_nombre_lee_solo_ese_archivo(self):
+        good, renamed = self.file("despues", "uno.mp3"), self.file("despues", "otro.mp3")
+        read = []
+
+        def read_info(path):
+            read.append(path)
+            return {"title": "Leído", "artist": "", "album": "", "genre": "", "duration": 3.0,
+                    "bpm": "", "key": ""}
+        self.assertEqual(tl.relocate_many(self.cfg, [(self.gone, good), (self.other, renamed)], read_info), 2)
+        tracks = self.cfg["playlists"][0]["tracks"]
+        self.assertEqual((tracks[0]["title"], tracks[0]["path"]), ("t", ds.to_stored_path(good)))
+        self.assertEqual((tracks[2]["title"], tracks[2]["path"]), ("Leído", ds.to_stored_path(renamed)))
+        self.assertEqual(read, [renamed])
+
+    def test_si_falla_al_leer_no_queda_nada_a_medias(self):
+        good, renamed = self.file("despues", "uno.mp3"), self.file("despues", "otro.mp3")
+        with self.assertRaises(OSError):
+            tl.relocate_many(self.cfg, [(self.gone, good), (self.other, renamed)],
+                             mock.Mock(side_effect=OSError("ilegible")))
+        self.assertEqual(self.cfg["playlists"][0]["tracks"][0]["path"], self.gone)
 
     def test_lo_que_nadie_usa_no_cuenta(self):
         self.assertEqual(tl.relocate_many(self.cfg, [("no/esta/sigue.mp3", self.here)]), 0)
