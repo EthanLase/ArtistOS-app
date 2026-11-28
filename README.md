@@ -19,7 +19,7 @@ Un único código que corre en **escritorio (Windows)** y empaquetado como **APK
 | Módulo | Para qué |
 |---|---|
 | **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, metrónomo, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
-| **LaSelecta** | Biblioteca de beats, análisis de BPM y tonalidad, descargas de YouTube y SoundCloud, y tracklists. Un enlace de Spotify no se descarga: se buscan versiones en YouTube y eliges tú (ver [Limitaciones](#limitaciones-conocidas)). |
+| **LaSelecta** | Biblioteca de beats, análisis de BPM y tonalidad, descargas de YouTube y SoundCloud, tracklists (los archivos movidos se buscan por su nombre, todos a la vez o de uno en uno, y se confirman antes de guardar) y copia comprobada a un USB. Un enlace de Spotify no se descarga: se buscan versiones en YouTube y eliges tú (ver [Limitaciones](#limitaciones-conocidas)). |
 | **StagePass** | Bolos, caché y gastos. |
 | **Balance** | Finanzas vinculadas a los bolos. |
 | **Roster** | CRM de contactos; los contactos se pueden vincular a bolos y a proyectos. |
@@ -82,7 +82,7 @@ Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos e
 venv\Scripts\python.exe -m unittest modules.test_player
 ```
 
-Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_usb_copy` y `test_gig_sync`. Solo necesitan la librería estándar.
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_relocate`, `test_usb_copy` y `test_gig_sync`. Solo necesitan la librería estándar.
 
 ## Ingeniería: CI y releases
 
@@ -90,7 +90,7 @@ Todo cambio entra por **rama y pull request**; `main` no recibe commits directos
 
 | Qué | Cómo |
 |---|---|
-| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 19 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check` + importación de todos los módulos con el Flet real). |
+| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 20 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check` + importación de todos los módulos con el Flet real). |
 | **Dependencias** | `requirements*.lock.txt` fijan versión y hash de cada paquete, generados con `uv pip compile --universal`. No se editan a mano. |
 | **Versión** | Un único sitio: `project.version` en [pyproject.toml](pyproject.toml). El CI falla si no es `X.Y.Z` o si [CHANGELOG.md](CHANGELOG.md) no tiene su sección. |
 | **Changelog** | Generado con [git-cliff](https://git-cliff.org) a partir de commits convencionales (`feat(...)`, `fix(...)`). |

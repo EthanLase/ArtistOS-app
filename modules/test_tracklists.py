@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -43,6 +44,145 @@ class MetaTests(unittest.TestCase):
         playlist = {"id": "pl", "name": "Set", "tracks": [old]}
         tl.add_tracks(playlist, [track("b.mp3", artist="Ana")])
         self.assertEqual(old["artist"], "Desconocido")
+
+
+class RelocateTests(unittest.TestCase):
+    def setUp(self):
+        base = tempfile.mkdtemp(dir=TMP)
+        self.old = os.path.join(base, "antes", "tema.mp3").replace("\\", "/")
+        self.moved = os.path.join(base, "despues", "tema.mp3")
+        self.renamed = os.path.join(base, "despues", "otro.mp3")
+        self.cfg = {"analysis": {self.old: {"bpm": 90, "key": "Am", "duration": 12.0}}, "playlists": [
+            {"id": "1", "name": "Sábado", "tracks": [self.entry(self.old), self.entry("otra/cosa.mp3")]},
+            {"id": "2", "name": "Domingo", "tracks": [self.entry(self.old)]},
+            {"id": "3", "name": "Sin él", "tracks": [self.entry("otra/cosa.mp3")]}]}
+
+    def entry(self, path):
+        return {"path": path, "title": "Mío", "artist": "Ana", "album": "Disco", "genre": "Rap",
+                "duration": 12.0, "bpm": "90", "key": "Am"}
+
+    def tracks(self, i):
+        return self.cfg["playlists"][i]["tracks"]
+
+    def test_dice_en_que_listas_esta(self):
+        self.assertEqual(tl.playlists_using(self.cfg, self.old), ["Sábado", "Domingo"])
+        self.assertEqual(tl.playlists_using(self.cfg, "no/esta.mp3"), [])
+        self.assertEqual(tl.playlists_using(self.cfg, ""), [])
+
+    def test_con_el_mismo_nombre_conserva_datos_y_analisis(self):
+        self.assertEqual(tl.relocate(self.cfg, self.old, self.moved, {}), 2)
+        new = ds.to_stored_path(self.moved)
+        for entry in (self.tracks(0)[0], self.tracks(1)[0]):
+            self.assertEqual(entry, self.entry(new))
+        self.assertEqual(self.tracks(0)[1], self.entry("otra/cosa.mp3"))
+        self.assertEqual(self.tracks(2), [self.entry("otra/cosa.mp3")])
+        self.assertEqual(self.cfg["analysis"][new], self.cfg["analysis"][self.old])    # no se pierde
+        self.assertIsNot(self.cfg["analysis"][new], self.cfg["analysis"][self.old])
+
+    def test_no_pisa_el_analisis_de_la_ruta_nueva(self):
+        new = ds.to_stored_path(self.moved)
+        self.cfg["analysis"][new] = {"bpm": 140, "key": "Cm"}
+        tl.relocate(self.cfg, self.old, self.moved, {})
+        self.assertEqual(self.cfg["analysis"][new], {"bpm": 140, "key": "Cm"})
+
+    def test_solo_cambian_las_mayusculas_del_nombre(self):
+        self.assertTrue(tl.same_file_name(self.old, self.moved.replace("tema.mp3", "TEMA.MP3")))
+        self.assertTrue(tl.same_file_name("C:\\a\\tema.mp3", "D:/b/tema.mp3"))
+        self.assertFalse(tl.same_file_name(self.old, self.renamed))
+
+    def test_con_otro_nombre_manda_el_archivo_elegido(self):
+        info = {"title": "Otro", "artist": "Desconocido", "album": "", "genre": "", "duration": 7.0,
+                "bpm": "", "key": ""}
+        self.assertEqual(tl.relocate(self.cfg, self.old, self.renamed, info), 2)
+        self.assertEqual(self.tracks(1)[0], {
+            "path": ds.to_stored_path(self.renamed), "title": "Otro", "artist": "", "album": "",
+            "genre": "", "duration": 7.0, "bpm": "", "key": ""})
+        self.assertNotIn(ds.to_stored_path(self.renamed), self.cfg["analysis"])    # no se hereda
+        self.assertIn(self.old, self.cfg["analysis"])
+
+    def test_dentro_de_proyectos_se_guarda_relativa(self):
+        tl.relocate(self.cfg, self.old, os.path.join(ds.MUSIC_DIR, "Album", "tema.mp3"), {})
+        self.assertEqual(self.tracks(1)[0]["path"], "Album/tema.mp3")
+
+    def test_la_misma_ruta_escrita_de_otra_forma_tambien_cambia(self):
+        self.tracks(1)[0]["path"] = self.old.replace("/tema.mp3", "/./tema.mp3")
+        self.assertEqual(tl.relocate(self.cfg, self.old, self.moved, {}), 2)
+
+    def test_avisa_de_las_listas_donde_quedaria_repetido_sin_borrar_nada(self):
+        self.tracks(1).append(self.entry(ds.to_stored_path(self.moved)))
+        self.tracks(2).append(self.entry(ds.to_stored_path(self.moved)))    # no usa el antiguo
+        self.assertEqual(tl.playlists_that_would_repeat(self.cfg, self.old, self.moved), ["Domingo"])
+        self.assertEqual(tl.playlists_that_would_repeat(self.cfg, self.old, self.renamed), [])
+        tl.relocate(self.cfg, self.old, self.moved, {})
+        self.assertEqual(len(self.tracks(1)), 2)
+
+    def test_elegir_la_misma_ruta_no_cuenta_como_repetido(self):
+        self.assertEqual(tl.playlists_that_would_repeat(self.cfg, self.old, self.old), [])
+
+    def test_una_ruta_que_nadie_usa_no_toca_nada(self):
+        self.assertEqual(tl.relocate(self.cfg, "no/esta/tema.mp3", self.moved, {}), 0)
+        self.assertEqual(list(self.cfg["analysis"]), [self.old])
+
+
+class MissingTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        self.here = self.file("sigue.mp3")
+        self.gone = os.path.join(self.dir, "antes", "uno.mp3").replace(os.sep, "/")
+        self.other = os.path.join(self.dir, "antes", "dos.mp3").replace(os.sep, "/")
+        self.cfg = {"analysis": {self.gone: {"bpm": 90}}, "playlists": [
+            self.playlist("1", "Sábado", self.gone, ds.to_stored_path(self.here), self.other, ""),
+            self.playlist("2", "Domingo", self.gone)]}
+
+    def file(self, *parts):
+        path = os.path.join(self.dir, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(b"x")
+        return path
+
+    def playlist(self, pid, name, *paths):
+        return {"id": pid, "name": name, "tracks": [{"path": p, "title": "t"} for p in paths]}
+
+    def test_cada_original_que_falta_sale_una_vez(self):
+        missing = tl.missing_originals(self.cfg)
+        self.assertEqual([(m["stored"], m["playlists"]) for m in missing],
+                         [(self.gone, ["Sábado", "Domingo"]), (self.other, ["Sábado"])])
+
+    def test_las_rutas_repetidas_no_se_vuelven_a_mirar(self):
+        self.cfg["playlists"] = [self.playlist(str(i), str(i), self.gone, self.other) for i in range(50)]
+        calls = []
+        real = ds.expected_path
+        with mock.patch.object(ds, "expected_path", lambda p: calls.append(p) or real(p)):
+            tl.missing_originals(self.cfg)
+        self.assertEqual(len(calls), 4)                 # dos rutas: la clave y si está
+
+    def test_dice_donde_quedaria_repetido(self):
+        new = self.file("despues", "uno.mp3")
+        self.cfg["playlists"][1]["tracks"].append({"path": ds.to_stored_path(new)})
+        original = tl.missing_originals(self.cfg)[0]
+        self.assertEqual(tl.repeats_in(original, new), ["Domingo"])
+        self.assertEqual(tl.repeats_in(original, self.here), ["Sábado"])
+        self.assertEqual(tl.repeats_in(original, self.file("libre", "uno.mp3")), [])
+
+    def test_varios_a_la_vez(self):
+        one, two = self.file("despues", "uno.mp3"), self.file("despues", "dos.mp3")
+        self.assertEqual(tl.relocate_many(self.cfg, [(self.gone, one), (self.other, two)]), 2)
+        self.assertEqual([e["path"] for e in self.cfg["playlists"][0]["tracks"]],
+                         [ds.to_stored_path(one), ds.to_stored_path(self.here), ds.to_stored_path(two), ""])
+        self.assertEqual(self.cfg["playlists"][1]["tracks"][0]["path"], ds.to_stored_path(one))
+        self.assertEqual(self.cfg["analysis"][ds.to_stored_path(one)], {"bpm": 90})
+        self.assertEqual(tl.missing_originals(self.cfg), [])
+
+    def test_a_la_vez_solo_con_el_mismo_nombre(self):
+        good, bad = self.file("despues", "uno.mp3"), self.file("despues", "otro.mp3")
+        with self.assertRaises(ValueError):
+            tl.relocate_many(self.cfg, [(self.gone, good), (self.other, bad)])
+        self.assertEqual(self.cfg["playlists"][0]["tracks"][0]["path"], self.gone)   # no cambia ninguno
+
+    def test_lo_que_nadie_usa_no_cuenta(self):
+        self.assertEqual(tl.relocate_many(self.cfg, [("no/esta/sigue.mp3", self.here)]), 0)
+        self.assertEqual(tl.relocate_many(self.cfg, []), 0)
 
 
 class ExportTests(unittest.TestCase):

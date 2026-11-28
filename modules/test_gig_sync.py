@@ -79,7 +79,7 @@ class Base(unittest.TestCase):
         stored = stored or os.path.join(self.pc, name).replace("\\", "/")
         self.entries.append({"path": stored, "title": os.path.splitext(os.path.basename(name))[0]})
 
-    def tab(self, tracks_of=None):
+    def tab(self, tracks_of=None, find_original=None, **kw):
         playlist = {"id": "pl", "name": "Set", "tracks": self.entries}
 
         def default_tracks(p):
@@ -88,7 +88,7 @@ class Base(unittest.TestCase):
         tab = gig_sync.GigSyncTab(
             None, Theme(), self.cfg, playlists=lambda: [playlist], playlist=lambda pid: playlist,
             tracks_of=tracks_of or default_tracks, artist_label=lambda a: a or "Desconocido",
-            pill=pill, pick_destination=lambda e: None)
+            pill=pill, pick_destination=lambda e: None, find_original=find_original, **kw)
         tab.refresh_playlists()
         tab.render()
         return tab
@@ -282,6 +282,80 @@ class SyncTests(Base):
         fractions = [f for _t, f in seen]
         self.assertEqual(max(fractions), 1)
         self.assertLessEqual(len(seen), 110, "un refresco por cada trozo sería demasiado")
+
+
+class FindOriginalTests(Base):
+    """«Buscar archivo» en los originales que faltan."""
+
+    @staticmethod
+    def find_buttons(tab):
+        return [[line for line in row.content.controls[0].controls if line.text == "Buscar archivo"]
+                for row in tab.list.controls]
+
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.add("esta.mp3")
+        self.add("perdido.mp3", exists=False, stored="Album/perdido.mp3")
+        self.entries.append({"path": "", "title": "sin ruta"})
+
+    def test_solo_en_los_que_faltan_y_con_ruta(self):
+        tab = self.tab(find_original=self.asked.append)
+        for stage in (lambda: None, tab.check, tab.sync):      # revisión rápida, comparada y copiada
+            stage()
+            buttons = self.find_buttons(tab)
+            self.assertEqual([len(b) for b in buttons], [0, 1, 0])
+        buttons[1][0].on_click(None)
+        self.assertEqual(self.asked, ["Album/perdido.mp3"])     # la ruta tal como está guardada
+
+    def test_sin_quien_busque_no_hay_boton(self):
+        self.assertEqual([len(b) for b in self.find_buttons(self.tab())], [0, 0, 0])
+
+    def test_durante_una_copia_no_hace_nada(self):
+        tab = self.tab(find_original=self.asked.append)
+        button = self.find_buttons(tab)[1][0]
+        self.run_now = False
+        tab.sync()
+        button.on_click(None)
+        self.assertEqual(self.asked, [])
+        self.jobs.pop()()
+
+
+class FindAllTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.count, self.asked = 3, []
+        self.add("a.mp3")
+
+    def build(self):
+        return self.tab(find_all=lambda: self.asked.append(True), missing_count=lambda: self.count)
+
+    def test_se_ensena_con_la_cuenta_de_todas_las_listas(self):
+        tab = self.build()
+        self.assertTrue(tab.find_all_button.visible)
+        self.assertEqual(tab.find_all_button.text, "Buscar todos los que faltan (3)")
+        tab.find_all_button.on_click(None)
+        self.assertEqual(self.asked, [True])
+        self.count = 0
+        tab.render()
+        self.assertFalse(tab.find_all_button.visible)
+
+    def test_tambien_sin_destino(self):
+        self.cfg["sync_dest_dir"] = ""
+        self.assertTrue(self.build().find_all_button.visible)
+
+    def test_sin_quien_busque_no_se_ve(self):
+        self.assertFalse(self.tab().find_all_button.visible)
+
+    def test_se_bloquea_durante_una_copia(self):
+        tab = self.build()
+        self.run_now = False
+        tab.sync()
+        self.assertTrue(tab.find_all_button.disabled)
+        tab.find_all_button.on_click(None)
+        self.assertEqual(self.asked, [])
+        self.jobs.pop()()
+        self.assertFalse(tab.find_all_button.disabled)
 
 
 class RunningTests(Base):

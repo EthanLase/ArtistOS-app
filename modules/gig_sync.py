@@ -178,13 +178,16 @@ def copy_summary(result):
 # ----------------------------------------------------------------- pestaña
 class GigSyncTab:
     """La pestaña. `playlist(id)` da la tracklist elegida (o la activa), `tracks_of(playlist)` sus
-    temas con título y artista en el mismo orden, y `pill` es la etiqueta de color de LaSelecta."""
+    temas con título y artista en el mismo orden, y `pill` es la etiqueta de color de LaSelecta.
+    `find_original(ruta_guardada)`, si se da, pone «Buscar archivo» en los originales que faltan, y
+    `find_all()`, un botón para buscar todos mientras `missing_count()` no sea cero."""
 
     def __init__(self, page, theme, cfg, *, playlists, playlist, tracks_of, artist_label, pill,
-                 pick_destination):
+                 pick_destination, find_original=None, find_all=None, missing_count=None):
         self.page, self.theme, self.cfg = page, theme, cfg
         self.playlists, self.playlist, self.tracks_of = playlists, playlist, tracks_of
         self.artist_label, self.pill = artist_label, pill
+        self.find_original, self.find_all, self.missing_count = find_original, find_all, missing_count
         self.running = False
         self.alive = True
         self.cancel_requested = False
@@ -200,6 +203,9 @@ class GigSyncTab:
         self.sync_button = btn(theme, i18n.t("gig.sync"), ft.Icons.SYNC, self.sync, bgcolor=theme["accent"])
         self.cancel_button = btn(theme, i18n.t("gig.cancel"), ft.Icons.CANCEL, self.cancel,
                                  bgcolor=theme["danger"], visible=False)
+        self.find_all_button = btn(theme, i18n.t("relocate.find_all", n=0), ft.Icons.SEARCH, self._find_all,
+                                   bgcolor=theme["neutral_btn"], visible=False,
+                                   tooltip=i18n.t("relocate.find_all_tooltip"))
         self.dest_text = ft.Text("", size=11)
         self.status = ft.Text("", size=12, color=theme["accent"])
         self.bar = ft.ProgressBar(value=0, visible=False, color=theme["accent"])
@@ -212,7 +218,7 @@ class GigSyncTab:
                 ft.Text(i18n.t("gig.description"), size=12, color=secondary),
                 ft.Divider(height=10, color=theme["border_color"]),
                 ft.Row([self.dropdown, self.dest_button, self.check_button, self.sync_button,
-                        self.cancel_button], wrap=True, spacing=8, run_spacing=6),
+                        self.cancel_button, self.find_all_button], wrap=True, spacing=8, run_spacing=6),
                 ft.Row([ft.Text(i18n.t("gig.destination_label"), size=11, weight=ft.FontWeight.BOLD,
                                 color=secondary), self.dest_text], wrap=True),
                 self.status,
@@ -259,7 +265,23 @@ class GigSyncTab:
                                               color=self.theme["text_secondary"]))
         _upd(self.status, self.list)
 
-    def _row(self, track, view):
+    def _find(self, stored):
+        if not self.running:                          # durante una copia no se toca la tracklist
+            self.find_original(stored)
+
+    def _find_all(self, e=None):
+        if not self.running:
+            self.find_all()
+
+    def _update_find_all(self):
+        if not (self.find_all and self.missing_count):
+            return
+        count = self.missing_count()
+        self.find_all_button.text = i18n.t("relocate.find_all", n=count)
+        self.find_all_button.visible = count > 0
+        _upd(self.find_all_button)
+
+    def _row(self, track, view, item):
         text, color, detail = view
         theme = self.theme
         lines = [
@@ -269,6 +291,10 @@ class GigSyncTab:
         ]
         if detail:
             lines.append(ft.Text(detail, size=11, color=theme["text_primary"]))
+        stored = track["stored"]
+        if item.status == usb.MISSING and stored and self.find_original:
+            lines.append(ft.TextButton(text=i18n.t("relocate.find"), icon=ft.Icons.SEARCH,
+                                       on_click=lambda e: self._find(stored)))
         return ft.Container(
             content=ft.Row([ft.Column(lines, spacing=2, expand=True), self.pill(theme, text, theme[color])],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER),
@@ -283,17 +309,19 @@ class GigSyncTab:
         self.list.controls.clear()
         for track, source in zip(tracks, sources):
             item = found[source.key] if source.path else next(unpathed)
-            self.list.controls.append(self._row(track, view_of(item)))
+            self.list.controls.append(self._row(track, view_of(item), item))
         _upd(self.list)
 
     def _collect(self, playlist):
-        tracks = self.tracks_of(playlist)
+        tracks = [dict(track, stored=entry["path"])
+                  for track, entry in zip(self.tracks_of(playlist), playlist["tracks"])]
         return tracks, [source_for(entry["path"]) for entry in playlist["tracks"]]
 
     def render(self, e=None):
         """Revisión rápida. No hace nada mientras se compara o copia."""
         if self.running:
             return
+        self._update_find_all()
         dest = self._destination()
         if not dest:
             self._message(i18n.t("gig.need_destination"), i18n.t("gig.need_destination_hint"))
@@ -342,12 +370,13 @@ class GigSyncTab:
 
     def _set_running(self, running):
         self.running = running
-        for control in (self.dropdown, self.dest_button, self.check_button, self.sync_button):
+        for control in (self.dropdown, self.dest_button, self.check_button, self.sync_button,
+                        self.find_all_button):
             control.disabled = running
         self.cancel_button.visible = running
         self.bar.visible = running
-        _upd(self.dropdown, self.dest_button, self.check_button, self.sync_button, self.cancel_button,
-             self.bar)
+        _upd(self.dropdown, self.dest_button, self.check_button, self.sync_button, self.find_all_button,
+             self.cancel_button, self.bar)
 
     def _start(self, copy):
         if self.running:

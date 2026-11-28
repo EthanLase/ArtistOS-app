@@ -23,6 +23,53 @@ _log = applog.get_logger("i18n")
 ES = {
     "common.unknown_artist": "Desconocido",
 
+    # ---------------- Buscar archivo
+    "relocate.find": "Buscar archivo",
+    "relocate.title": "Buscar archivo",
+    "relocate.expected_at": "Tenía que estar en: {path}",
+    "relocate.searching": "Buscando archivos con el mismo nombre…",
+    "relocate.found": {"one": "{n} archivo con el mismo nombre. Púlsalo si es este:",
+                       "other": "{n} archivos con el mismo nombre. Pulsa el que sea:"},
+    "relocate.too_many": "Hay más de {limit} con el mismo nombre; estos son los primeros:",
+    "relocate.none_found": "No hay ningún archivo con ese nombre en tus carpetas.",
+    "relocate.pick_other": "Elegir otro archivo…",
+    "relocate.picker_title": "Elegir el archivo",
+    "relocate.cancel": "Cancelar",
+    "relocate.confirm_title": "¿Usar este archivo?",
+    "relocate.before": "Antes: {path}",
+    "relocate.after": "Ahora: {path}",
+    "relocate.affects": "Se cambiará en: {names}",
+    "relocate.same_name": "Tiene el mismo nombre: se conservan sus datos y su análisis. Comprueba que es la "
+                          "misma canción; ArtistOS no puede saberlo.",
+    "relocate.other_name": "Tiene otro nombre: los datos se leen de este archivo. Lo que no traiga, como el BPM "
+                           "o la tonalidad, quedará vacío.",
+    "relocate.would_repeat": "Este archivo ya está en: {names}. Quedará repetido; no se borra ninguna entrada.",
+    "relocate.use_this": "Usar este archivo",
+    "relocate.not_audio": "Ese archivo no es de un formato de audio admitido.",
+    "relocate.gone": "Ese archivo ya no está disponible.",
+    "relocate.done": {"one": "Ruta cambiada en {n} tracklist.", "other": "Ruta cambiada en {n} tracklists."},
+
+    "relocate.find_all": "Buscar todos los que faltan ({n})",
+    "relocate.find_all_tooltip": "Busca de una vez los de todas las tracklists",
+    "relocate.all_title": "Buscar los archivos que faltan",
+    "relocate.all_hint": "Se buscan por su nombre. Revisa las rutas: no cambia nada hasta que pulses «{apply}».",
+    "relocate.apply_name": "Aplicar",
+    "relocate.apply": "Aplicar ({n})",
+    "relocate.other_folder": "Buscar en otra carpeta…",
+    "relocate.folder_title": "Otra carpeta donde buscar",
+    "relocate.leave": "No cambiar",
+    "relocate.no_match": "Sin coincidencias: seguirá como no encontrado.",
+    "relocate.shared_name": "Faltan varios originales distintos con este nombre: comprueba cuál es cada uno.",
+    "relocate.same_file_twice": "Has elegido el mismo archivo para varios originales distintos. Comprueba que "
+                                "es correcto.",
+    "relocate.count_sure": {"one": "{n} sin dudas", "other": "{n} sin dudas"},
+    "relocate.count_doubtful": {"one": "{n} para decidir", "other": "{n} para decidir"},
+    "relocate.count_none": {"one": "{n} sin coincidencias", "other": "{n} sin coincidencias"},
+    "relocate.nothing_missing": "No falta ningún archivo.",
+    "relocate.all_done": {"one": "{n} original enlazado.", "other": "{n} originales enlazados."},
+    "relocate.all_gone": {"one": "{n} archivo elegido ya no estaba y no se ha cambiado.",
+                          "other": "{n} archivos elegidos ya no estaban y no se han cambiado."},
+
     # ---------------- Gig Sync
     "gig.title": "Sincronización de directos (Gig Sync)",
     "gig.description": "Copia una tracklist al USB o disco de tus bolos y comprueba que lo copiado coincide.",

@@ -1,11 +1,13 @@
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 import threading
 import time
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -480,6 +482,128 @@ class UnknownMetaTests(unittest.TestCase):
         self.open_tab(2)
         self.assertNotIn("Nombre antiguo", texts(self.tracklist[-1]))
         self.assertIn("Desconocido", texts(self.tracklist[-1]))
+
+
+class MissingOriginalTests(unittest.TestCase):
+    """Un original que falta, en la pantalla entera: se dice que falta y se puede buscar."""
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); GIG_BUTTONS.clear(); CLEANUPS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        self.addCleanup(shutil.rmtree, ds.MUSIC_DIR, True)
+        self.library = tempfile.mkdtemp(dir=TMP)
+        self.dest = tempfile.mkdtemp(dir=TMP)
+        # Hay otro archivo que se llama igual dentro de Proyectos/: no debe usarse sin preguntar.
+        self.other = os.path.join(ds.MUSIC_DIR, "OtraCarpeta", "tema.mp3")
+        os.makedirs(os.path.dirname(self.other))
+        with open(self.other, "wb") as fh:
+            fh.write(b"x")
+        self.entry = {"path": "Album/tema.mp3", "title": "tema", "artist": "Ana", "album": "",
+                      "genre": "", "duration": 0.0, "bpm": "95", "key": "Am"}
+        ds.get_data()["laselecta"] = {
+            "output_dir": self.library, "library_dir": self.library, "sync_dest_dir": self.dest,
+            "active_playlist": "pl", "playlists": [{"id": "pl", "name": "Set", "tracks": [self.entry]}]}
+        ft.FilePickerFileType = fake_flet._Names()
+        self.asked = []
+        self.picker = fake_flet.Ctl(pick_files=lambda **kw: self.asked.append(kw))
+        self.dialogs = []
+        page = Page()
+        page.open, page.close = self.dialogs.append, self.dialogs.remove
+        patches = [mock.patch.object(la.relocate, "_spawn", lambda fn: fn()),
+                   mock.patch.object(la.relocate, "btn", lambda theme, text, icon, on_click, **kw:
+                                     fake_flet.Ctl(text=text, on_click=on_click, **kw)),
+                   mock.patch.object(la.relocate, "snack", lambda page, msg: SNACKS.append(msg))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        view = la.build_laselecta_view(page, self.picker)
+        tabs = self.tabs = view.controls[0].content
+        self.tracklist = tabs.tabs[2].content.content.controls
+        self.sync = tabs.tabs[3].content.content.controls
+        tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=3)))
+
+    def find_button(self, row_column):
+        return next((c for c in row_column.controls if c.text == "Buscar archivo"), None)
+
+    def tracklist_button(self):
+        return self.find_button(self.tracklist[-1].controls[0].content.controls[2])
+
+    def gig_button(self):
+        return self.find_button(self.sync[-1].controls[0].content.controls[0])
+
+    def press(self, label):
+        next(a for a in self.dialogs[-1].actions if a.text == label).on_click(None)
+
+    def test_las_dos_pantallas_dicen_que_falta(self):
+        self.assertTrue(ds.resolve_path(self.entry["path"]))      # por nombre sí aparecería
+        self.assertIn("⚠️ Archivo no encontrado", texts(self.tracklist[-1]))
+        self.assertEqual(texts_of_pills(self.sync[-1]), ["Original no encontrado"])
+        self.assertIsNotNone(self.tracklist_button())
+        self.assertIsNotNone(self.gig_button())
+
+    def test_desde_gig_sync_confirmar_arregla_las_dos(self):
+        self.gig_button().on_click(None)
+        candidate = self.dialogs[-1].content.controls[3].controls[0]
+        self.assertEqual(candidate.content.value, self.other)
+        candidate.on_click(None)
+        self.assertEqual(self.entry["path"], "Album/tema.mp3")     # aún sin confirmar
+        self.press("Usar este archivo")
+        self.assertEqual(self.entry["path"], "OtraCarpeta/tema.mp3")
+        self.assertEqual(self.entry["bpm"], "95")
+        self.assertNotIn("⚠️ Archivo no encontrado", texts(self.tracklist[-1]))
+        self.assertEqual(texts_of_pills(self.sync[-1]), ["Falta en el destino"])
+        self.assertIsNone(self.tracklist_button())
+        self.assertIsNone(self.gig_button())
+        with open(ds.DATA_FILE, encoding="utf-8") as fh:
+            self.assertIn("OtraCarpeta/tema.mp3", fh.read())
+
+    def test_desde_tracklist_con_el_selector(self):
+        new = os.path.join(self.library, "otro nombre.flac")
+        with open(new, "wb") as fh:
+            fh.write(b"x")
+        self.tracklist_button().on_click(None)
+        self.press("Elegir otro archivo…")
+        self.assertEqual(self.asked[0]["file_type"], "CUSTOM")
+        self.assertIn("flac", self.asked[0]["allowed_extensions"])
+        self.picker.on_result(types.SimpleNamespace(path=None, files=None))     # se cierra el selector
+        self.assertEqual(len(self.dialogs), 1)
+        self.picker.on_result(types.SimpleNamespace(path=None, files=[types.SimpleNamespace(path=new)]))
+        self.press("Usar este archivo")
+        self.assertEqual(self.entry["path"], ds.to_stored_path(new))
+        self.assertEqual((self.entry["title"], self.entry["bpm"]), ("otro nombre", ""))
+        self.assertIsNone(self.tracklist_button())
+
+    def test_buscar_todos_desde_tracklist_y_con_otra_carpeta(self):
+        disk = tempfile.mkdtemp(dir=TMP)
+        far = os.path.join(disk, "lejos.mp3")
+        with open(far, "wb") as fh:
+            fh.write(b"x")
+        tracks = ds.get_data()["laselecta"]["playlists"][0]["tracks"]
+        tracks.append(dict(self.entry, path="Album/lejos.mp3"))
+        self.picker.get_directory_path = lambda **kw: self.asked.append(kw)
+        button = BUTTONS["Buscar todos los que faltan (0)"]
+        gig_button = GIG_BUTTONS["Buscar todos los que faltan (0)"]
+        for tab in (2, 3):
+            self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=tab)))
+        for each in (button, gig_button):
+            self.assertEqual((each.text, each.visible), ("Buscar todos los que faltan (2)", True))
+
+        button.on_click(None)
+        apply = self.dialogs[-1].actions[2]
+        self.assertEqual(apply.text, "Aplicar (1)")                    # tema.mp3; lejos.mp3 no aparece
+        self.dialogs[-1].actions[1].on_click(None)                     # otra carpeta
+        self.picker.on_result(types.SimpleNamespace(path=disk, files=None))
+        self.assertEqual(apply.text, "Aplicar (2)")
+        self.assertEqual(ds.get_data()["laselecta"]["library_dir"], self.library)   # no se cambia
+        apply.on_click(None)
+        self.assertEqual([e["path"] for e in tracks], ["OtraCarpeta/tema.mp3", ds.to_stored_path(far)])
+        self.assertFalse(button.visible or gig_button.visible)
+        self.assertEqual(texts_of_pills(self.sync[-1]), ["Falta en el destino"] * 2)
+
+    def test_salir_de_la_vista_cierra_el_buscador(self):
+        self.assertIn(la.relocate.Relocator.close, [getattr(fn, "__func__", None) for fn in CLEANUPS])
 
 
 def la_state_running(test):
