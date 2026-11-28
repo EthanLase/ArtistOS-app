@@ -85,6 +85,126 @@ def remove_entry(playlist, index):
     return False
 
 
+# ----------------------------------------------------------------- originales movidos
+def _original_key(stored):
+    """Para saber si dos rutas guardadas apuntan al mismo original, exista o no."""
+    return os.path.normcase(os.path.normpath(ds.expected_path(stored))) if stored else ""
+
+
+def _index(cfg):
+    """{clave del original: [(tracklist, entrada)]}. Cada ruta distinta se mira en disco una sola vez."""
+    index, keys = {}, {}
+    for playlist in get_playlists(cfg):
+        for entry in playlist["tracks"]:
+            stored = entry.get("path") or ""
+            if stored not in keys:
+                keys[stored] = _original_key(stored)
+            if keys[stored]:
+                index.setdefault(keys[stored], []).append((playlist, entry))
+    return index
+
+
+def _entries_of(cfg, stored):
+    """[(tracklist, entrada)] de todas las entradas que usan ese original."""
+    return _index(cfg).get(_original_key(stored), [])
+
+
+def missing_originals(cfg):
+    """Los originales que no están donde dice su ruta, cada uno una vez y en el orden de las listas.
+
+    [{"stored": ruta guardada, "playlists": [nombres], "contents": [(nombre, claves de esa lista)]}]
+    """
+    index = _index(cfg)
+    contents = {}
+    for key, uses in index.items():
+        for playlist, _entry in uses:
+            contents.setdefault(playlist["id"], set()).add(key)
+    missing = []
+    for uses in index.values():
+        stored = uses[0][1]["path"]
+        if os.path.isfile(ds.expected_path(stored)):
+            continue
+        lists = {playlist["id"]: playlist["name"] for playlist, _entry in uses}
+        missing.append({"stored": stored, "playlists": list(lists.values()),
+                        "contents": [(name, contents[pid]) for pid, name in lists.items()]})
+    return missing
+
+
+def repeats_in(original, new_path):
+    """Como playlists_that_would_repeat, para un elemento de missing_originals y sin volver al disco."""
+    key = _original_key(ds.to_stored_path(new_path))
+    return [name for name, keys in original["contents"] if key in keys]
+
+
+def playlists_using(cfg, stored):
+    """Las tracklists que usan ese original, sin repetir y en su orden."""
+    names = {}
+    for playlist, _entry in _entries_of(cfg, stored):
+        names[playlist["id"]] = playlist["name"]
+    return list(names.values())
+
+
+def playlists_that_would_repeat(cfg, old, new_path):
+    """Las que, al cambiar `old` por `new_path`, tendrían ese archivo en más de una entrada."""
+    new_key = _original_key(ds.to_stored_path(new_path))
+    if new_key == _original_key(old):
+        return []
+    using = {p["id"] for p, _e in _entries_of(cfg, old)}
+    return [p["name"] for p in get_playlists(cfg)
+            if p["id"] in using and any(_original_key(e.get("path")) == new_key for e in p["tracks"])]
+
+
+def same_file_name(old, new_path):
+    def name(path):
+        return os.path.basename(str(path).replace("\\", "/")).casefold()
+    return name(old) == name(new_path)
+
+
+def relocate(cfg, old, new_path, info):
+    """El original guardado como `old` está ahora en `new_path`: lo cambia en todas las tracklists.
+
+    Con el mismo nombre de archivo, cada entrada conserva sus datos y el análisis guardado pasa
+    también a la ruta nueva. Con otro nombre no se hereda nada: manda `info`, lo leído del archivo
+    elegido. No se borra ninguna entrada ni ningún análisis. Devuelve las entradas cambiadas.
+    """
+    found = _entries_of(cfg, old)
+    _move(cfg, found, old, new_path, info)
+    return len(found)
+
+
+def relocate_many(cfg, changes, read_info=None):
+    """Varios `(ruta guardada, ruta nueva)` a la vez, con las mismas reglas que relocate.
+
+    `read_info(ruta)` lee los datos de un archivo y solo se usa con los que cambian de nombre; sin él,
+    esos no se admiten. Devuelve cuántos originales se han cambiado.
+    """
+    if read_info is None and not all(same_file_name(old, new) for old, new in changes):
+        raise ValueError("Para cambiar de nombre hace falta leer el archivo nuevo")
+    index = _index(cfg)                       # antes de cambiar nada: los antiguos faltan, los nuevos no
+    # Todo se lee antes de tocar la primera entrada: si algo falla, no queda un cambio a medias.
+    found = [(index.get(_original_key(old), []), old, new,
+              {} if same_file_name(old, new) else read_info(new)) for old, new in changes]
+    for uses, old, new, info in found:
+        _move(cfg, uses, old, new, info)
+    return sum(1 for uses, _old, _new, _info in found if uses)
+
+
+def _move(cfg, found, old, new_path, info):
+    new_stored = ds.to_stored_path(new_path)
+    keep = same_file_name(old, new_path)
+    if keep and found:
+        analysis = cfg.get("analysis", {})
+        for key in [old] + [e["path"] for _p, e in found]:
+            if key in analysis and new_stored not in analysis:
+                analysis[new_stored] = dict(analysis[key])
+    for _playlist, entry in found:
+        if keep:
+            entry["path"] = new_stored
+        else:
+            entry.clear()
+            entry.update(entry_from_track(dict(info, path=new_path)))
+
+
 def total_duration(entries):
     return sum(float(e.get("duration") or 0) for e in entries)
 

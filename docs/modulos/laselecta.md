@@ -284,5 +284,6 @@ Android fuera de la primera versión.
 - El primer escaneo de una biblioteca grande puede ser lento: no se ha medido.
 - Puede que la lista tenga que cargarse por tandas.
 - `ds.resolve_path` busca como último recurso **por nombre de archivo** dentro de `Proyectos/`: puede devolver otro
-  archivo que se llame igual. Las fichas del catálogo no deben usar ese atajo.
+  archivo que se llame igual. Las fichas del catálogo no deben usar ese atajo. Tracklist y Gig Sync ya no lo usan: lo
+  que falta se enlaza con «Buscar archivo» o «Buscar todos», confirmando (ADR 0020).
 - Durante la transición la app tiene que seguir funcionando al terminar cada tarea.

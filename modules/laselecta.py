@@ -20,6 +20,7 @@ import importlib.util
 import flet as ft
 from modules import data_store as ds
 from modules import gig_sync
+from modules import relocate
 from modules import tracklists as tl
 from modules import spotify_match as sm
 from modules import applog
@@ -536,9 +537,15 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ============================================================ SELECTOR DE CARPETAS
     def on_picker_result(e: ft.FilePickerResultEvent):
+        if pick["mode"] == "relocate":              # elegir un archivo devuelve `files`, no `path`
+            if e.files:
+                relocator.picked(e.files[0].path)
+            return
         if not e.path:
             return
-        if pick["mode"] == "export":
+        if pick["mode"] == "relocate_folder":
+            relocator.add_folder(e.path)
+        elif pick["mode"] == "export":
             ext = export_ctx["ext"]
             dest = e.path if e.path.lower().endswith("." + ext) else f"{e.path}.{ext}"
             do_export(export_ctx["fmt"], dest, export_ctx["tracks"])
@@ -571,6 +578,13 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     def pick_sync_dest(e):
         pick["mode"] = "sync_dest"
         file_picker.get_directory_path(dialog_title="Destino de directo (USB / Disco Externo)")
+
+    def pick_original(folder):
+        pick["mode"] = "relocate"
+        # Lista propia: el filtro «audio» del sistema puede no incluir todos los formatos de la biblioteca.
+        file_picker.pick_files(dialog_title=i18n.t("relocate.picker_title"), initial_directory=folder or None,
+                               file_type=ft.FilePickerFileType.CUSTOM,
+                               allowed_extensions=[ext.lstrip(".") for ext in AUDIO_EXTS])
 
     # ============================================================ REPRODUCTOR GLOBAL
     list_view = ft.ListView(expand=True, spacing=6, padding=4)
@@ -768,12 +782,22 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     pl_dd.on_change = lambda e: (cfg.update(active_playlist=pl_dd.value), ds.save_data(), render_playlist(), gig.render())
 
+    # De todas las tracklists, no solo de la que se está viendo.
+    find_all_btn = btn(theme, i18n.t("relocate.find_all", n=0), ft.Icons.SEARCH,
+                       lambda e: relocator.start_all(), bgcolor=theme["neutral_btn"], visible=False,
+                       tooltip=i18n.t("relocate.find_all_tooltip"))
+
+    def missing_count():
+        return len(tl.missing_originals(cfg))
+
     def runtime_tracks(playlist):
         index = {_cache_key(t["path"]): t for t in lib["tracks"]}
         out = []
         for e in playlist["tracks"]:
             live = index.get(e["path"], {})
-            t = {"path": ds.resolve_path(e["path"]), "file": os.path.basename(e["path"]),
+            # Sin buscar por nombre: otro archivo que se llame igual no es este (ADR 0020).
+            t = {"path": ds.resolve_path(e["path"], by_name=False), "stored": e["path"],
+                 "file": os.path.basename(e["path"]),
                  "title": live.get("title") or e.get("title") or os.path.basename(e["path"]),
                  # Si el tema está en la biblioteca manda ella, aunque no sepa el artista.
                  "artist": tl.clean_meta(live["artist"] if live else e.get("artist")),
@@ -795,6 +819,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if not missing:
             pl_buttons.setdefault(t["path"], []).append(play_b)
         chips = track_chips(theme, t)
+        find = [ft.TextButton(text=i18n.t("relocate.find"), icon=ft.Icons.SEARCH,
+                              on_click=lambda e: relocator.start(t["stored"]))] if missing and desktop else []
 
         def move(delta):
             if tl.move_entry(playlist, i, delta):
@@ -819,6 +845,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                             overflow=ft.TextOverflow.ELLIPSIS,
                             color=theme["danger"] if missing else theme["text_secondary"]),
                     ft.Row(chips, wrap=True, spacing=6, run_spacing=4) if chips else ft.Container(height=0),
+                    *find,
                 ], spacing=2, expand=True),
                 ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=18, disabled=(i == 0), tooltip="Subir",
                               icon_color=theme["text_secondary"], on_click=lambda e: move(-1)),
@@ -848,8 +875,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                                                 size=12, italic=True, color=theme["text_secondary"]))
             for i, t in enumerate(tracks):
                 pl_list.controls.append(playlist_row(i, i == len(tracks) - 1, t, p))
+        if desktop:
+            n = missing_count()
+            find_all_btn.text = i18n.t("relocate.find_all", n=n)
+            find_all_btn.visible = n > 0
         refresh_play_icons()
-        _upd(pl_list, pl_info)
+        _upd(pl_list, pl_info, find_all_btn)
 
     def sync_tracklist_views():
         """Tras cualquier cambio en las tracklists: selector, lista y panel Gig Sync quedan coherentes."""
@@ -1076,13 +1107,36 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
         form_dialog(page, theme, "Añadir a tracklist", [dd, name_in], "Añadir", ok)
 
+    # ============================================================ BUSCAR ARCHIVO (en modules/relocate.py)
+    def pick_original_folder():
+        pick["mode"] = "relocate_folder"
+        file_picker.get_directory_path(dialog_title=i18n.t("relocate.folder_title"))
+
+    def after_relocate(new_paths):
+        def same(path):
+            return os.path.normcase(os.path.normpath(path))
+        new = {same(path) for path in new_paths}
+        moved = [t for t in lib["tracks"] if same(t["path"]) in new]
+        for t in moved:
+            t.update(read_track_info(t["path"], cfg))      # puede haberle llegado el análisis guardado
+        if moved:
+            render_library()
+        sync_tracklist_views()
+
+    relocator = relocate.Relocator(
+        page, theme, cfg, folders=lambda: [ds.MUSIC_DIR, cfg["library_dir"]], extensions=AUDIO_EXTS,
+        read_info=lambda path: read_track_info(path, cfg), pick_file=pick_original,
+        pick_folder=pick_original_folder, on_done=after_relocate)
+
     # ============================================================ GIG SYNC (en modules/gig_sync.py)
     def sync_playlist(pid):
         return tl.find_playlist(cfg, pid) if pid else active_playlist()
 
     gig = gig_sync.GigSyncTab(
         page, theme, cfg, playlists=lambda: tl.get_playlists(cfg), playlist=sync_playlist,
-        tracks_of=runtime_tracks, artist_label=artist_label, pill=pill, pick_destination=pick_sync_dest)
+        tracks_of=runtime_tracks, artist_label=artist_label, pill=pill, pick_destination=pick_sync_dest,
+        find_original=relocator.start if desktop else None,
+        find_all=relocator.start_all if desktop else None, missing_count=missing_count)
 
     # ============================================================ MONTAJE DE VISTAS
     downloads_tab = ft.Container(
@@ -1113,6 +1167,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, add_tracks_dialog, bgcolor=theme["neutral_btn"]),
                 btn(theme, "Reproducir lista", ft.Icons.PLAY_ARROW, lambda e: play_playlist(0, restart=True)),
                 btn(theme, "Exportar", ft.Icons.IOS_SHARE, export_dialog, bgcolor=theme["neutral_btn"]),
+                find_all_btn,
             ], wrap=True, spacing=8, run_spacing=6),
             pl_info, pl_list,
         ], spacing=8), padding=15, expand=True)
@@ -1155,6 +1210,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     register_cleanup(page, lambda: state.update(alive=False))
     register_cleanup(page, gig.close)
+    register_cleanup(page, relocator.close)
 
     return ft.View(
         route="/laselecta", bgcolor=theme["bg_main"], padding=0,
