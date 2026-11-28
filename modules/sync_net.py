@@ -160,9 +160,28 @@ class HostServer:
 
         class Handler(BaseHTTPRequestHandler):
             timeout = REQUEST_TIMEOUT
+            pending = 0                         # bytes del mensaje que quedan por leer
 
             def log_message(self, *args):       # nada de trazas con direcciones ni cabeceras
                 pass
+
+            def _read(self, n):
+                chunk = self.rfile.read(min(n, self.pending))
+                self.pending -= len(chunk)
+                return chunk
+
+            def _discard_pending(self):
+                """Lee y tira lo que falte del mensaje antes de contestar un rechazo. Cerrar una conexión con
+                datos sin leer hace que el sistema la corte, y el otro puede quedarse sin la respuesta (en
+                Windows, WinError 10053). Más de MAX_BODY no se lee."""
+                if self.pending > MAX_BODY:
+                    self.close_connection = True
+                    return
+                try:
+                    while self.pending and self._read(FILE_CHUNK):
+                        pass
+                except OSError:
+                    self.close_connection = True
 
             def _send(self, status, payload):
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -186,7 +205,7 @@ class HostServer:
                     self.close_connection = True
                     raise SyncError(413, "Mensaje demasiado grande")
                 try:
-                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    body = json.loads(self._read(length).decode("utf-8"))
                 except (ValueError, RecursionError):
                     raise SyncError(400, "El mensaje no es un JSON válido") from None
                 if not isinstance(body, dict):
@@ -222,9 +241,13 @@ class HostServer:
                     self.close_connection = True
                     raise SyncError(413, "Archivo demasiado grande")
                 rel = urllib.parse.unquote(self.headers.get(REL_HEADER, ""))
-                return outer.handlers.file_receive(rel, self.headers.get(SHA_HEADER, ""), size, self.rfile.read)
+                return outer.handlers.file_receive(rel, self.headers.get(SHA_HEADER, ""), size, self._read)
 
             def _route(self, method):
+                try:
+                    self.pending = max(int(self.headers.get("Content-Length", "")), 0)
+                except ValueError:
+                    self.pending = 0
                 try:
                     if not is_lan(self.client_address[0]):
                         raise SyncError(403, "Solo se acepta la red local")
@@ -248,6 +271,7 @@ class HostServer:
                         raise SyncError(404, "No existe")
                     self._send(200, result)
                 except SyncError as ex:
+                    self._discard_pending()
                     self._send(ex.status, {"error": ex.message})
                 except Exception:
                     _log.warning("Falló una petición de sincronización", exc_info=True)

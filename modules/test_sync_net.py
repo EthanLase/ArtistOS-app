@@ -85,6 +85,40 @@ class NetTest(unittest.TestCase):
         self.assertEqual(self.status(net.request, LO, self.host.port, "/data", {"x": 1}, token="inventado"), 401)
         self.assertEqual(self.handlers.calls, [])
 
+    def test_un_rechazo_espera_a_que_llegue_el_mensaje_antes_de_contestar(self):
+        """Si el servidor contesta y cierra sin haber leído el mensaje, el sistema puede cortar la conexión y el
+        que llama se queda sin el 401 (visto en Windows en el CI: WinError 10053). Aquí el mensaje sale tarde a
+        propósito, para que no dependa de la suerte."""
+        body = b'{"peer": "dev_X"}'
+        for path, status in (("/data", 401), ("/commit", 401), ("/file/put", 401), ("/no_existe", 404)):
+            with self.subTest(path=path), socket.create_connection((LO, self.host.port), timeout=5) as s:
+                s.sendall(self.head(path, len(body)))
+                s.settimeout(0.3)
+                with self.assertRaises(socket.timeout):     # aún falta el mensaje: ni contesta ni cierra
+                    s.recv(1)
+                s.settimeout(5)
+                s.sendall(body)
+                self.assertEqual(self.reply_status(s), status)
+        self.assertEqual(self.handlers.calls, [])
+
+    def test_un_rechazo_no_espera_un_mensaje_mas_grande_que_el_limite(self):
+        original, net.MAX_BODY = net.MAX_BODY, 100
+        self.addCleanup(setattr, net, "MAX_BODY", original)
+        with socket.create_connection((LO, self.host.port), timeout=5) as s:
+            s.sendall(self.head("/data", 101))              # lo anuncia y no lo manda nunca
+            self.assertEqual(self.reply_status(s), 401)
+
+    @staticmethod
+    def head(path, length):
+        return f"POST {path} HTTP/1.1\r\nHost: {LO}\r\nContent-Length: {length}\r\n\r\n".encode("ascii")
+
+    @staticmethod
+    def reply_status(sock):
+        reply = b""
+        while chunk := sock.recv(4096):
+            reply += chunk
+        return int(reply.split(b" ", 2)[1])
+
     def test_con_el_codigo_correcto_se_obtiene_un_token_que_abre_las_rutas(self):
         token = net.pair(LO, self.host.port, "123456")
         self.assertRegex(token, r"^[0-9a-f]{32}$")
@@ -127,7 +161,8 @@ class NetTest(unittest.TestCase):
         self.assertEqual(self.raw("/data", body, {**auth, "Content-Length": str(len(body))})[0], 400)
         body = b"[1, 2]"
         self.assertEqual(self.raw("/data", body, {**auth, "Content-Length": str(len(body))})[0], 400)
-        self.assertEqual(self.raw("/data", b"{}", {**auth, "Content-Length": "abc"})[0], 411)
+        # Sin cuerpo: con una longitud ilegible no se sabe cuánto habría que leer antes de contestar
+        self.assertEqual(self.raw("/data", b"", {**auth, "Content-Length": "abc"})[0], 411)
         self.assertEqual(self.raw("/no_existe", b"{}", {**auth, "Content-Length": "2"})[0], 404)
         self.assertEqual(self.raw("/data", method="GET")[0], 404)       # /data solo por POST
 
@@ -135,7 +170,7 @@ class NetTest(unittest.TestCase):
         token = net.pair(LO, self.host.port, "123456")
         original, net.MAX_BODY = net.MAX_BODY, 100
         self.addCleanup(setattr, net, "MAX_BODY", original)
-        status, _ = self.raw("/data", b"{}", {net.TOKEN_HEADER: token, "Content-Length": "101"})
+        status, _ = self.raw("/data", b"", {net.TOKEN_HEADER: token, "Content-Length": "101"})
         self.assertEqual(status, 413)
 
     def test_un_error_interno_no_cuenta_detalles(self):
