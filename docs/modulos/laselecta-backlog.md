@@ -82,7 +82,11 @@ Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se ano
 | **Huella** | ¿Cómo calcularla en cada formato de `AUDIO_EXTS` sin `librosa`, para que no cambie al editar etiquetas? | Con archivos generados para la prueba; medir el tiempo por archivo y estimar el primer escaneo |
 | **Lista grande** | ¿Aguanta Flet una lista de miles de filas, o hacen falta tandas? | Datos inventados, en PC y móvil |
 | **Arrastre** | ¿Sirven `Draggable` y `DragTarget` para reordenar sin estorbar al desplazar? | En PC y móvil |
+| **Carpeta en Android** | Con Flet 0.25.0, ¿se puede elegir una carpeta, listar y leer sus audios, y seguir haciéndolo tras cerrar la app? ¿Qué permisos pide? | APK de prueba con **otro identificador**, en el móvil del autor, con archivos generados para la prueba |
 
+- **Carpeta en Android** se añadió el 2026-11-28, al probar el autor la 0.7.0: echa en falta elegir carpeta en la
+  Biblioteca del móvil. Hoy el botón está oculto a propósito fuera del escritorio. La prueba **no mete la función en la
+  primera versión** del catálogo: sirve para decidirlo con datos antes de construir las tareas 8 y 10.
 - **Hecho cuando:** cada pregunta tiene respuesta escrita, con lo medido. Si una falla, se revisa su ADR **antes** de
   seguir.
 
