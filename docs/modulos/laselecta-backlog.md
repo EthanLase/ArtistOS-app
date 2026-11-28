@@ -41,7 +41,7 @@ más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en l
 
 ## Entrega 2: copia segura de Gig Sync
 
-### 2. `feat(usb): copia verificada en un módulo propio`
+### 2. `feat(usb): copia verificada en un módulo propio` — hecha el 2026-11-28
 
 - **Qué:** `modules/usb_copy.py`, sin interfaz: plan de copia (qué falta, qué ya está igual, nombres que chocan,
   originales no encontrados) y copia a un archivo temporal que solo recibe su nombre definitivo tras comprobar tamaño y
@@ -49,11 +49,16 @@ más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en l
 - **Hecho cuando:** `modules/test_usb_copy.py` cubre copia a medias, versión distinta con el mismo nombre (no se pisa),
   dos temas con el mismo nombre de archivo (se copian los dos y repetir no los duplica), original que falta, disco sin
   espacio o desconectado a mitad, y cancelar. Ningún caso deja un archivo a medias con el nombre definitivo.
+- **Añadido al concretarla** (ADR 0018): registro en el destino para actualizar las copias propias y no duplicar un tema.
+  La desconexión y el disco lleno están probados **simulados**.
 
 ### 3. `fix(laselecta): Gig Sync usa la copia verificada`
 
 - **Qué:** la pantalla actual usa el módulo, con progreso, cancelar y una sola copia a la vez. Estados distintos para «sin
-  comprobar», «igual», «falta», «hay otro archivo con ese nombre» y «original no encontrado»; resumen al terminar.
+  comprobar», «igual», «falta», «hay otro archivo con ese nombre» y «original no encontrado»; resumen al terminar, que
+  diga qué se actualizó y qué entró con otro nombre. Un original que falta **no** puede sustituirse por otro del mismo
+  nombre: `ds.resolve_path` lo hace como último recurso y aquí no debe usarse. A `usb_copy` se le pasa la ruta esperada
+  aunque el archivo no esté. Avisar de que hay que expulsar el USB antes de quitarlo.
 - **Hecho cuando:** pruebas de la pantalla con `fake_flet`; **probado por el autor en PC con un USB real**; quitado el
   aviso sobre el verde en CLAUDE.md y en el diseño.
 
