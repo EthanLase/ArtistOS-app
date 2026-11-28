@@ -26,6 +26,7 @@ Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los comm
 
 ### Build y CI
 
+- **release:** el lanzamiento manual sube a una Release en borrador (6c055e5)
 - **release:** con un tag, los archivos van directos a la Release (ba35bb2)
 
 ### Pruebas
