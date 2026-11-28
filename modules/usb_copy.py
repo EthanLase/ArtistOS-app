@@ -129,6 +129,22 @@ class Plan:
     def copy_bytes(self):
         return sum(i.size for i in self.to_copy)
 
+    def space_needed(self):
+        """Hueco libre que hace falta en el destino para copiarlo todo.
+
+        No es la suma sin más: al actualizar una copia, la antigua deja su sitio libre.
+        """
+        used = peak = 0
+        for item in self.to_copy:
+            peak = max(peak, used + item.size)        # el temporal convive con lo que sustituye
+            used += item.size
+            if item.status == UPDATE:
+                try:
+                    used -= os.path.getsize(os.path.join(self.dest, item.target))
+                except OSError:
+                    pass
+        return peak + MIN_FREE if self.to_copy else 0
+
 
 @dataclass
 class Result:
@@ -544,11 +560,12 @@ def _safe_copy(dest, item, progress, cancel):
         _remove_quietly(tmp)                          # pase lo que pase, no queda nada a medias
 
 
-def copy(plan, progress=None, cancel=None):
+def copy(plan, progress=None, cancel=None, on_item=None):
     """Ejecuta un plan. Un tema que falla no para a los demás; sin destino o sin espacio, sí.
 
-    `progress(bytes)` avisa de lo escrito (el total es `plan.copy_bytes`). No lanza por fallos de
-    disco ni al cancelar: todo queda contado en el Result. Un plan se usa una sola vez.
+    `progress(bytes)` avisa de lo escrito (el total es `plan.copy_bytes`) y
+    `on_item(item, número, total)`, de cada archivo que se empieza. No lanza por fallos de disco
+    ni al cancelar: todo queda contado en el Result. Un plan se usa una sola vez.
     """
     result = Result(missing=[i for i in plan.items if i.status == MISSING],
                     failed=[(i, SOURCE_UNREADABLE) for i in plan.items if i.status == UNREADABLE])
@@ -580,6 +597,8 @@ def copy(plan, progress=None, cancel=None):
         try:
             if cancel and cancel():
                 raise Cancelled()
+            if on_item:
+                on_item(item, position + 1, len(queue))
             _safe_copy(plan.dest, item, progress, cancel)
         except Cancelled:
             result.cancelled = True

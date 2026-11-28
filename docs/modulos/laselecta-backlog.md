@@ -52,7 +52,7 @@ más el de resultados). Diseño en [laselecta.md](laselecta.md); decisiones en l
 - **Añadido al concretarla** (ADR 0018): registro en el destino para actualizar las copias propias y no duplicar un tema.
   La desconexión y el disco lleno están probados **simulados**.
 
-### 3. `fix(laselecta): Gig Sync usa la copia verificada`
+### 3. `fix(laselecta): Gig Sync usa la copia verificada` — hecha el 2026-11-28
 
 - **Qué:** la pantalla actual usa el módulo, con progreso, cancelar y una sola copia a la vez. Estados distintos para «sin
   comprobar», «igual», «falta», «hay otro archivo con ese nombre» y «original no encontrado»; resumen al terminar, que

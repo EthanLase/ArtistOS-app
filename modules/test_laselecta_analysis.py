@@ -41,6 +41,15 @@ def btn(theme, text, icon, on_click, **kw):
     return b
 
 
+GIG_BUTTONS = {}
+
+
+def gig_btn(theme, text, icon, on_click, **kw):
+    """Los de Gig Sync van aparte: su «Cancelar» taparía al del análisis."""
+    GIG_BUTTONS[text] = Button(text=text, icon=icon, on_click=on_click, **kw)
+    return GIG_BUTTONS[text]
+
+
 class Theme(dict):
     def __missing__(self, k):
         return "#123456"
@@ -60,6 +69,7 @@ _stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambd
 from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 from modules import laselecta as la  # noqa: E402
+la.gig_sync.btn = gig_btn
 
 
 class Page:
@@ -354,6 +364,11 @@ def texts(control):
     return found
 
 
+def texts_of_pills(list_view):
+    """El texto de la etiqueta de estado de cada fila de Gig Sync."""
+    return [row.content.controls[1].content.value for row in list_view.controls]
+
+
 class UnknownMetaTests(unittest.TestCase):
     """Artista o álbum desconocidos: vacíos en los datos; la palabra solo se ve en pantalla."""
 
@@ -395,6 +410,27 @@ class UnknownMetaTests(unittest.TestCase):
         self.build()
         self.open_tab(3)
         self.assertIn("Desconocido · zeta.mp3", texts(self.sync[-1]))
+
+    def test_gig_sync_conectado_elige_destino_y_copia(self):
+        self.playlist({"path": self.files["Ana - uno.mp3"], "title": "uno", "artist": "Ana", "album": ""})
+        picker = fake_flet.Ctl(get_directory_path=lambda **kw: None)
+        view = la.build_laselecta_view(Page(), picker)
+        sync = view.controls[0].content.tabs[3].content.content.controls
+        dest = tempfile.mkdtemp(dir=TMP)
+        GIG_BUTTONS["Destino USB / Disco"].on_click(None)
+        picker.on_result(types.SimpleNamespace(path=dest))
+        self.assertEqual(ds.get_data()["laselecta"]["sync_dest_dir"], dest)
+        self.assertIn("Falta en el destino", texts_of_pills(sync[-1]))
+        original = la.gig_sync._spawn
+        la.gig_sync._spawn = lambda fn: fn()
+        try:
+            GIG_BUTTONS["Sincronizar tracklist"].on_click(None)
+        finally:
+            la.gig_sync._spawn = original
+        self.assertIn("Ana - uno.mp3", os.listdir(dest))
+        self.assertIn("✔ Copiado", texts_of_pills(sync[-1]))
+        self.assertIn(la.gig_sync.GigSyncTab.close,          # salir de la vista cancela la copia
+                      [getattr(fn, "__func__", None) for fn in CLEANUPS])
 
     def test_leer_un_archivo_sin_datos(self):
         for name in ("zeta.mp3", "Desconocido - viejo.mp3"):
