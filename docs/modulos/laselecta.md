@@ -1,7 +1,7 @@
 # LaSelecta: la biblioteca maestra
 
-> Diseño cerrado el 2026-11-27. **Implementada solo la tarea 1** (base de traducción): lo demás del rediseño no está en
-> el código, que sigue siendo `modules/laselecta.py` y `modules/tracklists.py`. Las tareas están en
+> Diseño cerrado el 2026-11-27. **Implementadas solo las tareas 1 y 2** (base de traducción y lógica de la copia a
+> USB, que ninguna pantalla usa todavía): lo demás del rediseño no está en el código. Las tareas están en
 > [laselecta-backlog.md](laselecta-backlog.md) y las decisiones, en los ADR 0011–0019 de [`docs/adr/`](../adr/).
 >
 > Lo que dice del código actual se comprobó **leyéndolo**, sin ejecutarlo.
@@ -139,6 +139,11 @@ La pantalla se queda como está. Cambia cómo copia. Fallos del código actual:
 Se arreglan 1, 2, 3 y 5: comprobar el contenido, no sobrescribir un archivo distinto, resolver nombres repetidos, avisar
 de lo que se copió, lo que falló y lo que no se encontró, y mostrar progreso, con cancelar y una sola copia a la vez. El punto 4 sería una función nueva y
 queda para después. La lógica va en un módulo propio, sin interfaz.
+
+**Cada tema, una sola copia:** aunque esté en varias tracklists. Para que un tema que cambia no deje dos, el destino
+lleva un registro de las copias que hizo ArtistOS: esas, si nadie las ha modificado, se **actualizan**. Lo demás nunca se
+sobrescribe: la versión nueva entra como «tema (2)». La lógica ya está en `modules/usb_copy.py` (tarea 2); **la pantalla
+aún no la usa**.
 
 **Mientras no esté arreglado, el verde no es de fiar:** hay que reproducir los temas desde el USB.
 

@@ -1,9 +1,10 @@
 # 0018. Gig Sync se mantiene; se rehace su forma de copiar
 
-- **Estado:** aceptada (diseño; sin código todavía)
+- **Estado:** aceptada; la copia está en `modules/usb_copy.py` (tarea 2) y la pantalla aún no la usa (tarea 3). El
+  2026-11-28 se cambió la regla de no sobrescribir: ver más abajo
 - **Fecha:** 2026-11-27
-- **Código relacionado:** `render_sync` y `execute_sync` en `modules/laselecta.py`; `DiskFiles.receive` en
-  `modules/sync_files.py`
+- **Código relacionado:** `modules/usb_copy.py` y `modules/test_usb_copy.py`; `render_sync` y `execute_sync` en
+  `modules/laselecta.py`
 
 ## Contexto
 
@@ -20,7 +21,29 @@ copia a la vez. Hoy casi no se usa, porque no hay bolos.
 - La lógica va en un **módulo propio, sin interfaz y con pruebas**, que servirá igual si la función cambia de sitio.
 - Va al principio del backlog: un «verde» falso puede descubrirse en pleno bolo.
 
+### Registro en el destino (2026-11-28)
+
+Al concretar la tarea 2, el autor planteó que quiere **una sola copia de cada tema** en el USB aunque esté en varias
+tracklists. Copiando a la raíz y comparando el contenido ya era así, salvo en un caso: si el archivo cambia en el PC (al
+editar el género o analizar), la copia anterior ya no es igual y con «no sobrescribir un archivo distinto» habría quedado
+`tema.mp3` y `tema (2).mp3`. El nombre y el contenido no bastan para distinguir «versión nueva» de «otro tema».
+
+**Decisión:** el destino lleva un registro (`.artistos-usb.json`) con las copias que hizo ArtistOS. La regla pasa a ser:
+**solo se sobrescribe una copia que conste en el registro, que siga exactamente como se dejó y cuyo contenido no necesite
+otro original.** Todo lo demás se conserva y la versión nueva entra como «tema (2)».
+
+- Un archivo que ya estaba en el destino no se adopta, aunque sea idéntico: no se puede saber quién lo puso. Incluye las
+  copias hechas por el Gig Sync anterior.
+- Del original se guarda un hash de su ruta, no la ruta, que puede llevar el nombre del usuario. No es cifrado.
+- Hasta que exista el catálogo, un original se reconoce por su ruta: si se mueve **y** cambia, parece nuevo.
+- Sin registro (borrado o dañado) se sigue copiando bien, sin actualizar.
+- El registro sigue anotando las copias que ningún original usa en ese momento, porque su contenido evita duplicados.
+
 ## Alternativas descartadas
+
+- **Sin registro, siempre «tema (2)»:** más simple, pero acumula versiones del mismo tema.
+- **Solo avisar de que el nombre está ocupado:** la versión nueva no llegaría al USB sin resolverlo a mano.
+- **Una carpeta por tracklist:** duplicaría los temas compartidos.
 
 - **Convertirlo en un botón «Copiar a USB» de cada tracklist** (fue la primera recomendación): al compararlo bien, las
   correcciones importantes caben en las dos opciones; esta solo ganaba en orden de la interfaz, y obligaba a rehacer una
@@ -34,3 +57,5 @@ copia a la vez. Hoy casi no se usa, porque no hay bolos.
   «sin comprobar» de «copiado».
 - Dejar la lista en el destino es una función nueva y queda para después.
 - Falta probarlo con un USB real.
+- Releer lo copiado puede leerlo de la memoria del sistema: no garantiza que el USB lo haya guardado.
+- En el destino aparece un archivo más, el registro.
