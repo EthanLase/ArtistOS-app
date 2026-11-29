@@ -1,6 +1,6 @@
 # 0021. La exportación a Serato guarda una parte por disco y no reemplaza sin preguntar
 
-- **Estado:** aceptada e implementada en Tracklist; **sin probar todavía por el autor desde la app**
+- **Estado:** aceptada, implementada en Tracklist y probada por el autor desde la app en su PC
 - **Fecha:** 2026-11-29
 - **Código relacionado:** `modules/serato.py` (formato, plan y escritura), `modules/serato_ui.py` (preguntas y avisos),
   `modules/test_serato.py`
@@ -27,6 +27,12 @@ En el PC del autor (2026-11-29), leyendo sus carpetas `_Serato_` sin modificarla
 Una lista creada con el código de ArtistOS en la raíz de un USB (8 temas, orden no alfabético, nombres con acentos y
 símbolos) se abrió en **Serato DJ Lite** en ese PC: el autor vio los 8 en el mismo orden y la base de Serato del USB no
 marcó ninguno como perdido.
+
+Ya con esta decisión implementada, el autor exportó desde la app una lista de 4 canciones, cambió el orden y volvió a
+exportarla (2026-11-29): la app preguntó antes de reemplazar y el cambio se hizo. Leyendo después sus archivos, la
+copia estaba en `_Serato_\ArtistOS-copias` con las mismas canciones en el orden anterior y las columnas que Serato le
+había añadido; la lista nueva tenía el orden cambiado y no quedaban archivos temporales. No consta que probara
+«Cancelar» ni cómo muestra Serato la lista reemplazada.
 
 ## Decisión
 

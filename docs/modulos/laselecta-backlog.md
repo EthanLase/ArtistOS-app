@@ -137,7 +137,9 @@ en el [ADR 0021](../adr/0021-exportar-a-serato-sin-pisar-listas.md).
 - **Qué:** la exportación a Serato de Tracklist guarda una parte en cada disco y, antes de reemplazar una lista,
   pregunta y guarda una copia. El código de Serato pasa a `modules/serato.py`.
 - **Pruebas:** `modules/test_serato.py` (carpetas temporales) y una con el Flet real para el botón «Exportar».
-- **Sin comprobar:** que el autor lo pruebe desde la app; otro ordenador; un disco que nunca haya usado Serato.
+- **Probado por el autor en PC (2026-11-29):** exportar, cambiar el orden y reemplazar; la app preguntó y la copia
+  conserva el orden anterior (comprobado en los archivos).
+- **Sin comprobar:** otro ordenador; un disco que nunca haya usado Serato; una lista repartida en varios discos.
 
 ### Antes de la 5: `feat(gigsync): lista para Serato en el USB` — pendiente
 
