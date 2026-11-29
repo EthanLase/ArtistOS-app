@@ -72,7 +72,7 @@ PC mientras se construía y la última versión le funciona (sin detallar los pa
 
 ## Entrega 3: pruebas de riesgo
 
-### 4. `spike: lo que hay que saber antes de construir`
+### 4. `spike: lo que hay que saber antes de construir` — hecha el 2026-11-29
 
 Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se anota en los ADR en un PR de documentación.
 
@@ -90,6 +90,39 @@ Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se ano
 - **Hecho cuando:** cada pregunta tiene respuesta escrita, con lo medido. Si una falla, se revisa su ADR **antes** de
   seguir.
 
+**Resultado:** ninguna obligó a cambiar una decisión de los ADR. La rama de pruebas es `spike/tarea-4`: no se fusiona, y
+no debe borrarse hasta que la tarea 8 reescriba la huella.
+
+| Prueba | Respuesta | Detalle y límites |
+|---|---|---|
+| SQLite | Funciona en el `.exe` y en el APK, y persiste al reabrir | [ADR 0014](../adr/0014-catalogo-en-sqlite.md) |
+| Huella | Posible en los ocho formatos solo con la librería estándar | [ADR 0012](../adr/0012-biblioteca-como-catalogo-con-huella.md) |
+| Lista grande | Hacen falta tandas, y sin ampliar en el sitio la lista en pantalla | [Diseño, §6](laselecta.md#6-plataformas) |
+| Arrastre | Sirven; solo desde un asa | [Diseño, §3](laselecta.md#tracklist) |
+| Carpeta en Android | Se elige, se lee y se vuelve a leer al reabrir, con permisos de audio y vídeo | [ADR 0015](../adr/0015-biblioteca-independiente-por-dispositivo.md) |
+
+### Pendiente antes de la 5: `fix(laselecta): la Biblioteca aguanta que se escriba seguido`
+
+Salió al aplicar a la app lo aprendido sobre listas. `render_library` vacía la lista en pantalla y la vuelve a llenar
+fila a fila, y cada letra escrita en el buscador la llama desde un hilo distinto.
+
+- **Reproducido** con la pantalla real y Flet 0.25.0, sin ventana, con la conexión simulada y archivos inventados:
+
+  | Temas | Ritmo de escritura | Resultado |
+  |---|---|---|
+  | 300 | De una en una, y una letra cada 120 ms | Bien |
+  | 300 | Una letra cada 30 ms | Falló en 1 de 2 intentos |
+  | 1000 | Una letra cada 120 ms | Falló en los 2 intentos, con filas repetidas |
+
+- Cuando falla, quedan en la lista filas sin identificador y `page.update()` lanza `AssertionError`. También apareció
+  un `RuntimeError` al recorrer los botones de reproducir mientras otro hilo los cambiaba.
+- `_upd` solo anota esos errores de refresco como `debug`, que por defecto no llega al registro.
+- **Sin comprobar:** cómo se ve en la app real.
+- **Mismo patrón, sin reproducir:** la lista de la tracklist, la de Gig Sync, el registro de Descargas y los candidatos
+  de «Buscar archivo». No se han revisado las listas de los demás módulos.
+- **Hecho cuando:** hay una prueba que falla con el código de ahora y pasa con el arreglo, las listas de LaSelecta que
+  se repintan desde hilos cumplen la regla de las tandas y el autor lo prueba en PC.
+
 ## Entrega 4: base del catálogo
 
 ### 5. `refactor(downloads): el descargador, en su propio módulo`
@@ -101,7 +134,8 @@ Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se ano
 ### 6. `feat(catalog): base SQLite con esquema versionado`
 
 - **Qué:** `modules/catalog.py`: crear y abrir `artist_os_catalog.db`, `PRAGMA user_version`, migraciones con copia
-  previa y acceso desde hilos. **En el mismo PR:** el catálogo y sus copias en `.gitignore` y en las exclusiones de
+  previa y acceso desde hilos (punto de partida: una conexión por hilo en modo WAL, ADR 0014). Antes, decidir qué hacer
+  si la carpeta de datos se sincroniza con la nube. **En el mismo PR:** el catálogo y sus copias en `.gitignore` y en las exclusiones de
   `flet build`. Revisar de paso que las copias `.vN.bak` e `.import-*.bak` del JSON, que hoy **no** figuran en esas
   exclusiones, tampoco puedan empaquetarse.
 - **Hecho cuando:** `modules/test_catalog.py` cubre base nueva, migración con copia, migración que falla (no deja nada a
@@ -117,7 +151,7 @@ Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se ano
 ### 8. `feat(catalog): carpetas, escaneo y huella`
 
 - **Qué:** añadir y quitar carpetas, escanear en un hilo con progreso y cancelar, crear fichas con las etiquetas del
-  archivo y su huella. Sin interfaz nueva.
+  archivo y su huella (método del ADR 0012; decidir ahí si se guarda su versión). Sin interfaz nueva.
 - **Hecho cuando:** reescanear no duplica fichas ni borra ninguna; lo que no aparece queda «no encontrado» (también una
   carpeta entera, como un disco desconectado); quitar una carpeta con datos escritos a mano avisa de lo que se pierde; no
   se modifica ningún archivo.
@@ -139,12 +173,22 @@ Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se ano
   copia de sus datos y comprueba en PC que siguen sus tracklists y su análisis.
 - Es la tarea más grande: **si no cabe en un PR revisable, se divide** (importación primero, pantallas después).
 
+### 10 bis. `feat(library): elegir carpetas en Android`
+
+Se añadió el 2026-11-29, con el resultado de la tarea 4; no se renumeran las demás.
+
+- **Qué:** «Añadir carpeta» también en Android, pidiendo los permisos de audio y vídeo, sin el de todos los archivos
+  (anotación del ADR 0015). Añade `flet_permission_handler` y los permisos a `pyproject.toml`.
+- **Hecho cuando:** pruebas de los estados sin permiso, con solo audio y con los dos; sin permiso, un reescaneo **no**
+  marca nada como «no encontrado»; se avisa de que sin el de vídeo pueden faltar los `.webm`; el autor lo prueba con un
+  APK, también al cerrar y volver a abrir la app.
+
 ## Entrega 5: pantalla de biblioteca
 
 ### 11. `feat(library): lista con búsqueda y filtros`
 
 - **Qué:** pantalla nueva en su módulo: columnas, búsqueda, orden (incluido Camelot), filtros por tipo, etiqueta y
-  carpeta; vista de móvil. Con lo aprendido sobre tandas.
+  carpeta; vista de móvil. Cargada por tandas, cumpliendo la regla del [diseño, §6](laselecta.md#6-plataformas).
 - **Hecho cuando:** búsqueda y filtros probados con miles de fichas inventadas; se anota cuánto tardan; no desborda a
   360 px.
 
@@ -191,7 +235,7 @@ Prototipos en ramas `spike/…` que **no se fusionan**. Lo que se aprenda se ano
 
 ### 18. `feat(tracklist): reordenar arrastrando`
 
-- **Qué:** arrastre según la prueba de la tarea 4. Subir y bajar se quedan.
+- **Qué:** arrastre **solo desde un asa**, según la prueba de la tarea 4. Subir y bajar se quedan.
 - **Hecho cuando:** pruebas del nuevo orden (principio, final, mismo sitio); probado en PC y móvil. Si en móvil estorba,
   allí quedan solo los botones.
 

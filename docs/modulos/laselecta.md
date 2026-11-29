@@ -115,7 +115,8 @@ Se mantiene lo de hoy (crear, renombrar, borrar, añadir y quitar temas, subir y
 y Serato; la exportación a Serato no consta probada con ese programa) y se añade:
 
 - **Reordenar arrastrando.** Flet 0.25.0 no tiene `ReorderableListView` (comprobado en el `venv`); sí `Draggable` y
-  `DragTarget`. Los botones de subir y bajar **se quedan**.
+  `DragTarget`, probados en PC y móvil (tarea 4). Se arrastra **solo desde un asa**: arrastrando la fila entera, se movía
+  sin querer. Los botones de subir y bajar **se quedan**.
 - **Duplicar** una tracklist.
 - **Importar M3U y M3U8.** Un M3U no lleva huella: lo que no coincida por la ruta se propone por los datos disponibles
   (nombre, duración) y **lo confirma el usuario**.
@@ -158,9 +159,9 @@ a este cambio, el verde **no es de fiar**.
 | `Proyectos/` | `~/Documents/ArtistOS/Proyectos` | Dentro de la carpeta de datos | Almacenamiento privado |
 | Descargas, por defecto | `~/Music/ArtistOS/LaSelecta` | Igual | Almacenamiento privado |
 
-El código y el `.exe` usan **juegos de datos distintos**. Que el `.exe` define `FLET_APP_STORAGE_DATA` se deduce de las
-carpetas encontradas en un PC; no se ha comprobado ejecutándolo. Ajustes deberá enseñar dónde están los datos y, en PC,
-abrir esa carpeta.
+El código y el `.exe` usan **juegos de datos distintos**. En la tarea 4, el `.exe` de la app de pruebas definió
+`FLET_APP_STORAGE_DATA`, en `Documentos\flet\artistoslab`; con el de ArtistOS no se ha comprobado. Ajustes deberá
+enseñar dónde están los datos y, en PC, abrir esa carpeta.
 
 ### El catálogo (ADR 0014)
 
@@ -225,12 +226,32 @@ otro beat desde LyriCraft vacía `beat_origin`.
 
 - **PC:** todo.
 - **Android:** biblioteca propia e independiente (ADR 0015), con lo que haya en las carpetas a las que llegue la app.
-  Hoy «Cargar carpeta» solo existe en escritorio; elegir otras carpetas en Android **no está comprobado** y queda fuera
-  de la primera versión. Se probará en la tarea 4, para decidir con el resultado. El análisis sigue siendo solo de
-  escritorio (`librosa`).
-- La huella tiene que calcularse sin `librosa`.
-- **Sin comprobar** y a probar antes de construir encima: SQLite en el `.exe` y en el APK (en el `venv` del PC funciona),
-  la huella en cada formato, una lista con miles de fichas en Flet real y el arrastre en PC y móvil.
+  Hoy «Cargar carpeta» solo existe en escritorio. **Elegir carpetas en Android entra en la primera versión**, como tarea
+  propia después de la 10 (anotación del ADR 0015). El análisis sigue siendo solo de escritorio (`librosa`).
+- La huella se calcula sin `librosa` y solo con la librería estándar (ADR 0012).
+
+### Pruebas de riesgo (tarea 4, 2026-11-29)
+
+Se hicieron con una app aparte, en un PC con Windows 11 y un móvil con Android 16. SQLite está en el ADR 0014, la huella
+en el 0012 y las carpetas de Android en la anotación del 0015. El arrastre, en [Tracklist](#tracklist).
+
+**Lista grande.** Los tiempos son los que tarda Python en crear las filas y enviarlas, **no en dibujarlas**.
+
+| Filas | PC, todas de golpe | Móvil, todas de golpe |
+|---|---|---|
+| 500 | 135 ms | 0,3 a 0,4 s |
+| 2000 | 0,6 s | 1,5 s |
+| 5000 | 1,8 s | No consta un resultado válido |
+
+- **Las listas grandes se cargan por tandas.** Con tandas de 100, la primera tardó 35 ms en PC (lista de 500) y de 68 a
+  146 ms en el móvil. En el móvil se cargaron tandas al bajar hasta la fila 500 de una lista y hasta el final de otra de
+  124; en PC, hasta el final de una de 182. Sin errores.
+- **Regla:** para añadir filas a una lista que ya está en pantalla, **se sustituye por una lista nueva**
+  (`lista.controls = lista.controls + nuevas`), nunca con `append` o `extend` sobre la misma, y con un cerrojo para que
+  dos hilos no la cambien a la vez. Flet 0.25.0 atiende cada evento en un hilo distinto: si la lista cambia mientras
+  calcula qué enviar, da por enviadas filas que no lo están, y desde ahí **las actualizaciones que la incluyen fallan**.
+  La primera versión de la app de pruebas tenía este fallo.
+- **La Biblioteca actual lo tiene:** ver el [backlog](laselecta-backlog.md).
 
 ## 7. Idiomas (ADR 0011)
 
@@ -272,18 +293,18 @@ El idioma elegido, cuando haya más de uno, será del dispositivo (`LOCAL_KEYS`)
 - Valores de «tipo de licencia» y de «estado del permiso» (punto de partida para el permiso: autorizado, pendiente,
   cubierto por el pack y sin comprobar).
 - Qué formatos admiten «Escribir en los archivos».
-- Cómo se calcula la huella en cada formato (lo decide la prueba de la tarea 4).
+- Si la carpeta de datos puede quedarse en una carpeta que se sincronice con la nube (tarea 6, ADR 0014).
 
 **Propuestas técnicas añadidas al redactar** (no se preguntaron una a una; se revisan con este documento): las
 tracklists pasan al catálogo; los datos antiguos del JSON se conservan y `SCHEMA_VERSION` no sube; el nombre y la
 versión del archivo del catálogo; los ids UUID; el reescaneo que nunca borra; `beat_origin`; y elegir carpetas en
-Android fuera de la primera versión.
+Android fuera de la primera versión (esto último **cambió** tras la tarea 4: ver §6).
 
 **Riesgos:**
 
 - Si la huella no es fiable en algún formato, ahí quedará solo el enlace manual.
-- El primer escaneo de una biblioteca grande puede ser lento: no se ha medido.
-- Puede que la lista tenga que cargarse por tandas.
+- El primer escaneo de una biblioteca grande puede ser lento: solo se ha medido la huella, no un escaneo completo.
+- La lista grande tiene que cargarse por tandas, cumpliendo la regla de §6.
 - `ds.resolve_path` busca como último recurso **por nombre de archivo** dentro de `Proyectos/`: puede devolver otro
   archivo que se llame igual. Las fichas del catálogo no deben usar ese atajo. Tracklist y Gig Sync ya no lo usan: lo
   que falta se enlaza con «Buscar archivo» o «Buscar todos», confirmando (ADR 0020).

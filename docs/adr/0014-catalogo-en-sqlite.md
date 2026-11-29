@@ -31,9 +31,35 @@ samples.
 
 ## Consecuencias
 
-- `sqlite3` viene con Python y no añade dependencias. En el `venv` del PC funciona (SQLite 3.53.4, Python 3.15);
-  **en el `.exe` y en el APK no está comprobado** y es lo primero que se prueba.
+- `sqlite3` viene con Python y no añade dependencias. Funciona en el `venv` del PC (SQLite 3.53.4, Python 3.15), en un
+  `.exe` y en un APK (ver el resultado de la prueba, abajo).
 - El archivo no se lee con un editor de texto.
 - Pasan a convivir dos almacenes, con dos exportaciones.
 - Los escaneos van en hilos: hay que definir cómo comparte la app la conexión.
 - Si se borra el catálogo y se vuelve a crear, la importación recuperaría las tracklists **antiguas** del JSON.
+
+## Resultado de la prueba (tarea 4, 2026-11-29)
+
+La decisión se mantiene. Probado con una app aparte («ArtistOS Lab») compilada con `flet build`, con Python 3.12.13 y
+5000 fichas inventadas.
+
+| Qué | `.exe` (Windows 11) | APK (Android 16) |
+|---|---|---|
+| Versión de SQLite | 3.49.1 | 3.45.3 |
+| Crear, cerrar la app y volver a leer | Bien | Bien |
+| Modo WAL, `PRAGMA user_version` y FTS5 | Disponibles | Disponibles |
+| Guardar 5000 fichas en una transacción | 34 a 44 ms | 73 a 88 ms |
+| Buscar por texto (`LIKE`) / ordenar todas | 2 ms / 5 a 6 ms | 4 ms / 14 a 16 ms |
+| 300 escrituras sueltas en otro hilo, leyendo a la vez | Sin errores | Sin errores |
+| Copia de seguridad (`backup`) | 8 a 11 ms | 8 a 12 ms |
+
+- En la prueba de hilos, **cada hilo abrió su propia conexión** (modo WAL, `timeout=10`). Es el punto de partida
+  propuesto para la tarea 6. No se probaron dos hilos escribiendo a la vez.
+- La versión de SQLite depende de dónde se ejecute: no usar funciones posteriores a la 3.45.
+- **Actualizar la app:** en PC, una compilación nueva leyó lo que había guardado la anterior, porque los datos están
+  fuera de la carpeta de la app. En Android **no se ha probado**.
+- **Dónde están los datos:** el `.exe` del Lab definió `FLET_APP_STORAGE_DATA`, en `Documentos\flet\artistoslab`. Para
+  el de ArtistOS es de suponer una carpeta equivalente, **sin comprobar**.
+
+**Por decidir en la tarea 6:** en muchos PC, Documentos se sincroniza con un servicio en la nube. Un programa así podría
+bloquear o copiar a medias la base y sus archivos auxiliares. **No se ha probado.**
