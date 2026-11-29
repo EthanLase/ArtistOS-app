@@ -23,6 +23,31 @@ _log = applog.get_logger("i18n")
 ES = {
     "common.unknown_artist": "Desconocido",
 
+    # ---------------- Exportar a Serato
+    "serato.export_note": "Se guarda en la carpeta _Serato_ de cada disco con canciones. Cierra Serato antes.",
+    "serato.main_disk": "el disco principal",
+    "serato.replace_title": "¿Reemplazar la lista de Serato?",
+    "serato.replace_text": "Ya hay una lista «{name}» con otras canciones o en otro orden en: {disks}. Antes de "
+                           "reemplazarla se guarda una copia en «ArtistOS-copias», dentro de _Serato_.",
+    "serato.merge_title": "Hay otra parte de esa lista",
+    "serato.others_text": "En {disks} hay otra parte de «{name}». No se toca, y Serato la juntará con esta.",
+    "serato.replace_ok": "Guardar copia y reemplazar",
+    "serato.export_ok": "Exportar",
+    "serato.saved": {"one": "«{name}» guardada para Serato: {n} tema en {disks}.",
+                     "other": "«{name}» guardada para Serato: {n} temas en {disks}."},
+    "serato.unchanged": "«{name}» ya estaba igual en Serato: no se ha cambiado nada.",
+    "serato.backup_saved": "La lista anterior está en «ArtistOS-copias», dentro de _Serato_.",
+    "serato.multi_disk": "La lista está repartida en varios discos: comprueba el orden en Serato.",
+    "serato.network_skipped": {"one": "No se ha incluido {n} tema de una carpeta de red.",
+                               "other": "No se han incluido {n} temas de carpetas de red."},
+    "serato.missing_skipped": {"one": "No se ha incluido {n} tema sin archivo.",
+                               "other": "No se han incluido {n} temas sin archivo."},
+    "serato.nothing_usable": "Ningún tema se puede poner en Serato: los de carpetas de red no sirven.",
+    "serato.failed": "No se ha podido guardar toda la lista: {error}. Si algo se ha reemplazado, su copia está "
+                     "en «ArtistOS-copias», dentro de _Serato_.",
+    "serato.single_file_mixed": "El archivo mezcla canciones de varios discos: Serato solo encontrará bien las "
+                                "del disco donde lo pongas.",
+
     # ---------------- Buscar archivo
     "relocate.find": "Buscar archivo",
     "relocate.title": "Buscar archivo",

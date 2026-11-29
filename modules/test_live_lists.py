@@ -282,6 +282,33 @@ class LiveListTests(unittest.TestCase):
         self.assert_healthy(live_list)
         self.assertEqual(len(live_list.controls), TRACKS)
 
+    def test_export_to_serato_closes_its_dialog_before_asking_to_replace(self):
+        subcrates = os.path.join(self.root, "Music", "_Serato_", "Subcrates")
+        os.makedirs(subcrates)
+        crate = os.path.join(subcrates, "Directo.crate")
+        old = laselecta.serato.crate_bytes([self.paths[-1]])
+        with open(crate, "wb") as f:
+            f.write(old)
+        for name, value in (("main_subcrates_dir", subcrates), ("connected_drives", [])):
+            patcher = mock.patch.object(laselecta.serato, name, lambda value=value: value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+        find(self.tracklist_tab, ft.ElevatedButton, lambda b: b.text == "Exportar").on_click(None)
+        export_dialog = self.open_dialog()
+        find(export_dialog, ft.Dropdown).value = "serato"
+        export_dialog.actions[1].on_click(None)
+        open_dialogs = [c for c in walk(self.page) if isinstance(c, ft.AlertDialog) and c.open]
+        self.assertEqual([d.title.value for d in open_dialogs], [i18n.t("serato.replace_title")])
+        with open(crate, "rb") as f:
+            self.assertEqual(f.read(), old, "se reemplazó sin confirmar")
+        open_dialogs[0].actions[1].on_click(None)
+        with open(crate, "rb") as f:
+            self.assertEqual(len(laselecta.serato.read_paths(f.read())), 20)
+        copies = os.path.join(os.path.dirname(subcrates), laselecta.serato.BACKUPS_DIR)
+        self.assertEqual(len(os.listdir(copies)), 1)
+        self.page.update()
+
     def assert_replaced_not_mutated(self, holder, action):
         """La regla: la lista que estaba en pantalla se queda como estaba y `holder` recibe otra."""
         before = holder.controls

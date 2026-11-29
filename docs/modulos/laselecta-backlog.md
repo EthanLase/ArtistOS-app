@@ -125,6 +125,31 @@ fila a fila, y cada letra escrita en el buscador la llamaba desde un hilo distin
   el arreglo. La reproducción de la tabla ya no falla.
 - **Sin añadir:** tandas en la Biblioteca actual, que se rehace en la tarea 11.
 - **Sin comprobar:** que el fallo llegara a verse en la app real. No se han revisado las listas de los demás módulos.
+- **Probado por el autor en PC**, ejecutando desde el código, antes de fusionar: muy fluido, respeta los cambios de
+  tamaño de la ventana, la búsqueda es rápida y puede buscar un artista y escuchar su música. Sin detalle de «Añadir
+  temas», las flechas de la tracklist, Gig Sync ni «Buscar archivo».
+
+### Antes de la 5: `fix(serato): exportar sin pisar listas, una parte por disco` — 2026-11-29
+
+Salió al preguntar el autor si Gig Sync podría dejar la lista para Serato en el USB. Detalle y lo visto con Serato,
+en el [ADR 0021](../adr/0021-exportar-a-serato-sin-pisar-listas.md).
+
+- **Qué:** la exportación a Serato de Tracklist guarda una parte en cada disco y, antes de reemplazar una lista,
+  pregunta y guarda una copia. El código de Serato pasa a `modules/serato.py`.
+- **Pruebas:** `modules/test_serato.py` (carpetas temporales) y una con el Flet real para el botón «Exportar».
+- **Sin comprobar:** que el autor lo pruebe desde la app; otro ordenador; un disco que nunca haya usado Serato.
+
+### Antes de la 5: `feat(gigsync): lista para Serato en el USB` — pendiente
+
+Aprobado por el autor el 2026-11-29. Adelanta parte de lo que el diseño dejaba en «Después».
+
+- Casilla «Crear también la lista para Serato»: `ArtistOS - <tracklist>.crate` en `_Serato_` de la raíz del USB,
+  apuntando a las copias y en el orden de la tracklist. El prefijo evita que se junte con una lista del mismo nombre.
+- Lo que no se haya copiado se omite, con aviso.
+- Solo se actualiza una lista que creara ArtistOS y conserve sus canciones y su orden; si no, se crea otra con «(2)».
+  No se toca la base de datos de Serato.
+- Un M3U8 con rutas relativas en `ArtistOS-listas`, para otros programas (sin probar con ninguno). Sin CSV de momento.
+- Solo si el destino no está en el disco del sistema.
 
 ## Entrega 4: base del catálogo
 

@@ -41,3 +41,10 @@ de informática; eso **no cambia** las condiciones de las plataformas ni la ley.
 
 - El riesgo al distribuir sigue ahí hasta la revisión.
 - Aislarla hace que quitarla sea un cambio pequeño.
+
+## Anotación del 2026-11-29: una prueba para una persona
+
+El autor decidió enviar a **otra persona** un paquete de Windows de prueba (una compilación en borrador, sin
+publicar) **con Descargas tal como está**, para que probara la app en otro ordenador. Se le avisó antes de lo recogido
+en este documento. **No resuelve la revisión:** sigue pendiente antes de distribuir la app a más gente, publicar una
+descarga o hacer público el repositorio.
