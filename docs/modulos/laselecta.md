@@ -251,7 +251,9 @@ en el 0012 y las carpetas de Android en la anotación del 0015. El arrastre, en 
   dos hilos no la cambien a la vez. Flet 0.25.0 atiende cada evento en un hilo distinto: si la lista cambia mientras
   calcula qué enviar, da por enviadas filas que no lo están, y desde ahí **las actualizaciones que la incluyen fallan**.
   La primera versión de la app de pruebas tenía este fallo.
-- **La Biblioteca actual lo tiene:** ver el [backlog](laselecta-backlog.md).
+- **La Biblioteca lo tenía** y está arreglado, igual que las demás listas de LaSelecta: ver el
+  [backlog](laselecta-backlog.md). La pantalla nueva tiene que cumplir la regla, con sus pruebas en
+  `modules/test_live_lists.py`.
 
 ## 7. Idiomas (ADR 0011)
 
