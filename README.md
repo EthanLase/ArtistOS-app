@@ -108,7 +108,7 @@ El APK va firmado con la clave de depuración: se instala, pero no es publicable
 - **Windows:** `yt-dlp` suele necesitar `ffmpeg`, que no va incluido; sin él se guarda en el formato original.
 - **Windows, primer arranque:** el `.exe` no está firmado. Dos veces, con la app y con una app de pruebas, falló la primera vez que se abrió tras extraer el `.zip` (con errores distintos) y se abrió al reintentar. La causa no está confirmada. Reintentarlo no requiere desactivar ninguna protección.
 - **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats de los temas se copian aparte, a petición, en los dos sentidos; si el móvil se bloquea a mitad de una copia, se avisa de qué tema falta y se repite.
-- **Serato:** una lista creada por ArtistOS se ha abierto en Serato DJ Lite en un solo PC. Sin probar en otro ordenador ni con un disco que nunca haya usado Serato; con canciones de varios discos, conviene comprobar el orden. Las listas que deja Gig Sync en un USB aún no se han probado desde la app, y el M3U8 no se ha probado en ningún programa.
+- **Serato:** una lista creada por ArtistOS se ha abierto en Serato DJ Lite, y las que deja Gig Sync en un USB las ha reconocido Serato también en otro ordenador. Sin probar con un disco que nunca haya usado Serato; con canciones de varios discos, conviene comprobar el orden. El M3U8 no se ha probado en ningún programa.
 - La app aún no se ha probado en macOS ni Linux.
 
 ## Estructura

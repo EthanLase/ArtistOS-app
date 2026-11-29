@@ -139,7 +139,8 @@ en el [ADR 0021](../adr/0021-exportar-a-serato-sin-pisar-listas.md).
 - **Pruebas:** `modules/test_serato.py` (carpetas temporales) y una con el Flet real para el botón «Exportar».
 - **Probado por el autor en PC (2026-11-29):** exportar, cambiar el orden y reemplazar; la app preguntó y la copia
   conserva el orden anterior (comprobado en los archivos).
-- **Sin comprobar:** otro ordenador; un disco que nunca haya usado Serato; una lista repartida en varios discos.
+- **Sin comprobar:** una lista exportada desde Tracklist en otro ordenador (las de Gig Sync sí se han visto, ver
+  abajo); un disco que nunca haya usado Serato; una lista repartida en varios discos.
 
 ### Antes de la 5: `feat(gigsync): listas para Serato y M3U8 en el USB` — implementado el 2026-11-29
 
@@ -150,8 +151,10 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   `ArtistOS-listas`, apuntando a las copias. No pisa nada que no haya escrito ArtistOS.
 - **Pruebas:** `modules/test_gig_lists.py` (discos inventados en carpetas temporales) y la casilla en
   `modules/test_gig_sync.py`.
-- **Sin comprobar:** que el autor lo pruebe desde la app con un USB; otro ordenador; un disco que nunca haya usado
-  Serato; que algún programa lea el M3U8.
+- **Probado por el autor (2026-11-29):** dijo que las pruebas con el USB fueron bien y que en otro ordenador Serato
+  reconoce las tracklists, sin detallar pasos ni la edición de Serato.
+- **Sin comprobar:** un disco que nunca haya usado Serato; que algún programa lea el M3U8. No constan por separado la
+  actualización con copia, la creación de «(2)» ni la casilla desactivada.
 
 ## Entrega 4: base del catálogo
 

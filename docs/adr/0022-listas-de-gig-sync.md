@@ -1,6 +1,6 @@
 # 0022. Gig Sync puede dejar en el destino las listas para Serato y otros programas
 
-- **Estado:** aceptada e implementada; **sin probar todavía por el autor desde la app**
+- **Estado:** aceptada e implementada; probada por el autor con un USB, también en otro ordenador (ver «Lo probado»)
 - **Fecha:** 2026-11-29
 - **Código relacionado:** `modules/gig_lists.py` (las listas, sin interfaz), `modules/gig_sync.py` (la casilla y los
   avisos), `modules/test_gig_lists.py` y `modules/test_gig_sync.py`
@@ -32,6 +32,13 @@ arreglar la exportación desde Tracklist ([ADR 0021](0021-exportar-a-serato-sin-
   registro de copias** (`.artistos-usb.json`) porque la versión 0.7.0, al reescribir ese, borraría los datos nuevos. Sin
   registro, dañado o de una versión más nueva, no se pisa nada.
 
+## Lo probado
+
+El autor dijo el 2026-11-29 que las pruebas con el USB habían ido bien y que, incluso en otro ordenador, Serato
+reconocía las tracklists. No detalló los pasos, la edición ni la versión de Serato, ni si revisó el orden o reprodujo
+las canciones. No consta por separado que probara la actualización con su copia, la creación de «(2)» ni la casilla
+desactivada.
+
 ## Alternativas descartadas
 
 - **Preguntar antes de actualizar, como en Tracklist:** aquí se reemplaza solo lo que escribió ArtistOS sin cambios, y
@@ -43,8 +50,7 @@ arreglar la exportación desde Tracklist ([ADR 0021](0021-exportar-a-serato-sin-
 
 ## Consecuencias
 
-- **Sin comprobar:** el uso desde la app en un USB real; otro ordenador; un disco que nunca haya usado Serato; que
-  algún programa lea el M3U8; macOS.
+- **Sin comprobar:** un disco que nunca haya usado Serato; que algún programa lea el M3U8; macOS.
 - Una carpeta de red con letra de unidad asignada no se distingue de un disco: la casilla quedaría activada.
 - Si se renombra una tracklist, aparecen listas nuevas y las anteriores se quedan.
 - No se toca la base de datos de Serato. Si Serato está abierto puede reescribir sus listas: la pantalla pide cerrarlo.

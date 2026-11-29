@@ -58,9 +58,11 @@ había añadido; la lista nueva tenía el orden cambiado y no quedaban archivos 
 
 ## Consecuencias
 
-- **Sin comprobar:** otro ordenador; un disco que nunca haya usado Serato; en qué orden enseña Serato una lista
+- **Sin comprobar:** una lista exportada desde Tracklist en otro ordenador (las de Gig Sync sí se han visto, ver el
+  [ADR 0022](0022-listas-de-gig-sync.md)); un disco que nunca haya usado Serato; en qué orden enseña Serato una lista
   repartida en varios discos (la app avisa de que se compruebe); macOS.
 - No se toca la base de datos de Serato.
 - Si Serato está abierto, puede volver a escribir sus listas encima: sigue habiendo que cerrarlo antes.
 - Las copias no se borran solas.
-- La exportación desde Gig Sync, que apuntará a las copias del USB, usará este mismo módulo (pendiente).
+- La exportación desde Gig Sync, que apunta a las copias del USB, usa este mismo módulo
+  ([ADR 0022](0022-listas-de-gig-sync.md)).
