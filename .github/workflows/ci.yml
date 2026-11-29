@@ -113,3 +113,5 @@ jobs:
         run: python -m unittest -v modules.test_usb_copy
       - name: Pruebas de la pantalla Gig Sync
         run: python -m unittest -v modules.test_gig_sync
+      - name: Pruebas de Descargas
+        run: python -m unittest -v modules.test_downloads
