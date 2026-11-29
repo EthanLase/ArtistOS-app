@@ -112,7 +112,8 @@ misma para todos los tipos, se puede usar en cualquiera.
 ### Tracklist
 
 Se mantiene lo de hoy (crear, renombrar, borrar, añadir y quitar temas, subir y bajar, reproducir y exportar a M3U8, CSV
-y Serato; la exportación a Serato no consta probada con ese programa) y se añade:
+y Serato; la exportación a Serato guarda una parte en cada disco y no reemplaza una lista sin preguntar,
+[ADR 0021](../adr/0021-exportar-a-serato-sin-pisar-listas.md)) y se añade:
 
 - **Reordenar arrastrando.** Flet 0.25.0 no tiene `ReorderableListView` (comprobado en el `venv`); sí `Draggable` y
   `DragTarget`, probados en PC y móvil (tarea 4). Se arrastra **solo desde un asa**: arrastrando la fila entera, se movía

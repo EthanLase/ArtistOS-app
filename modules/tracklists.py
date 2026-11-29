@@ -9,12 +9,10 @@ La ruta se guarda con data_store.to_stored_path (relativa a Proyectos/ si es pos
 Exportación:
     M3U8   -> Rekordbox, VirtualDJ, Mixxx, Traktor y la mayoría de programas.
     CSV    -> hoja de cálculo / otros programas (incluye BPM, tonalidad y Camelot).
-    Serato -> archivo .crate (formato binario de Serato; ver nota en export_serato_crate).
+    Serato -> archivo .crate: en modules/serato.py.
 """
 import csv
 import os
-import re
-import struct
 from modules import data_store as ds
 from modules.musickeys import camelot
 
@@ -247,40 +245,3 @@ def export_csv(tracks, dest):
                         t.get("key", ""), camelot(t.get("key", "")), int(t.get("duration") or 0),
                         t.get("genre", ""), os.path.abspath(t["path"])])
     return len(tracks)
-
-
-def _chunk(tag, payload):
-    return tag.encode("ascii") + struct.pack(">I", len(payload)) + payload
-
-
-def serato_path(path):
-    """Serato guarda la ruta relativa a la raíz del disco, sin letra de unidad y con '/'."""
-    p = path.replace("\\", "/")
-    if not re.match(r"^[A-Za-z]:/", p):  # ruta no-Windows: normalizar a absoluta
-        p = os.path.abspath(path).replace("\\", "/")
-    p = re.sub(r"^[A-Za-z]:", "", p)
-    return p.lstrip("/")
-
-
-def serato_crate_bytes(paths):
-    data = _chunk("vrsn", "1.0/Serato ScratchLive Crate".encode("utf-16-be"))
-    for p in paths:
-        data += _chunk("otrk", _chunk("ptrk", serato_path(p).encode("utf-16-be")))
-    return data
-
-
-def export_serato_crate(tracks, dest):
-    """
-    Escribe un .crate de Serato (vrsn + otrk/ptrk, rutas en UTF-16BE).
-    NOTA: generado a partir del formato documentado por la comunidad; no verificado con Serato DJ
-    en esta versión. Colócalo en <Música>/_Serato_/Subcrates con Serato cerrado.
-    """
-    with open(dest, "wb") as f:
-        f.write(serato_crate_bytes([t["path"] for t in tracks]))
-    return len(tracks)
-
-
-def serato_subcrates_dir():
-    """Carpeta Subcrates de Serato en el disco principal (o '' si no existe)."""
-    cand = os.path.join(os.path.expanduser("~"), "Music", "_Serato_", "Subcrates")
-    return cand if os.path.isdir(cand) else ""

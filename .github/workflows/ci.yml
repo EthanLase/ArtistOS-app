@@ -103,6 +103,8 @@ jobs:
         run: python -m unittest -v modules.test_i18n
       - name: Pruebas de las tracklists
         run: python -m unittest -v modules.test_tracklists
+      - name: Pruebas de la exportación a Serato
+        run: python -m unittest -v modules.test_serato
       - name: Pruebas de «Buscar archivo»
         run: python -m unittest -v modules.test_relocate
       - name: Pruebas de la copia a USB

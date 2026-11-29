@@ -21,6 +21,8 @@ import flet as ft
 from modules import data_store as ds
 from modules import gig_sync
 from modules import relocate
+from modules import serato
+from modules import serato_ui
 from modules import tracklists as tl
 from modules import spotify_match as sm
 from modules import applog
@@ -56,8 +58,7 @@ SORT_OPTIONS = [
 EXPORT_FORMATS = {
     "m3u8": ("M3U8 (Rekordbox, VirtualDJ, Mixxx, Traktor...)", "m3u8",
              "Lista universal con rutas absolutas. Rekordbox: Archivo > Importar playlist."),
-    "serato": ("Serato DJ (.crate)", "crate",
-               "Se guarda en _Serato_/Subcrates si existe. Cierra Serato antes."),
+    "serato": ("Serato DJ (.crate)", "crate", i18n.t("serato.export_note")),
     "csv": ("CSV (Excel y otros)", "csv",
             "Incluye título, artista, BPM, tonalidad, Camelot, duración, género y ruta."),
 }
@@ -1036,11 +1037,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             elif fmt == "csv":
                 n = tl.export_csv(tracks, dest)
             else:
-                n = tl.export_serato_crate(tracks, dest)
+                n = serato.write_file([t["path"] for t in tracks], dest)
         except OSError as ex:
             snack(page, f"No se pudo exportar: {ex}")
             return False
-        snack(page, f"Exportados {n} temas → {dest}")
+        message = f"Exportados {n} temas → {dest}"
+        if fmt == "serato" and len({serato.drive_of(t["path"]) for t in tracks}) > 1:
+            message += "\n" + i18n.t("serato.single_file_mixed")
+        snack(page, message)
         return True
 
     def export_dialog(e=None):
@@ -1070,10 +1074,15 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             skipped = len(p["tracks"]) - len(tracks)
             base = ds.safe_name(p["name"])
             if fmt == "serato" and desktop:
-                sub = tl.serato_subcrates_dir()
-                if sub:
-                    do_export(fmt, os.path.join(sub, f"{base}.crate"), tracks)
-                    return None
+                main_dir = serato.main_subcrates_dir()
+                if main_dir:
+                    plan = serato.plan_export([t["path"] for t in tracks], base, main_dir,
+                                              drives=serato.connected_drives())
+                    # Este diálogo se cierra antes de que pueda abrirse la pregunta de reemplazar.
+                    page.close(dlg)
+                    notes = [i18n.t("serato.missing_skipped", n=skipped)] if skipped else []
+                    serato_ui.export(page, theme, plan, notes)
+                    return False
             if desktop:
                 export_ctx.update(fmt=fmt, ext=ext, tracks=tracks)
                 pick["mode"] = "export"
@@ -1086,7 +1095,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             if skipped:
                 snack(page, f"{skipped} temas sin archivo no se incluyen en la exportación.")
 
-        form_dialog(page, theme, f"Exportar «{p['name']}»", [fmt_dd, note], "Exportar", ok)
+        dlg = form_dialog(page, theme, f"Exportar «{p['name']}»", [fmt_dd, note], "Exportar", ok)
 
     def pick_playlist_dialog(tracks):
         pls = tl.get_playlists(cfg)
