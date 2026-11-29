@@ -191,6 +191,8 @@ class GigSyncTab:
         self.running = False
         self.alive = True
         self.cancel_requested = False
+        # Una revisión lee el USB y puede tardar: dos a la vez podrían dejar en pantalla la antigua.
+        self._painting = threading.RLock()
 
         secondary = theme["text_secondary"]
         self.dropdown = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
@@ -259,10 +261,9 @@ class GigSyncTab:
     # ---------------- lista
     def _message(self, status, hint=""):
         self.status.value = status
-        self.list.controls.clear()
-        if hint:
-            self.list.controls.append(ft.Text(hint, size=12, italic=True,
-                                              color=self.theme["text_secondary"]))
+        # Lista nueva, nunca clear() + append(): está en pantalla y esto puede correr en otro hilo.
+        self.list.controls = [ft.Text(hint, size=12, italic=True,
+                                      color=self.theme["text_secondary"])] if hint else []
         _upd(self.status, self.list)
 
     def _find(self, stored):
@@ -306,10 +307,11 @@ class GigSyncTab:
         """Una fila por entrada de la tracklist; dos entradas del mismo archivo comparten estado."""
         found = {i.source.key: i for i in items if i.source.path}
         unpathed = iter([i for i in items if not i.source.path])
-        self.list.controls.clear()
+        rows = []
         for track, source in zip(tracks, sources):
             item = found[source.key] if source.path else next(unpathed)
-            self.list.controls.append(self._row(track, view_of(item), item))
+            rows.append(self._row(track, view_of(item), item))
+        self.list.controls = rows
         _upd(self.list)
 
     def _collect(self, playlist):
@@ -319,6 +321,10 @@ class GigSyncTab:
 
     def render(self, e=None):
         """Revisión rápida. No hace nada mientras se compara o copia."""
+        with self._painting:
+            self._quick_review()
+
+    def _quick_review(self):
         if self.running:
             return
         self._update_find_all()

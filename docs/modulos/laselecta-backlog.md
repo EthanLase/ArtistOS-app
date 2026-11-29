@@ -101,12 +101,12 @@ no debe borrarse hasta que la tarea 8 reescriba la huella.
 | Arrastre | Sirven; solo desde un asa | [Diseño, §3](laselecta.md#tracklist) |
 | Carpeta en Android | Se elige, se lee y se vuelve a leer al reabrir, con permisos de audio y vídeo | [ADR 0015](../adr/0015-biblioteca-independiente-por-dispositivo.md) |
 
-### Pendiente antes de la 5: `fix(laselecta): la Biblioteca aguanta que se escriba seguido`
+### Antes de la 5: `fix(laselecta): las listas aguantan repintados a la vez` — hecho el 2026-11-29
 
-Salió al aplicar a la app lo aprendido sobre listas. `render_library` vacía la lista en pantalla y la vuelve a llenar
-fila a fila, y cada letra escrita en el buscador la llama desde un hilo distinto.
+Salió al aplicar a la app lo aprendido sobre listas. `render_library` vaciaba la lista en pantalla y la volvía a llenar
+fila a fila, y cada letra escrita en el buscador la llamaba desde un hilo distinto.
 
-- **Reproducido** con la pantalla real y Flet 0.25.0, sin ventana, con la conexión simulada y archivos inventados:
+- **Reproducido** antes del arreglo, con la pantalla real y Flet 0.25.0, sin ventana, con la conexión simulada y archivos inventados:
 
   | Temas | Ritmo de escritura | Resultado |
   |---|---|---|
@@ -114,14 +114,17 @@ fila a fila, y cada letra escrita en el buscador la llama desde un hilo distinto
   | 300 | Una letra cada 30 ms | Falló en 1 de 2 intentos |
   | 1000 | Una letra cada 120 ms | Falló en los 2 intentos, con filas repetidas |
 
-- Cuando falla, quedan en la lista filas sin identificador y `page.update()` lanza `AssertionError`. También apareció
+- Al fallar, quedaban en la lista filas sin identificador y `page.update()` lanzaba `AssertionError`. También apareció
   un `RuntimeError` al recorrer los botones de reproducir mientras otro hilo los cambiaba.
 - `_upd` solo anota esos errores de refresco como `debug`, que por defecto no llega al registro.
-- **Sin comprobar:** cómo se ve en la app real.
-- **Mismo patrón, sin reproducir:** la lista de la tracklist, la de Gig Sync, el registro de Descargas y los candidatos
-  de «Buscar archivo». No se han revisado las listas de los demás módulos.
-- **Hecho cuando:** hay una prueba que falla con el código de ahora y pasa con el arreglo, las listas de LaSelecta que
-  se repintan desde hilos cumplen la regla de las tandas y el autor lo prueba en PC.
+- **Arreglo:** cada lista se prepara aparte y **sustituye** a la de pantalla, en la Biblioteca, la tracklist, «Añadir
+  temas», el registro de Descargas, Gig Sync y «Buscar archivo». Un cerrojo en `laselecta.py` y otro en Gig Sync evitan
+  que dos repintados se mezclen. En Gig Sync, además, una revisión lenta podía dejar en pantalla la tracklist que ya no
+  estaba elegida.
+- **Pruebas:** `modules/test_live_lists.py`, con el Flet real. Sus 10 pruebas fallan con el código anterior y pasan con
+  el arreglo. La reproducción de la tabla ya no falla.
+- **Sin añadir:** tandas en la Biblioteca actual, que se rehace en la tarea 11.
+- **Sin comprobar:** que el fallo llegara a verse en la app real. No se han revisado las listas de los demás módulos.
 
 ## Entrega 4: base del catálogo
 

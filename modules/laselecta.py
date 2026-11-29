@@ -322,6 +322,17 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     pick = {"mode": "output"}
     export_ctx = {}
 
+    # Flet atiende cada evento en un hilo distinto. Una lista que está en pantalla no se cambia en el sitio:
+    # se prepara otra y se sustituye (si no, Flet 0.25.0 puede dar por enviadas filas que no lo están y esa
+    # lista deja de actualizarse). El cerrojo evita además que dos repintados se mezclen.
+    lists_lock = threading.RLock()
+
+    def one_at_a_time(fn):
+        def run(*args):
+            with lists_lock:
+                return fn(*args)
+        return run
+
     have_ffmpeg = shutil.which("ffmpeg") is not None
     have_librosa = importlib.util.find_spec("librosa") is not None
 
@@ -374,11 +385,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     log_box = ft.Container(log_list, height=260, bgcolor=theme["surface_bg"], border_radius=8,
                            border=ft.border.all(1, theme["border_color"]))
 
+    @one_at_a_time
     def log(msg, color=None):
-        log_list.controls.append(ft.Text(msg, size=13, color=color or theme["ok"],
-                                         font_family="monospace", selectable=True))
-        if len(log_list.controls) > 300:
-            del log_list.controls[:50]
+        lines = log_list.controls + [ft.Text(msg, size=13, color=color or theme["ok"],
+                                             font_family="monospace", selectable=True)]
+        log_list.controls = lines[50:] if len(lines) > 300 else lines
         _upd(log_list)
 
     def set_progress(frac, text=None, color=None):
@@ -590,6 +601,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     list_view = ft.ListView(expand=True, spacing=6, padding=4)
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
 
+    @one_at_a_time
     def refresh_play_icons():
         current = player.current_path
         for buttons in (lib_buttons, pl_buttons):
@@ -634,13 +646,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             border=ft.border.all(1, theme["border_color"]),
         )
 
+    @one_at_a_time
     def render_library():
         shown = sort_tracks(filter_tracks(lib["tracks"], lib["filter"]), lib["sort"], lib["asc"])
         lib["shown"] = shown
-        list_view.controls.clear()
         lib_buttons.clear()
-        for i, t in enumerate(shown):
-            list_view.controls.append(track_row(t, i))
+        list_view.controls = [track_row(t, i) for i, t in enumerate(shown)]
         count_text.value = f"{len(shown)} / {len(lib['tracks'])} pistas"
         refresh_play_icons()
         _upd(list_view, count_text)
@@ -857,24 +868,26 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             padding=6, bgcolor=theme["card_bg"], border_radius=8, border=ft.border.all(1, theme["border_color"]),
         )
 
+    @one_at_a_time
     def render_playlist():
-        pl_list.controls.clear()
+        rows = []
         pl_buttons.clear()
         p = active_playlist()
         if p is None:
             pl_info.value = "No hay tracklists creadas."
-            pl_list.controls.append(ft.Text("Pulsa «Nueva» para crear la primera tracklist.", size=12,
-                                            italic=True, color=theme["text_secondary"]))
+            rows.append(ft.Text("Pulsa «Nueva» para crear la primera tracklist.", size=12,
+                                italic=True, color=theme["text_secondary"]))
         else:
             tracks = runtime_tracks(p)
             n_missing = sum(1 for t in tracks if t["missing"])
             pl_info.value = (f"{len(tracks)} temas · {tl.fmt_hms(tl.total_duration(tracks))}"
                              + (f" · ⚠️ {n_missing} sin archivo" if n_missing else ""))
             if not tracks:
-                pl_list.controls.append(ft.Text("Lista vacía. Usa «Añadir temas» o el menú ⋮ de la biblioteca.",
-                                                size=12, italic=True, color=theme["text_secondary"]))
+                rows.append(ft.Text("Lista vacía. Usa «Añadir temas» o el menú ⋮ de la biblioteca.",
+                                    size=12, italic=True, color=theme["text_secondary"]))
             for i, t in enumerate(tracks):
-                pl_list.controls.append(playlist_row(i, i == len(tracks) - 1, t, p))
+                rows.append(playlist_row(i, i == len(tracks) - 1, t, p))
+        pl_list.controls = rows
         if desktop:
             n = missing_count()
             find_all_btn.text = i18n.t("relocate.find_all", n=n)
@@ -976,16 +989,18 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             sel_text.value = f"{len(selected)} seleccionados"
             _upd(sel_text)
 
+        @one_at_a_time
         def build(e=None):
-            rows.controls.clear()
             visible[:] = sort_tracks(filter_tracks(lib["tracks"], search.value), "title", True)[:250]
+            checks = []
             for t in visible:
                 label = f"{t['artist']} — {t['title']}" if t["artist"] else t["title"]
                 extra = " · ".join(x for x in (f"{t['bpm']} BPM" if t["bpm"] else "", t["key"]) if x)
-                rows.controls.append(ft.Checkbox(
+                checks.append(ft.Checkbox(
                     label=label + (f"   [{extra}]" if extra else ""), value=t["path"] in selected,
                     label_style=ft.TextStyle(size=12, color=theme["text_primary"]),
                     on_change=lambda ev, pth=t["path"]: toggle(pth, ev.control.value)))
+            rows.controls = checks
             _upd(rows)
 
         def select_visible(e):

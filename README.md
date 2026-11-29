@@ -84,13 +84,15 @@ venv\Scripts\python.exe -m unittest modules.test_player
 
 Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_relocate`, `test_usb_copy` y `test_gig_sync`. Solo necesitan la librería estándar.
 
+`test_live_lists` es aparte: **necesita el Flet real** (con las dependencias instaladas), porque comprueba qué pasa cuando varios hilos repintan una lista, y eso el Flet simulado no lo reproduce.
+
 ## Ingeniería: CI y releases
 
 Todo cambio entra por **rama y pull request**; `main` no recibe commits directos.
 
 | Qué | Cómo |
 |---|---|
-| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 20 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check` + importación de todos los módulos con el Flet real). |
+| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 20 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check`, importación de todos los módulos y pruebas de las listas en pantalla, con el Flet real). |
 | **Dependencias** | `requirements*.lock.txt` fijan versión y hash de cada paquete, generados con `uv pip compile --universal`. No se editan a mano. |
 | **Versión** | Un único sitio: `project.version` en [pyproject.toml](pyproject.toml). El CI falla si no es `X.Y.Z` o si [CHANGELOG.md](CHANGELOG.md) no tiene su sección. |
 | **Changelog** | Generado con [git-cliff](https://git-cliff.org) a partir de commits convencionales (`feat(...)`, `fix(...)`). |
@@ -105,7 +107,6 @@ El APK va firmado con la clave de depuración: se instala, pero no es publicable
 - **Android:** las descargas y el análisis de BPM no funcionan (el APK no lleva `yt-dlp`, `ffmpeg` ni `librosa`); el resto de la app sí.
 - **Windows:** `yt-dlp` suele necesitar `ffmpeg`, que no va incluido; sin él se guarda en el formato original.
 - **Windows, primer arranque:** el `.exe` no está firmado. Dos veces, con la app y con una app de pruebas, falló la primera vez que se abrió tras extraer el `.zip` (con errores distintos) y se abrió al reintentar. La causa no está confirmada. Reintentarlo no requiere desactivar ninguna protección.
-- **LaSelecta, buscador de la Biblioteca:** con muchas canciones, escribir seguido puede dejar la lista mal y sin refrescarse. Reproducido en pruebas sin ventana; no se ha visto en la app real. Pendiente de arreglar.
 - **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats de los temas se copian aparte, a petición, en los dos sentidos; si el móvil se bloquea a mitad de una copia, se avisa de qué tema falta y se repite.
 - La app aún no se ha probado en macOS ni Linux.
 

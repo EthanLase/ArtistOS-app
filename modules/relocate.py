@@ -170,7 +170,8 @@ class Relocator:
                 status.value = i18n.t("relocate.too_many", limit=MAX_CANDIDATES)
             else:
                 status.value = i18n.t("relocate.found", n=len(found))
-            results.controls.extend(self._candidate(path) for path in found[:MAX_CANDIDATES])
+            # Lista nueva, nunca extend(): ya está en pantalla y esto corre en otro hilo.
+            results.controls = [self._candidate(path) for path in found[:MAX_CANDIDATES]]
             _upd(status, results)
         _spawn(run)
 
@@ -410,7 +411,9 @@ class Relocator:
         # Solo se rehace su fila, en el mismo sitio: así no se pierde de vista.
         item = next(i for i in batch["items"] if i["stored"] == stored)
         _group, row = self._row_for(item)
-        batch["rows"].controls[batch["order"].index(stored)] = row
+        rows = list(batch["rows"].controls)           # lista nueva: la que está en pantalla no se toca
+        rows[batch["order"].index(stored)] = row
+        batch["rows"].controls = rows
         self._show_counts()
         self._refresh_apply()
         _upd(batch["rows"])

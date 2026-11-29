@@ -49,6 +49,10 @@ jobs:
         run: python -m pip check
       - name: Importar la app con las dependencias reales
         run: python .github/scripts/smoke_imports.py
+      # Va aquí y no con las demás porque necesita el Flet real: fake_flet no reproduce
+      # lo que pasa cuando dos hilos cambian y envían una lista a la vez.
+      - name: Pruebas de las listas en pantalla (Flet real)
+        run: python -m unittest -v modules.test_live_lists
 
   test:
     name: Pruebas (${{ matrix.os }})

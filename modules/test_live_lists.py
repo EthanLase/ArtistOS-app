@@ -1,0 +1,320 @@
+"""
+Las listas de LaSelecta que se repintan desde hilos, con el **Flet real** (necesita flet instalado).
+
+Flet atiende cada evento en un hilo distinto. Si una lista que está en pantalla cambia en el sitio
+mientras una actualización calcula qué enviar, Flet 0.25.0 da por enviadas filas que no lo están y desde
+ahí fallan las actualizaciones que la incluyen. fake_flet no reproduce esto, así que aquí no se usa.
+
+Sin ventana ni red: la conexión es de mentira. Datos y archivos inventados, en una carpeta temporal.
+En el CI corre en el trabajo que instala las dependencias («Instalación desde cero»).
+
+    python -m unittest -v modules.test_live_lists
+"""
+import asyncio
+import itertools
+import os
+import shutil
+import tempfile
+import threading
+import time
+import types
+import unittest
+from unittest import mock
+
+TMP = tempfile.mkdtemp(prefix="artistos_live_lists_")
+os.environ["FLET_APP_STORAGE_DATA"] = os.path.join(TMP, "store")
+
+import flet as ft  # noqa: E402
+
+from modules import data_store as ds  # noqa: E402
+
+ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
+
+from modules import gig_sync  # noqa: E402
+from modules import i18n  # noqa: E402
+from modules import laselecta  # noqa: E402
+from modules import relocate  # noqa: E402
+from modules import tracklists as tl  # noqa: E402
+from modules.player import get_player  # noqa: E402
+
+TRACKS = 60
+
+
+def tearDownModule():
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+class Connection:
+    """Contesta como el cliente: una línea de ids por cada orden «add», un id por control."""
+
+    page_url = page_name = ""
+    pubsubhub = types.SimpleNamespace(unsubscribe_all=lambda *a: None, subscribe=lambda *a: None)
+
+    def __init__(self):
+        self.ids = itertools.count(1)
+
+    def send_commands(self, session_id, commands):
+        results = [" ".join(f"_{next(self.ids)}" for _ in c.commands) for c in commands if c.name == "add"]
+        return types.SimpleNamespace(results=results)
+
+    def send_command(self, session_id, command):
+        return types.SimpleNamespace(result="", error="")
+
+
+def walk(control):
+    yield control
+    for child in control._get_children():
+        yield from walk(child)
+
+
+def find(root, kind, where=lambda c: True):
+    return next(c for c in walk(root) if isinstance(c, kind) and where(c))
+
+
+def wait_for(condition, message, seconds=10):
+    deadline = time.time() + seconds
+    while not condition():
+        if time.time() > deadline:
+            raise AssertionError(message)
+        time.sleep(0.01)
+
+
+class LiveListTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(dir=TMP)
+        self.music = os.path.join(self.root, "musica")
+        self.usb = os.path.join(self.root, "usb")
+        os.makedirs(self.music)
+        os.makedirs(self.usb)
+        paths = []
+        for i in range(TRACKS):
+            paths.append(os.path.join(self.music, f"beat {i:03d}.mp3"))
+            with open(paths[-1], "wb") as f:
+                f.write(b"inventado %d" % i)
+        data = ds.get_data()
+        data["laselecta"] = self.cfg = {"output_dir": self.music, "library_dir": self.music,
+                                        "sync_dest_dir": self.usb}
+        laselecta.get_cfg(True)
+        playlist = tl.create_playlist(self.cfg, "Directo")
+        tl.add_tracks(playlist, [laselecta.read_track_info(p, self.cfg) for p in paths[:20]])
+        self.cfg["active_playlist"] = playlist["id"]
+        self.paths = paths
+        ds.STATE.pop("laselecta_tab", None)
+
+        self.thread_errors = []
+        patcher = mock.patch.object(threading, "excepthook",
+                                    lambda args: self.thread_errors.append(repr(args.exc_value)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        self.page = ft.Page(Connection(), "sesion", loop)
+        self.page._set_attr("platform", "windows", dirty=False)
+        self.page.data = {"cleanups": []}
+        self.picker = ft.FilePicker()
+        self.page.overlay.append(self.picker)
+        view = laselecta.build_laselecta_view(self.page, self.picker)
+        self.addCleanup(lambda: [fn() for fn in self.page.data["cleanups"]])
+        self.page.views.clear()
+        self.page.views.append(view)
+        self.page.update()
+        self.tabs = find(view, ft.Tabs)
+        self.downloads, self.library_tab, self.tracklist_tab, self.gig_tab = [t.content for t in self.tabs.tabs]
+        self.library = find(self.library_tab, ft.ListView)
+        self.search = find(self.library_tab, ft.TextField)
+        find(self.library_tab, ft.ElevatedButton, lambda b: b.text == "Refrescar").on_click(None)
+        wait_for(lambda: len(self.library.controls) == TRACKS, "la biblioteca no se llegó a pintar")
+        time.sleep(0.05)
+        self.page.update()
+
+    # ---------------- piezas
+    def type_in(self, field, text):
+        field.value = text
+        field.on_change(None)
+
+    def update_interrupted_by(self, live_list, action):
+        """Mientras la página calcula la diferencia de esa lista, otro hilo ejecuta `action`."""
+        row = live_list.controls[0]
+        original, threads = row.before_update, []
+
+        def hooked():
+            original()
+            if not threads:
+                threads.append(threading.Thread(target=action))
+                threads[0].start()
+                threads[0].join(0.5)
+
+        row.before_update = hooked
+        self.page.update()
+        row.before_update = original
+        self.assertTrue(threads, "la actualización no pasó por la lista")
+        threads[0].join(10)
+        self.assertFalse(threads[0].is_alive(), "el segundo hilo no terminó")
+
+    def assert_healthy(self, live_list):
+        """La lista admite más actualizaciones y todas sus filas llegaron a enviarse."""
+        try:
+            for _ in range(2):
+                self.page.update()
+        except AssertionError:
+            self.fail("la lista quedó rota: page.update() lanza AssertionError")
+        self.assertEqual([row for row in live_list.controls if row.uid is None], [], "filas sin enviar")
+        self.assertEqual(self.thread_errors, [])
+
+    def open_dialog(self):
+        return find(self.page, ft.AlertDialog, lambda d: d.open)
+
+    def make_missing(self, count):
+        """Mueve a una subcarpeta los primeros originales de la tracklist: esta ya no los encuentra."""
+        moved = os.path.join(self.music, "movidos")
+        os.makedirs(moved)
+        return [shutil.move(path, moved) for path in self.paths[:count]]
+
+    # ---------------- Biblioteca
+    def test_library_survives_a_search_during_an_update(self):
+        self.update_interrupted_by(self.library, lambda: self.type_in(self.search, "beat"))
+        self.assert_healthy(self.library)
+        self.assertEqual(len(self.library.controls), TRACKS)
+
+    def during_next_library_render(self, action):
+        """Ejecuta `action` en otro hilo cuando el siguiente repintado va por su primera fila."""
+        real, threads = laselecta.track_chips, []
+
+        def chips(theme, track):
+            if not threads:
+                threads.append(threading.Thread(target=action))
+                threads[0].start()
+                threads[0].join(0.5)
+                threads.append(threads[0].is_alive())     # ¿seguía esperando?
+            return real(theme, track)
+
+        patcher = mock.patch.object(laselecta, "track_chips", chips)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return threads
+
+    def test_the_last_search_wins_when_two_overlap(self):
+        threads = self.during_next_library_render(lambda: self.type_in(self.search, "beat 001"))
+        self.type_in(self.search, "beat 00")              # 10 temas; la segunda búsqueda deja 1
+        threads[0].join(10)
+        self.assertEqual(len(self.library.controls), 1, "quedan filas de la búsqueda anterior")
+        self.assert_healthy(self.library)
+
+    def test_player_notice_waits_for_the_repaint(self):
+        notice = get_player(self.page).listeners[-1]      # el que cambia los iconos de reproducir
+        threads = self.during_next_library_render(notice)
+        self.type_in(self.search, "beat")
+        threads[0].join(10)
+        self.assertTrue(threads[1], "el aviso del reproductor no esperó a que acabara el repintado")
+        self.assert_healthy(self.library)
+
+    # ---------------- Tracklist, Gig Sync y Descargas
+    def test_tracklist_survives_a_repaint_during_an_update(self):
+        live_list = find(self.tracklist_tab, ft.ListView)
+        dropdown = find(self.tracklist_tab, ft.Dropdown)
+        self.update_interrupted_by(live_list, lambda: dropdown.on_change(None))
+        self.assert_healthy(live_list)
+        self.assertEqual(len(live_list.controls), 20)
+
+    # En estas dos, el hilo actualiza otro control antes de tocar la lista, así que al interrumpir una
+    # actualización desde fuera se queda esperando y no se cruzan. Se comprueba la regla directamente.
+    def test_gig_sync_does_not_change_the_list_on_screen_in_place(self):
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=3)))
+        live_list = find(self.gig_tab, ft.ListView)
+        dropdown = find(self.gig_tab, ft.Dropdown)
+        self.page.update()
+        self.assertEqual(len(live_list.controls), 20)
+        self.assert_replaced_not_mutated(live_list, lambda: dropdown.on_change(None))
+        self.assert_healthy(live_list)
+        self.assertEqual(len(live_list.controls), 20)
+
+    def test_the_last_gig_sync_playlist_wins_when_two_repaints_overlap(self):
+        short = tl.create_playlist(self.cfg, "Corta")
+        tl.add_tracks(short, [laselecta.read_track_info(p, self.cfg) for p in self.paths[:3]])
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=3)))
+        live_list = find(self.gig_tab, ft.ListView)
+        dropdown = find(self.gig_tab, ft.Dropdown)
+        first = self.cfg["playlists"][0]["id"]
+        real, threads = gig_sync.usb.quick_check, []
+
+        def slow_usb(sources, destination):
+            if not threads:                            # mientras lee el USB, se elige otra tracklist
+                threads.append(threading.Thread(target=lambda: self.pick(dropdown, short["id"])))
+                threads[0].start()
+                threads[0].join(0.5)
+            return real(sources, destination)
+
+        with mock.patch.object(gig_sync.usb, "quick_check", slow_usb):
+            self.pick(dropdown, first)
+            threads[0].join(10)
+        self.assertEqual(len(live_list.controls), 3, "se ve la tracklist que ya no está elegida")
+        self.assert_healthy(live_list)
+
+    def pick(self, dropdown, value):
+        dropdown.value = value
+        dropdown.on_change(None)
+
+    def test_download_log_does_not_add_lines_in_place(self):
+        live_list = find(self.downloads, ft.ListView)
+        url = find(self.downloads, ft.TextField)
+        button = find(self.downloads, ft.ElevatedButton, lambda b: b.text == "INICIAR DESCARGA")
+        url.value = "https://open.spotify.com/track/inventado"
+
+        def message_from_a_thread():
+            lines = len(live_list.controls)
+            button.on_click(None)                          # el aviso llega desde el hilo de la búsqueda
+            wait_for(lambda: len(live_list.controls) > lines and not button.disabled, "no llegó el aviso")
+
+        with mock.patch.object(laselecta.sm, "find_candidates", side_effect=ValueError("inventado")):
+            self.assert_replaced_not_mutated(live_list, message_from_a_thread)
+        self.assert_healthy(live_list)
+
+    # ---------------- diálogos
+    def test_add_tracks_dialog_survives_a_search_during_an_update(self):
+        find(self.tracklist_tab, ft.ElevatedButton, lambda b: b.text == "Añadir temas").on_click(None)
+        dialog = self.open_dialog()
+        live_list = find(dialog, ft.ListView)
+        search = find(dialog, ft.TextField)
+        self.page.update()
+        self.assertEqual(len(live_list.controls), TRACKS)
+        self.update_interrupted_by(live_list, lambda: self.type_in(search, "beat"))
+        self.assert_healthy(live_list)
+        self.assertEqual(len(live_list.controls), TRACKS)
+
+    def assert_replaced_not_mutated(self, holder, action):
+        """La regla: la lista que estaba en pantalla se queda como estaba y `holder` recibe otra."""
+        before = holder.controls
+        snapshot = list(before)
+        action()
+        self.assertEqual(before, snapshot, "se cambió en el sitio la lista que estaba en pantalla")
+        self.assertIsNot(holder.controls, before)
+
+    def test_find_file_results_are_not_added_in_place(self):
+        self.make_missing(1)
+        pending = []
+        with mock.patch.object(relocate, "_spawn", pending.append):
+            self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+            find(self.tracklist_tab, ft.TextButton, lambda b: b.text == i18n.t("relocate.find")).on_click(None)
+        results = self.open_dialog().content.controls[-1]
+        self.assert_replaced_not_mutated(results, pending[0])
+        self.assertEqual(len(results.controls), 1)
+        self.assert_healthy(results)
+
+    def test_find_all_changes_one_row_without_touching_the_list_in_place(self):
+        moved = self.make_missing(2)
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+        with mock.patch.object(relocate, "_spawn", lambda fn: fn()):
+            find(self.tracklist_tab, ft.ElevatedButton,
+                 lambda b: b.visible and b.icon == ft.Icons.SEARCH).on_click(None)
+        rows = find(self.open_dialog(), ft.ListView)
+        self.page.update()
+        self.assertEqual(len(rows.controls), 2)
+        find(rows.controls[1], ft.TextButton, lambda b: b.text == i18n.t("relocate.pick_row")).on_click(None)
+        chosen = types.SimpleNamespace(files=[types.SimpleNamespace(path=moved[1])], path=None)
+        self.assert_replaced_not_mutated(rows, lambda: self.picker.on_result(chosen))
+        self.assert_healthy(rows)
+
+
+if __name__ == "__main__":
+    unittest.main()
