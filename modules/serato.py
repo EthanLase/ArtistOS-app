@@ -172,7 +172,7 @@ def plan_export(paths, name, main_dir, main_drive=None, drives=(), root=_drive_r
 
 
 # ----------------------------------------------------------------- escritura
-def _backup(dest, stamp):
+def backup(dest, stamp):
     """Copia `dest` a _Serato_/ArtistOS-copias sin pisar otra copia. Devuelve dónde queda."""
     with open(dest, "rb") as f:
         old = f.read()
@@ -199,7 +199,7 @@ def write(plan, now=None):
     """
     stamp = time.strftime("%Y%m%d-%H%M%S", now or time.localtime())
     pending = [p for p in plan.parts if not (os.path.isfile(p.dest) and _same_tracks(p.dest, p.paths))]
-    backups = [_backup(p.dest, stamp) for p in pending if os.path.isfile(p.dest)]
+    backups = [backup(p.dest, stamp) for p in pending if os.path.isfile(p.dest)]
     for part in pending:
         os.makedirs(os.path.dirname(part.dest), exist_ok=True)
         tmp = part.dest + _TMP_SUFFIX

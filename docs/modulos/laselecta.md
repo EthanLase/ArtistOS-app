@@ -139,8 +139,13 @@ La pantalla se queda como está. Cambia cómo copia. Fallos del código de la 0.
    tiene por qué quedarse bloqueada: Flet 0.25.0 ejecuta estos manejadores en un hilo aparte.)
 
 Se arreglan 1, 2, 3 y 5: comprobar el contenido, no sobrescribir un archivo distinto, resolver nombres repetidos, avisar
-de lo que se copió, lo que falló y lo que no se encontró, y mostrar progreso, con cancelar y una sola copia a la vez. El punto 4 sería una función nueva y
-queda para después. La lógica va en un módulo propio, sin interfaz.
+de lo que se copió, lo que falló y lo que no se encontró, y mostrar progreso, con cancelar y una sola copia a la vez. El punto 4 era una función nueva y
+quedó para después; **se adelantó el 2026-11-29** (ver abajo). La lógica va en un módulo propio, sin interfaz.
+
+**Listas en el destino** ([ADR 0022](../adr/0022-listas-de-gig-sync.md)): con una casilla, desmarcada al principio,
+«Sincronizar» deja además una lista para Serato en la raíz del disco y un M3U8 en `ArtistOS-listas`, las dos apuntando a
+las copias. Solo en Windows y fuera del disco del sistema. Solo se actualiza lo que escribió ArtistOS para esa tracklist
+y sigue igual; si no, se crea «(2)». Está en `modules/gig_lists.py`.
 
 **Cada tema, una sola copia:** aunque esté en varias tracklists. Para que un tema que cambia no deje dos, el destino
 lleva un registro de las copias que hizo ArtistOS: esas, si nadie las ha modificado, se **actualizan**. Lo demás nunca se
@@ -274,7 +279,7 @@ El idioma elegido, cuando haya más de uno, será del dispositivo (`LOCAL_KEYS`)
   llevarse (falta decidir si con sus audios: sin ellos no sonarían sin conexión).
 - Francés e inglés, y pasar el resto de módulos a `t()`.
 - «Sustituir la copia» de un beat por la versión nueva.
-- Dejar la lista M3U8 en el USB al usar Gig Sync, y probar que el equipo de destino la lee.
+- Probar que el equipo de destino lee el M3U8 que deja Gig Sync (ya se crea, ADR 0022).
 - Rehacer Gig Sync (como botón «Copiar a USB» en cada tracklist, o ampliándolo) cuando haya bolos y se sepa qué hace
   falta.
 - Importar listas de texto, CSV o formatos de programas de DJ.

@@ -178,13 +178,13 @@ class WriteTests(Disks):
         old_main, old_usb = serato.crate_bytes(["C:/a.mp3"]), serato.crate_bytes(["D:/b.mp3"])
         put(self.main_crate(), old_main)
         put(self.usb_crate(), old_usb)
-        real = serato._backup
+        real = serato.backup
 
         def fails_on_usb(dest, stamp):
             if dest == self.usb_crate():
                 raise OSError("disco lleno")
             return real(dest, stamp)
-        with mock.patch.object(serato, "_backup", fails_on_usb), self.assertRaises(OSError):
+        with mock.patch.object(serato, "backup", fails_on_usb), self.assertRaises(OSError):
             serato.write(self.plan(["C:/1.mp3", "D:/2.mp3"]))
         self.assertEqual((read(self.main_crate()), read(self.usb_crate())), (old_main, old_usb))
 

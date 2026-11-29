@@ -7,6 +7,8 @@ Aquí solo está la pantalla; quien compara y copia es usb_copy.
 - Lo comprobado no se recuerda: al volver a la pestaña, el USB puede ser otro.
 - Solo hay una operación a la vez en toda la app y salir de LaSelecta la cancela.
 - Un original que falta no se sustituye por otro archivo que se llame igual (ds.expected_path).
+- Con la casilla marcada, tras copiar deja en el destino las listas de gig_lists (ADR 0022).
+  Si la copia se cancela o se detiene, las listas no se tocan.
 """
 import os
 import shutil
@@ -16,6 +18,7 @@ import flet as ft
 
 from modules import applog
 from modules import data_store as ds
+from modules import gig_lists
 from modules import i18n
 from modules import usb_copy as usb
 from modules.ui_helpers import btn, snack
@@ -147,8 +150,43 @@ def copy_headline(result):
     return i18n.t("gig.copy_ok") if result.ok else i18n.t("gig.copy_with_problems")
 
 
-def copy_summary(result):
-    """Resumen de una copia: titular, cuentas y avisos, uno por línea."""
+def _list_text(item):
+    """Qué ha pasado con una de las listas."""
+    name = item.name
+    if item.status == gig_lists.NEW:
+        status = "new_other" if item.renamed else gig_lists.NEW
+    else:
+        status = item.status
+    return {
+        (gig_lists.SERATO, "new"): lambda: i18n.t("gig.list_serato_new", name=name),
+        (gig_lists.SERATO, "new_other"): lambda: i18n.t("gig.list_serato_new_other", name=name),
+        (gig_lists.SERATO, "updated"): lambda: i18n.t("gig.list_serato_updated", name=name),
+        (gig_lists.SERATO, "unchanged"): lambda: i18n.t("gig.list_serato_unchanged", name=name),
+        (gig_lists.SERATO, "failed"): lambda: i18n.t("gig.list_serato_failed", error=item.error),
+        (gig_lists.M3U8, "new"): lambda: i18n.t("gig.list_m3u8_new", name=name),
+        (gig_lists.M3U8, "new_other"): lambda: i18n.t("gig.list_m3u8_new_other", name=name),
+        (gig_lists.M3U8, "updated"): lambda: i18n.t("gig.list_m3u8_updated", name=name),
+        (gig_lists.M3U8, "unchanged"): lambda: i18n.t("gig.list_m3u8_unchanged", name=name),
+        (gig_lists.M3U8, "failed"): lambda: i18n.t("gig.list_m3u8_failed", error=item.error),
+    }[item.kind, status]()
+
+
+def listed_tracks(dest, result, tracks, sources, items):
+    """Los temas que están en el destino tras una copia, en el orden de la tracklist y con la
+    ruta de su copia."""
+    there = {id(i) for i in result.copied + result.updated + result.same}
+    found = {i.source.key: i for i in items if i.source.path}
+    listed = []
+    for track, source in zip(tracks, sources):
+        item = found.get(source.key) if source.path else None
+        if item and id(item) in there:
+            listed.append(dict(track, path=os.path.join(dest, item.target)))
+    return listed
+
+
+def copy_summary(result, extra=()):
+    """Resumen de una copia: titular, cuentas y avisos, uno por línea. «extra» va antes del
+    aviso de expulsar."""
     renamed = sum(1 for i in result.copied if i.status == usb.RENAMED)
     parts = []
     if result.copied:
@@ -170,6 +208,7 @@ def copy_summary(result):
         lines.append(" · ".join(parts))
     if not result.registry_saved:
         lines.append(i18n.t("gig.registry_not_saved"))
+    lines += extra
     if result.stopped != usb.DISCONNECTED:
         lines.append(i18n.t("gig.eject"))
     return "\n".join(lines)
@@ -209,10 +248,13 @@ class GigSyncTab:
                                    bgcolor=theme["neutral_btn"], visible=False,
                                    tooltip=i18n.t("relocate.find_all_tooltip"))
         self.dest_text = ft.Text("", size=11)
+        self.lists_check = ft.Checkbox(value=bool(cfg.get("sync_lists")), on_change=self._toggle_lists)
+        self.lists_hint = ft.Text("", size=11, color=secondary)
         self.status = ft.Text("", size=12, color=theme["accent"])
         self.bar = ft.ProgressBar(value=0, visible=False, color=theme["accent"])
         self.list = ft.ListView(expand=True, spacing=6, padding=4)
         self._show_destination_text()
+        self._show_lists_option()
 
         self.container = ft.Container(
             content=ft.Column([
@@ -223,6 +265,11 @@ class GigSyncTab:
                         self.cancel_button, self.find_all_button], wrap=True, spacing=8, run_spacing=6),
                 ft.Row([ft.Text(i18n.t("gig.destination_label"), size=11, weight=ft.FontWeight.BOLD,
                                 color=secondary), self.dest_text], wrap=True),
+                # El texto va aparte de la casilla para que pueda partirse en pantallas estrechas.
+                ft.Row([self.lists_check,
+                        ft.Text(i18n.t("gig.lists_option"), size=12, color=theme["text_primary"], expand=True)],
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                self.lists_hint,
                 self.status,
                 self.bar,
                 ft.Divider(height=5, color=theme["border_color"]),
@@ -247,8 +294,34 @@ class GigSyncTab:
     def show_destination(self):
         """Se ha elegido otro destino."""
         self._show_destination_text()
-        _upd(self.dest_text)
+        self._show_lists_option()
+        _upd(self.dest_text, self.lists_check, self.lists_hint)
         self.render()
+
+    # ---------------- listas para otros programas
+    def _lists_place(self):
+        """(raíz del disco, motivo): dónde irían las listas, o por qué no se pueden dejar."""
+        dest = self.cfg["sync_dest_dir"]
+        return gig_lists.disk_root(dest) if dest else ("", "")
+
+    def _show_lists_option(self):
+        root, reason = self._lists_place()
+        self.lists_check.disabled = self.running or not root
+        if root:
+            hint = i18n.t("gig.lists_close_serato") if self.lists_check.value else ""
+        else:
+            hint = {gig_lists.SYSTEM_DISK: lambda: i18n.t("gig.lists_system_disk"),
+                    gig_lists.NETWORK: lambda: i18n.t("gig.lists_network"),
+                    gig_lists.NOT_WINDOWS: lambda: i18n.t("gig.lists_not_windows"),
+                    }.get(reason, lambda: "")()
+        self.lists_hint.value = hint
+        self.lists_hint.visible = bool(hint)
+
+    def _toggle_lists(self, e=None):
+        self.cfg["sync_lists"] = bool(self.lists_check.value)
+        ds.save_data()
+        self._show_lists_option()
+        _upd(self.lists_hint)
 
     def _destination(self):
         dest = self.cfg["sync_dest_dir"]
@@ -381,8 +454,9 @@ class GigSyncTab:
             control.disabled = running
         self.cancel_button.visible = running
         self.bar.visible = running
+        self._show_lists_option()
         _upd(self.dropdown, self.dest_button, self.check_button, self.sync_button, self.find_all_button,
-             self.cancel_button, self.bar)
+             self.cancel_button, self.bar, self.lists_check, self.lists_hint)
 
     def _start(self, copy):
         if self.running:
@@ -400,19 +474,22 @@ class GigSyncTab:
             return
         try:
             tracks, sources = self._collect(playlist)
+            root = self._lists_place()[0]
+            lists = ((playlist["id"], ds.safe_name(playlist["name"]), root)
+                     if copy and root and self.lists_check.value else None)
             self.cancel_requested = False
             self._set_running(True)
             self._say(i18n.t("gig.preparing"), 0)
-            _spawn(lambda: self._work(copy, dest, tracks, sources))
+            _spawn(lambda: self._work(copy, dest, tracks, sources, lists))
         except BaseException:
             self._set_running(False)
             _BUSY.release()
             raise
 
-    def _work(self, copy, dest, tracks, sources):
+    def _work(self, copy, dest, tracks, sources, lists):
         show = None                                   # lo que se pinta al terminar
         try:
-            show = self._run(copy, dest, tracks, sources)
+            show = self._run(copy, dest, tracks, sources, lists)
         except usb.Cancelled:
             show = (i18n.t("gig.check_cancelled"), None, None, "")
         except usb.DestinationUnavailable:
@@ -436,7 +513,24 @@ class GigSyncTab:
         if notice:
             snack(self.page, notice)
 
-    def _run(self, copy, dest, tracks, sources):
+    def _make_lists(self, lists, result, plan, tracks, sources):
+        """Deja las listas tras una copia. Devuelve (líneas del resumen, aviso si algo ha fallado)."""
+        if result.cancelled or result.stopped or self._cancelled():
+            return [i18n.t("gig.lists_skipped")], ""
+        list_id, name, root = lists
+        listed = listed_tracks(plan.dest, result, tracks, sources, plan.items)
+        if not listed:
+            return [i18n.t("gig.lists_nothing")], ""
+        outcome = gig_lists.write(plan.dest, root, list_id, name, listed)
+        lines = [_list_text(item) for item in outcome.lists]
+        failed = [text for text, item in zip(lines, outcome.lists) if item.status == gig_lists.FAILED]
+        if len(listed) < len(tracks) and len(failed) < len(outcome.lists):
+            lines.append(i18n.t("gig.lists_omitted", n=len(tracks) - len(listed)))
+        if not outcome.record_saved:
+            lines.append(i18n.t("gig.lists_record_not_saved"))
+        return lines, "\n".join(failed)
+
+    def _run(self, copy, dest, tracks, sources, lists):
         """Devuelve (texto de estado, items, función de vista, aviso emergente)."""
         def comparing(done, total):
             self._say(i18n.t("gig.comparing", done=done, total=total), done / total)
@@ -470,5 +564,6 @@ class GigSyncTab:
 
         result = usb.copy(plan, progress=on_bytes, cancel=self._cancelled, on_item=on_item)
         views = result_views(result)
-        return (copy_summary(result), plan.items, lambda item: views.get(id(item)) or checked_view(item),
-                copy_headline(result))
+        lines, problem = self._make_lists(lists, result, plan, tracks, sources) if lists else ([], "")
+        return (copy_summary(result, lines), plan.items, lambda item: views.get(id(item)) or checked_view(item),
+                problem or copy_headline(result))

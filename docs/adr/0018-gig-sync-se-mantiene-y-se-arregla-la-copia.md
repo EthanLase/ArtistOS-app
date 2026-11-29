@@ -63,7 +63,8 @@ otro original.** Todo lo demás se conserva y la versión nueva entra como «tem
 - Sigue habiendo una pestaña y un selector de tracklist aparte.
 - Comprobar el contenido es más lento que mirar el nombre, sobre todo en un USB lento: la pantalla tiene que distinguir
   «sin comprobar» de «copiado».
-- Dejar la lista en el destino es una función nueva y queda para después.
+- Dejar la lista en el destino es una función nueva y queda para después. **Adelantada el 2026-11-29:**
+  [ADR 0022](0022-listas-de-gig-sync.md).
 - Probado con un USB real en PC; no consta una desconexión a mitad de copia, que solo está simulada.
 - Releer lo copiado puede leerlo de la memoria del sistema: no garantiza que el USB lo haya guardado.
 - En el destino aparece un archivo más, el registro.

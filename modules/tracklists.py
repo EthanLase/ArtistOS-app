@@ -223,14 +223,19 @@ def _label(t):
     return t.get("title", "") or os.path.splitext(os.path.basename(t["path"]))[0]
 
 
-def export_m3u8(tracks, dest):
+def m3u8_text(tracks, paths):
+    """El contenido de un M3U8: de cada tema sus datos y, en «paths», la ruta que se escribe."""
     lines = ["#EXTM3U"]
-    for t in tracks:
+    for t, path in zip(tracks, paths):
         secs = int(t.get("duration") or 0) or -1
-        lines.append(f"#EXTINF:{secs},{_label(t)}")
-        lines.append(os.path.abspath(t["path"]))
+        lines.append(f"#EXTINF:{secs},{_label(dict(t, path=path))}")
+        lines.append(path)
+    return "\n".join(lines) + "\n"
+
+
+def export_m3u8(tracks, dest):
     with open(dest, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write(m3u8_text(tracks, [os.path.abspath(t["path"]) for t in tracks]))
     return len(tracks)
 
 
