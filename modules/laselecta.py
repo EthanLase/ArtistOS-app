@@ -132,6 +132,7 @@ def get_cfg(desktop):
     cfg.setdefault("output_dir", default_out)
     cfg.setdefault("library_dir", cfg["output_dir"])
     cfg.setdefault("sync_dest_dir", "")  # Destino para Gig Sync (USB / Disco Externo)
+    cfg.setdefault("sync_lists", False)  # Gig Sync: dejar también las listas (ADR 0022)
     cfg.setdefault("quality", "320")
     cfg.setdefault("custom_genres", [])
     cfg.setdefault("analysis", {})

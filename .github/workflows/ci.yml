@@ -105,6 +105,8 @@ jobs:
         run: python -m unittest -v modules.test_tracklists
       - name: Pruebas de la exportación a Serato
         run: python -m unittest -v modules.test_serato
+      - name: Pruebas de las listas de Gig Sync
+        run: python -m unittest -v modules.test_gig_lists
       - name: Pruebas de «Buscar archivo»
         run: python -m unittest -v modules.test_relocate
       - name: Pruebas de la copia a USB

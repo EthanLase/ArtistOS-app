@@ -141,17 +141,17 @@ en el [ADR 0021](../adr/0021-exportar-a-serato-sin-pisar-listas.md).
   conserva el orden anterior (comprobado en los archivos).
 - **Sin comprobar:** otro ordenador; un disco que nunca haya usado Serato; una lista repartida en varios discos.
 
-### Antes de la 5: `feat(gigsync): lista para Serato en el USB` — pendiente
+### Antes de la 5: `feat(gigsync): listas para Serato y M3U8 en el USB` — implementado el 2026-11-29
 
-Aprobado por el autor el 2026-11-29. Adelanta parte de lo que el diseño dejaba en «Después».
+Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después». Las reglas y lo descartado, en el
+[ADR 0022](../adr/0022-listas-de-gig-sync.md).
 
-- Casilla «Crear también la lista para Serato»: `ArtistOS - <tracklist>.crate` en `_Serato_` de la raíz del USB,
-  apuntando a las copias y en el orden de la tracklist. El prefijo evita que se junte con una lista del mismo nombre.
-- Lo que no se haya copiado se omite, con aviso.
-- Solo se actualiza una lista que creara ArtistOS y conserve sus canciones y su orden; si no, se crea otra con «(2)».
-  No se toca la base de datos de Serato.
-- Un M3U8 con rutas relativas en `ArtistOS-listas`, para otros programas (sin probar con ninguno). Sin CSV de momento.
-- Solo si el destino no está en el disco del sistema.
+- **Qué:** una casilla en Gig Sync; al sincronizar deja una lista para Serato en la raíz del disco y un M3U8 en
+  `ArtistOS-listas`, apuntando a las copias. No pisa nada que no haya escrito ArtistOS.
+- **Pruebas:** `modules/test_gig_lists.py` (discos inventados en carpetas temporales) y la casilla en
+  `modules/test_gig_sync.py`.
+- **Sin comprobar:** que el autor lo pruebe desde la app con un USB; otro ordenador; un disco que nunca haya usado
+  Serato; que algún programa lea el M3U8.
 
 ## Entrega 4: base del catálogo
 

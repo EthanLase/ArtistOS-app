@@ -21,7 +21,7 @@ ft.dropdown = types.SimpleNamespace(
 
 from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
-from modules import gig_sync, usb_copy as usb  # noqa: E402
+from modules import gig_lists, gig_sync, serato, usb_copy as usb  # noqa: E402
 
 
 class Theme(dict):
@@ -356,6 +356,204 @@ class FindAllTests(Base):
         self.assertEqual(self.asked, [])
         self.jobs.pop()()
         self.assertFalse(tab.find_all_button.disabled)
+
+
+class ListOptionTests(Base):
+    """La casilla de las listas: cuándo se puede marcar y qué se recuerda."""
+
+    def test_en_el_disco_del_sistema_sale_desactivada_con_el_motivo_y_no_crea_nada(self):
+        self.cfg["sync_lists"] = True
+        self.add("a.mp3")
+        with mock.patch.object(gig_lists, "disk_root", return_value=("", gig_lists.SYSTEM_DISK)), \
+                mock.patch.object(gig_lists, "write", side_effect=AssertionError("no debe escribir")):
+            tab = self.tab()
+            tab.sync()
+        self.assertTrue(tab.lists_check.disabled)
+        self.assertIn("disco del sistema", tab.lists_hint.value)
+        self.assertEqual(self.snacks, ["✔ Copia terminada: la lista está en el destino."])
+
+    def test_cada_motivo_tiene_su_texto(self):
+        for reason, words in ((gig_lists.NETWORK, "carpeta de red"), (gig_lists.NOT_WINDOWS, "en Windows")):
+            with mock.patch.object(gig_lists, "disk_root", return_value=("", reason)):
+                self.assertIn(words, self.tab().lists_hint.value)
+
+    def test_sin_destino_esta_desactivada_y_se_activa_al_elegirlo(self):
+        self.cfg["sync_dest_dir"] = ""
+        with mock.patch.object(gig_lists, "disk_root", return_value=(self.dir, "")):
+            tab = self.tab()
+            self.assertTrue(tab.lists_check.disabled)
+            self.assertFalse(tab.lists_hint.visible)
+            self.cfg["sync_dest_dir"] = self.usb
+            tab.show_destination()
+        self.assertFalse(tab.lists_check.disabled)
+
+    def test_sale_desmarcada_y_la_eleccion_se_recuerda(self):
+        with mock.patch.object(gig_lists, "disk_root", return_value=(self.dir, "")):
+            tab = self.tab()
+            self.assertFalse(tab.lists_check.value or tab.lists_hint.visible)
+            tab.lists_check.value = True
+            tab.lists_check.on_change(None)
+            self.assertIs(self.cfg["sync_lists"], True)
+            self.assertEqual(tab.lists_hint.value, "Cierra Serato antes de sincronizar.")
+            self.assertTrue(self.tab().lists_check.value)
+
+
+class ListsTests(Base):
+    """Qué listas quedan tras copiar. «self.dir» hace de raíz del disco."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["sync_lists"] = True
+        patch = mock.patch.object(gig_lists, "disk_root", return_value=(self.dir, ""))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.crate = os.path.join(self.dir, "_Serato_", "Subcrates", "ArtistOS - Set.crate")
+        self.lists = os.path.join(self.usb, gig_lists.LISTS_DIR)
+
+    def on_usb(self):
+        return sorted(n for n in super().on_usb() if n != gig_lists.LISTS_DIR)
+
+    def in_crate(self):
+        with open(self.crate, "rb") as f:
+            return [p.rsplit("/", 1)[-1] for p in serato.read_paths(f.read())]
+
+    def in_m3u8(self):
+        with open(os.path.join(self.lists, "Set.m3u8"), encoding="utf-8") as f:
+            return [line for line in f.read().splitlines() if not line.startswith("#")]
+
+    def assert_no_lists(self):
+        self.assertFalse(os.path.exists(self.crate))
+        self.assertFalse(os.path.exists(self.lists))
+
+    def test_apuntan_a_las_copias_con_su_nombre_final_y_en_orden(self):
+        self.add("tema.mp3", b"A" * 500)
+        self.add("gemelo.mp3", b"A" * 500)                       # comparte la copia
+        self.add("perdido.mp3", exists=False)
+        self.add("b.mp3", b"B" * 500)
+        self.write(self.usb, "tema.mp3", b"otra cosa")           # obliga a «tema (2).mp3»
+        tab = self.tab()
+        tab.sync()
+        self.assertEqual(self.in_crate(), ["tema (2).mp3", "tema (2).mp3", "b.mp3"])
+        self.assertEqual(self.in_m3u8(), ["../tema (2).mp3", "../tema (2).mp3", "../b.mp3"])
+        self.assertEqual(tab.status.value.split("\n")[-4:],
+                         ["Lista para Serato creada: «ArtistOS - Set».",
+                          "Lista M3U8 creada en ArtistOS-listas: «Set».",
+                          "En las listas falta 1 tema que no se ha copiado.",
+                          "Expulsa el USB antes de quitarlo."])
+
+    def test_comprobar_no_crea_listas(self):
+        self.add("a.mp3")
+        tab = self.tab()
+        tab.check()
+        self.assert_no_lists()
+
+    def test_sin_marcar_no_crea_listas(self):
+        self.cfg["sync_lists"] = False
+        self.add("a.mp3")
+        tab = self.tab()
+        tab.sync()
+        self.assert_no_lists()
+        self.assertNotIn("Lista", tab.status.value)
+
+    def test_la_segunda_vez_dice_si_ya_estaban_o_las_actualiza(self):
+        self.add("a.mp3", b"A" * 500)
+        tab = self.tab()
+        tab.sync()
+        tab.sync()
+        self.assertIn("La lista para Serato «ArtistOS - Set» ya estaba al día.", tab.status.value)
+        self.assertIn("La lista M3U8 «Set» ya estaba al día.", tab.status.value)
+        self.add("b.mp3", b"B" * 500)
+        tab.sync()
+        self.assertIn("actualizada. La anterior está en «ArtistOS-copias»", tab.status.value)
+        self.assertIn("Lista M3U8 «Set» actualizada.", tab.status.value)
+        self.assertEqual(self.in_crate(), ["a.mp3", "b.mp3"])
+
+    def test_si_una_lista_falla_el_aviso_lo_dice(self):
+        self.add("a.mp3")
+        tab = self.tab()
+        with mock.patch.object(serato, "crate_bytes", side_effect=OSError("sin permiso")):
+            tab.sync()
+        self.assertEqual(self.snacks, ["No se ha podido guardar la lista para Serato: sin permiso"])
+        self.assertIn("✔ Copia terminada", tab.status.value)
+        self.assertIn("Lista M3U8 creada", tab.status.value)
+
+    def test_avisa_si_no_puede_apuntar_lo_escrito(self):
+        self.add("a.mp3")
+        tab = self.tab()
+        with mock.patch.object(gig_lists, "_save_record", return_value=False):
+            tab.sync()
+        self.assertIn("No se ha podido apuntar lo escrito", tab.status.value)
+
+    def test_sin_ningun_tema_en_el_destino_no_toca_las_listas(self):
+        self.add("perdido.mp3", exists=False)
+        tab = self.tab()
+        tab.sync()
+        self.assert_no_lists()
+        self.assertIn("no hay ningún tema en el destino", tab.status.value)
+
+    def test_al_cancelar_a_mitad_no_toca_las_listas(self):
+        self.add("a.mp3", b"A" * 500)
+        self.add("b.mp3", b"B" * 500)
+        tab = self.tab()
+        real = usb.copy
+
+        def cancel_after_first(plan, progress=None, cancel=None, on_item=None):
+            def watch(item, number, total):
+                on_item(item, number, total)
+                if number == 2:
+                    tab.cancel()
+            return real(plan, progress=progress, cancel=cancel, on_item=watch)
+        with mock.patch.object(usb, "copy", cancel_after_first):
+            tab.sync()
+        self.assert_no_lists()
+        self.assertIn("No se han tocado las listas.", tab.status.value)
+
+    def test_cancelar_justo_al_acabar_la_copia_tampoco_las_toca(self):
+        self.add("a.mp3")
+        tab = self.tab()
+        real = usb.copy
+
+        def cancel_at_end(plan, **kw):
+            result = real(plan, **kw)
+            tab.cancel()
+            return result
+        with mock.patch.object(usb, "copy", cancel_at_end):
+            tab.sync()
+        self.assert_no_lists()
+        self.assertIn("No se han tocado las listas.", tab.status.value)
+
+    def test_si_la_copia_se_detiene_no_toca_las_listas(self):
+        self.add("a.mp3")
+        tab = self.tab()
+        with mock.patch.object(usb, "_safe_copy", side_effect=usb._CopyError(usb.NO_SPACE)):
+            tab.sync()
+        self.assert_no_lists()
+        self.assertIn("No se han tocado las listas.", tab.status.value)
+
+    def test_si_no_cabe_no_hay_listas(self):
+        self.add("a.mp3", b"A" * (3 * 1024 * 1024))
+        tab = self.tab()
+        usage = shutil.disk_usage(self.usb)._replace(free=2 * 1024 * 1024)
+        with mock.patch.object(gig_sync.shutil, "disk_usage", return_value=usage):
+            tab.sync()
+        self.assert_no_lists()
+
+    def test_la_casilla_se_bloquea_mientras_copia(self):
+        self.add("a.mp3")
+        tab = self.tab()
+        self.run_now = False
+        tab.sync()
+        self.assertTrue(tab.lists_check.disabled)
+        self.jobs.pop()()
+        self.assertFalse(tab.lists_check.disabled)
+
+    def test_hay_texto_para_todo_lo_que_puede_pasar_con_una_lista(self):
+        for kind in (gig_lists.SERATO, gig_lists.M3U8):
+            for status in (gig_lists.NEW, gig_lists.UPDATED, gig_lists.UNCHANGED, gig_lists.FAILED):
+                for renamed in (False, True):
+                    item = gig_lists.ListResult(kind, status, "Nombre", renamed, "motivo")
+                    text = gig_sync._list_text(item)
+                    self.assertIn("motivo" if status == gig_lists.FAILED else "Nombre", text)
 
 
 class RunningTests(Base):
