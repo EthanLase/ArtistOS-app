@@ -36,6 +36,17 @@ ES = {
     "downloads.in_list": "{index} de {total} · {title}",
     "downloads.next_song": "Preparando la siguiente canción…",
     "downloads.song_done": "✓ {title}",
+    "downloads.failed_song": "✗ {song}: {reason}",
+    "downloads.failed_other": "❌ Error: {reason}",
+    "downloads.done_count": {"one": "Se ha descargado {n} canción.",
+                             "other": "Se han descargado {n} canciones."},
+    "downloads.what_failed": "Lo que ha fallado ({count}):",
+    "downloads.partial_status": {"one": "⚠ Terminado con {n} fallo", "other": "⚠ Terminado con {n} fallos"},
+    "downloads.nothing_status": "❌ No se ha descargado nada",
+    "downloads.stopped_status": "⚠ Detenido tras {max} fallos seguidos",
+    "downloads.stopped": "Se ha detenido tras {max} fallos seguidos, sin intentar lo que quedaba. Puede ser algo "
+                         "común a todo (la conexión, una verificación de la web o el disco lleno) o varios vídeos "
+                         "no disponibles seguidos.",
     "downloads.cancelled_status": "⏹ Cancelado",
     "downloads.cancelled": "⏹ Descarga cancelada.",
     "downloads.kept": {"one": "Se conserva {n} canción que ya había terminado.",

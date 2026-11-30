@@ -170,3 +170,39 @@ La pantalla solo se refresca cuando cambia lo que se ve, porque `yt-dlp` avisa m
 **Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin detallar los pasos ni los
 enlaces. El registro de esa ejecución tampoco tiene la línea del aviso de la anotación anterior: **sigue sin constar
 que se haya visto en la app**.
+
+## Anotación del 2026-11-30: una canción que falla ya no corta la lista
+
+**Fallo.** La app no pedía a `yt-dlp` que siguiera tras un error: al fallar un vídeo, los siguientes no se
+descargaban. Además solo avisaba a la biblioteca si la descarga terminaba bien o se cancelaba, así que lo ya
+descargado quedaba sin avisar. Reproducido sin red con un segundo vídeo privado inventado, no con YouTube. En las
+tres primeras versiones que se miraron tampoco se continuaba: es una corrección, sin controles nuevos.
+
+**Decisión del autor:**
+
+- Se continúa con las demás. Cada fallo se anota al momento, con la posición y el título si se conocen. El motivo es
+  el de `yt-dlp`, normalmente en inglés.
+- Con algún fallo **nunca** se dice «Completado». Si algo terminó, «⚠ Terminado con N fallos» y se repite al final lo
+  que ha fallado.
+- La biblioteca se entera siempre que haya terminado alguna canción.
+- **Tras 5 fallos seguidos se detiene** y lo explica; una canción terminada reinicia la cuenta. **Descartado no parar
+  nunca:** sin conexión, con una verificación de la web o con el disco lleno se recorrería la lista entera. A cambio,
+  cinco vídeos no disponibles seguidos detienen una lista que quizá tuviera más. El número es una elección prudente,
+  sin medir con YouTube.
+- Los archivos de una canción fallida se quedan, como ya pasaba con un error: un `.part` o, si falla la conversión, el
+  audio sin convertir. Cancelar después no los borra.
+
+**Cómo.** `ignoreerrors="only_download"`. Con esa opción `yt-dlp` deja de lanzar los errores: los da a un `logger` y
+sigue. Solo cuentan los mensajes que empiezan por `ERROR:`, porque por el mismo sitio le llega lo demás que iría a la
+salida de errores. Para parar, el `logger` lanza `DownloadCancelled`.
+
+- **Descartado `ignoreerrors=True`:** tras fallar una conversión, la prueba daba esa canción por terminada.
+- **Descartado `skip_playlist_after_errors`:** en la prueba paró los fallos al consultar, pero no cinco de descarga.
+- **Descartado parar desde `match_filter`:** según el código, `yt-dlp` no siempre lo llama antes de consultar una
+  canción, por ejemplo en algunas entradas de SoundCloud.
+
+**Comprobado** con el `downloads.py` de la app, `yt-dlp` 2026.10.26 y `ffmpeg` en Windows, sin internet. Con
+respuestas de YouTube y errores inventados: fallos al consultar, al descargar, al convertir y por disco lleno (uno
+en medio y todos seguidos), un vídeo suelto privado, una lista que no se abre y cancelar con la opción puesta. Con el
+descargador HTTP real contra `127.0.0.1`: una lista de tres con un 404 en medio y un archivo que no existe. **Sin
+probar** con YouTube, SoundCloud ni en la app.
