@@ -35,8 +35,9 @@ PLATFORM_COLORS = {"youtube": "#ff0000", "spotify": "#1db954", "soundcloud": "#f
 BLUE = "#1f6aa5"
 
 # De toda la app: una descarga sigue aunque se salga de LaSelecta. «viewer» es la pestaña que enseña
-# cómo acaba: la que la empezó o la que se ha abierto después.
-_DL = {"running": False, "cancel": False, "viewer": None}
+# cómo va y cómo acaba: la que la empezó o la que se ha abierto después. «progress» es lo último que se
+# ha enseñado: (fracción de la barra, o None si no se sabe, y texto).
+_DL = {"running": False, "cancel": False, "viewer": None, "progress": None}
 _DL_LOCK = threading.Lock()
 
 
@@ -66,6 +67,31 @@ def detect_platform(url):
 def asks_for_list(url):
     """Si un enlace de YouTube nombra una lista de reproducción («list=»)."""
     return "list" in parse_qs(urlparse(url).query)
+
+
+def title_of(info, path):
+    return info.get("title") or os.path.splitext(os.path.basename(path or ""))[0]
+
+
+def song_name(info, path):
+    """El nombre de lo que se está descargando; en una lista, con su posición."""
+    title = title_of(info, path)
+    index, total = info.get("playlist_autonumber"), info.get("n_entries")
+    if index and total:
+        return i18n.t("downloads.in_list", index=index, total=total, title=title)
+    return title
+
+
+def progress_of(d):
+    """(fracción para la barra o None, texto) de un aviso de descarga de yt-dlp."""
+    name = song_name(d.get("info_dict") or {}, d.get("filename"))
+    done = d.get("downloaded_bytes") or 0
+    total = d.get("total_bytes") or d.get("total_bytes_estimate")
+    if total:
+        percent = min(100, int(done * 100 / total))
+        return percent / 100, i18n.t("downloads.percent", song=name, percent=percent)
+    size = f"{done / (1024 * 1024):.1f}".replace(".", ",")
+    return None, i18n.t("downloads.size", song=name, size=size)
 
 
 def cookie_file():
@@ -144,7 +170,7 @@ class DownloadsTab:
     def __init__(self, page, theme, cfg, *, on_downloaded, pick_folder=None):
         self._page, self._theme, self._cfg = page, theme, cfg
         self._on_downloaded, self._pick_folder = on_downloaded, pick_folder
-        self._alive, self._looking, self._adopted = True, False, False
+        self._alive, self._looking = True, False
         self._typed = ""
         # Los mensajes llegan desde varios hilos (ver el cerrojo de las listas en laselecta.py).
         self._log_lock = threading.RLock()
@@ -224,12 +250,11 @@ class DownloadsTab:
         with _DL_LOCK:
             if not _DL["running"]:
                 return
-            _DL["viewer"], self._adopted = self, True
+            _DL["viewer"] = self
             self._set_running(True)
+            self._set_progress(*_DL["progress"])
             if _DL["cancel"]:
                 self._show_cancelling()
-            else:
-                self._set_progress(0, i18n.t("downloads.running"))
 
     def log(self, msg, color=None):
         with self._log_lock:
@@ -297,10 +322,10 @@ class DownloadsTab:
     def _begin(self, url, platform, full_playlist):
         out_dir = self._cfg["output_dir"]
         ds.ensure_folder(out_dir)
+        checking = (None, i18n.t("downloads.checking"))
         with _DL_LOCK:
-            _DL.update(running=True, cancel=False, viewer=self)
-        self._adopted = False
-        self._set_progress(0, "Iniciando...", BLUE)
+            _DL.update(running=True, cancel=False, viewer=self, progress=checking)
+        self._set_progress(*checking, BLUE)
         self._set_running(True)
         quality = self._quality_dd.value
         _spawn(lambda: self._download(url, platform, out_dir, quality, full_playlist))
@@ -329,15 +354,23 @@ class DownloadsTab:
             def on_progress(d):
                 created.add(d.get("filename"))
                 stop_if_cancelled()
+                if d.get("status") == "downloading":
+                    self._report(*progress_of(d))
 
             def on_postprocessor(d):
-                path = (d.get("info_dict") or {}).get("filepath")
+                info = d.get("info_dict") or {}
+                path = info.get("filepath")
                 created.add(path)
                 step = (d.get("postprocessor"), d.get("status"))
                 if step == ("ExtractAudio", "started") and path:
                     created.add(os.path.splitext(path)[0] + ".mp3")
+                    # ffmpeg no da porcentaje: la barra se queda en movimiento.
+                    self._report(None, i18n.t("downloads.converting", song=song_name(info, path)))
                 elif step == ("MoveFiles", "finished"):   # el último paso: esta canción ya está entera
                     created.item_finished()
+                    self._report_finished(title_of(info, path))
+                    if (info.get("playlist_autonumber") or 0) < (info.get("n_entries") or 0):
+                        self._report(None, i18n.t("downloads.next_song"))
                 stop_if_cancelled()
 
             convert = shutil.which("ffmpeg") is not None
@@ -381,10 +414,23 @@ class DownloadsTab:
         finally:
             with _DL_LOCK:
                 viewer = _DL["viewer"] or self
-                _DL.update(running=False, cancel=False, viewer=None)
+                _DL.update(running=False, cancel=False, viewer=None, progress=None)
                 viewer._show_end(result, error, kept, stuck)
         if result == "ok" or (result == "cancel" and kept):
             viewer._on_downloaded(out_dir)
+
+    # ---------------------------------------------------------------- avance (desde el hilo de la descarga)
+    def _report(self, frac, text):
+        """Solo refresca si cambia lo que se ve (yt-dlp avisa muy seguido) y no pisa «Cancelando…»."""
+        with _DL_LOCK:
+            if _DL["cancel"] or _DL["progress"] == (frac, text):
+                return
+            _DL["progress"] = (frac, text)
+            (_DL["viewer"] or self)._set_progress(frac, text)
+
+    def _report_finished(self, title):
+        with _DL_LOCK:
+            (_DL["viewer"] or self).log(i18n.t("downloads.song_done", title=title))
 
     def _show_end(self, result, error, kept, stuck):
         if error:
@@ -405,7 +451,7 @@ class DownloadsTab:
                 self.log(i18n.t("downloads.not_checked"), self._theme["danger"])
             for name in stuck or []:
                 self.log(i18n.t("downloads.not_removed", name=name), self._theme["danger"])
-        elif self._adopted:                       # que no se quede en «hay una descarga en curso»
+        else:                                     # que la barra no se quede en movimiento
             self._set_progress(0, "")
 
     # ---------------------------------------------------------------- cancelar
