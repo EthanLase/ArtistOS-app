@@ -89,8 +89,9 @@ depender de la biblioteca. **Cambia solo el destino de las descargas.** En el pr
 la biblioteca si coincidían; se descartó porque la biblioteca no depende de Descargas. Consecuencia: si no se cambia
 también la de la biblioteca, las descargas nuevas no aparecen en ella.
 
-**Comprobado** con `yt-dlp` 2026.10.26 y `ffmpeg` en Windows contra un servidor en `127.0.0.1`, con audio generado.
-**Sin probar** con YouTube ni SoundCloud. **Límites:** mientras consulta el enlace, según el código, se cancela al
+**Comprobado** con `yt-dlp` 2026.10.26 y `ffmpeg` en Windows contra un servidor en `127.0.0.1`, con audio generado
+(sin YouTube ni SoundCloud). **Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin
+detallar los pasos ni los enlaces. **Límites:** mientras consulta el enlace, según el código, se cancela al
 llegar la respuesta o vencer la espera (20 s por intento; no se ha medido con la red cortada). Si quien descarga es
 `ffmpeg`, no hay avisos hasta que acaba, y un directo no pararía hasta terminar.
 
