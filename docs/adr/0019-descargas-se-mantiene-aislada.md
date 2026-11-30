@@ -135,7 +135,11 @@ vuelve a iniciar. El mensaje no da una causa, porque no se conoce.
 **Comprobado** con el `downloads.py` de la app y `yt-dlp` 2026.10.26 en Windows, con la red bloqueada, respuestas de
 YouTube inventadas y la escritura del audio fingida: con enlaces de `youtube.com`, `youtu.be` y `music.youtube.com`
 cuya lista no se reconoce no se creó ningún archivo; las listas reconocidas de uno y dos vídeos se completaron, igual
-que el vídeo con la lista completa desactivada y un enlace sin `list=`. **Sin probar** con YouTube real ni en la app.
+que el vídeo con la lista completa desactivada y un enlace sin `list=`.
+
+**Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin detallar los pasos ni los
+enlaces. El registro de esa ejecución no tiene la línea que se escribe al detener una descarga por esta regla: **no
+consta que el aviso se haya visto en la app** con YouTube real.
 
 **Límites:** no detecta una lista reconocida que devuelva menos vídeos de los que tiene. Si una versión futura de
 `yt-dlp` dejara de poner `playlist_id`, se rechazarían listas buenas, con el aviso a la vista.
