@@ -2,10 +2,11 @@
 ArtistOS - LaSelecta (Beats & Descargas & Gig Sync)
 
 Pestañas:
-  1. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
-  2. Biblioteca  - búsqueda, orden (incl. rueda Camelot), análisis BPM/tonalidad, editor de género.
-  3. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
-  4. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
+  1. Biblioteca  - búsqueda, orden (incl. rueda Camelot), análisis BPM/tonalidad, editor de género.
+  2. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
+  3. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
+  4. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
+                   Va la última para que quitarla (ADR 0019) no mueva las demás.
 
 El reproductor (con cola, anterior/siguiente) es común a las pestañas.
 Escritorio: todo disponible. Android: biblioteca, reproductor, tracklists y sincronización.
@@ -279,6 +280,10 @@ def track_chips(theme, t):
     if t.get("genre"):
         chips.append(pill(theme, t["genre"], theme["dark_accent"]))
     return chips
+
+
+# Posición de cada pestaña. Se abre en la primera.
+TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS = range(4)
 
 
 def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
@@ -958,35 +963,35 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     def show_tab(idx):
         ds.STATE["laselecta_tab"] = idx          # solo en memoria: para volver aquí tras pasar por Ajustes
-        if idx in (1, 2, 3) and not state["scanned"]:
+        if idx != TAB_DOWNLOADS and not state["scanned"]:     # las demás usan la biblioteca
             scan_library()
-        if idx == 2:
+        if idx == TAB_TRACKLIST:
             render_playlist()
-        if idx == 3:
+        if idx == TAB_GIG:
             gig.refresh_playlists()
             gig.render()
 
     def on_tab_change(e):
         show_tab(e.control.selected_index)
 
-    # Venimos de Ajustes: la misma pestaña que estabas viendo. Si no, se empieza en Descargas.
-    start_tab = ds.STATE.get("laselecta_tab", 0) if ds.STATE.get("restore_view") == "/laselecta" else 0
-    start_tab = start_tab if start_tab in (0, 1, 2, 3) else 0
+    # Venimos de Ajustes: la misma pestaña que estabas viendo. Si no, se empieza en Biblioteca.
+    restoring = ds.STATE.get("restore_view") == "/laselecta"
+    start_tab = ds.STATE.get("laselecta_tab", TAB_LIBRARY) if restoring else TAB_LIBRARY
+    start_tab = start_tab if start_tab in (TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS) else TAB_LIBRARY
     ds.STATE["laselecta_tab"] = start_tab
     tabs = ft.Tabs(
         selected_index=start_tab, animation_duration=200, expand=True, on_change=on_tab_change,
         indicator_color=theme["accent"], label_color=theme["accent"],
         unselected_label_color=theme["text_secondary"],
         tabs=[
-            ft.Tab(text="Descargas", icon=ft.Icons.CLOUD_DOWNLOAD, content=downloader.container),
             ft.Tab(text="Biblioteca", icon=ft.Icons.LIBRARY_MUSIC, content=library_tab),
             ft.Tab(text="Tracklist", icon=ft.Icons.QUEUE_MUSIC, content=tracklist_tab),
             ft.Tab(text="Gig Sync", icon=ft.Icons.USB, content=gig.container),
+            ft.Tab(text="Descargas", icon=ft.Icons.CLOUD_DOWNLOAD, content=downloader.container),
         ],
     )
 
-    if start_tab:
-        show_tab(start_tab)                      # carga lo mismo que si se hubiera tocado esa pestaña
+    show_tab(start_tab)                          # carga lo mismo que si se hubiera tocado esa pestaña
     downloader.log("🎧 LaSelecta lista.", theme["text_secondary"])
     downloader.attach()                          # puede haber una descarga en marcha de antes
     refresh_playlist_dd()

@@ -14,9 +14,11 @@ organizar toda su música (beats, temas propios, música para pinchar, samples),
 | Pestaña | Para qué | Cambio |
 |---|---|---|
 | **Biblioteca** | Encontrar y organizar la música | Rediseño: es el centro del módulo |
-| **Descargas** | Traer música | Se mantiene sin funciones nuevas, aislada (ADR 0019) |
 | **Tracklist** | Preparar listas | Se gestionan mejor |
 | **Gig Sync** | Copiar una lista a un USB o disco | Se mantiene; se arregla la copia (ADR 0018) |
+| **Descargas** | Traer música | Se mantiene sin funciones nuevas, aislada (ADR 0019); va la última |
+
+Van en ese orden y LaSelecta se abre en Biblioteca (desde el 2026-11-30).
 
 Paleta: la de LaSelecta (naranjas), sin cambios.
 

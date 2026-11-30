@@ -121,7 +121,7 @@ class LiveListTests(unittest.TestCase):
         self.page.views.append(view)
         self.page.update()
         self.tabs = find(view, ft.Tabs)
-        self.downloads, self.library_tab, self.tracklist_tab, self.gig_tab = [t.content for t in self.tabs.tabs]
+        self.library_tab, self.tracklist_tab, self.gig_tab, self.downloads = [t.content for t in self.tabs.tabs]
         self.library = find(self.library_tab, ft.ListView)
         self.search = find(self.library_tab, ft.TextField)
         find(self.library_tab, ft.ElevatedButton, lambda b: b.text == "Refrescar").on_click(None)
@@ -210,6 +210,62 @@ class LiveListTests(unittest.TestCase):
         self.assertTrue(threads[1], "el aviso del reproductor no esperó a que acabara el repintado")
         self.assert_healthy(self.library)
 
+    # ---------------- el escaneo al abrir (Biblioteca es la primera pestaña)
+    def new_view(self):
+        """Otra LaSelecta en una página nueva, todavía sin añadir. Su escaneo arranca solo."""
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        page = ft.Page(Connection(), "otra", loop)
+        page._set_attr("platform", "windows", dirty=False)
+        page.data = {"cleanups": []}
+        picker = ft.FilePicker()
+        page.overlay.append(picker)
+        view = laselecta.build_laselecta_view(page, picker)
+        self.addCleanup(lambda: [fn() for fn in page.data["cleanups"]])
+        library = find(find(view, ft.Tabs).tabs[laselecta.TAB_LIBRARY].content, ft.ListView)
+        page.views.clear()
+        page.views.append(view)
+        self.page = page                                 # assert_healthy usa la página actual
+        return page, library
+
+    def test_the_scan_on_opening_can_end_before_the_view_is_added(self):
+        page, library = self.new_view()
+        wait_for(lambda: len(library.controls) == TRACKS, "el escaneo no pintó la biblioteca")
+        time.sleep(0.05)
+        page.update()
+        self.assert_healthy(library)
+        self.assertEqual(len(library.controls), TRACKS)
+
+    def test_the_scan_on_opening_can_repaint_while_the_view_is_being_added(self):
+        real, release, held = laselecta.track_chips, threading.Event(), []
+
+        def chips(theme, track):
+            if not held and threading.current_thread() is not threading.main_thread():
+                held.append(threading.current_thread())  # el hilo del escaneo, a mitad de pintar
+                release.wait(10)
+            return real(theme, track)
+
+        with mock.patch.object(laselecta, "track_chips", chips):
+            page, library = self.new_view()
+            wait_for(lambda: held, "el escaneo no llegó a pintar")
+            original, during = library.before_update, []
+
+            def while_adding():
+                original()
+                if not during:
+                    release.set()                        # el escaneo sigue mientras se añade la vista
+                    held[0].join(0.5)
+                    during.append(True)
+
+            library.before_update = while_adding
+            page.update()
+            library.before_update = original
+            self.assertTrue(during, "añadir la vista no pasó por la lista")
+            held[0].join(10)
+            self.assertFalse(held[0].is_alive(), "el escaneo no terminó")
+        self.assert_healthy(library)
+        self.assertEqual(len(library.controls), TRACKS)
+
     # ---------------- Tracklist, Gig Sync y Descargas
     def test_tracklist_survives_a_repaint_during_an_update(self):
         live_list = find(self.tracklist_tab, ft.ListView)
@@ -221,7 +277,7 @@ class LiveListTests(unittest.TestCase):
     # En estas dos, el hilo actualiza otro control antes de tocar la lista, así que al interrumpir una
     # actualización desde fuera se queda esperando y no se cruzan. Se comprueba la regla directamente.
     def test_gig_sync_does_not_change_the_list_on_screen_in_place(self):
-        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=3)))
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_GIG)))
         live_list = find(self.gig_tab, ft.ListView)
         dropdown = find(self.gig_tab, ft.Dropdown)
         self.page.update()
@@ -233,7 +289,7 @@ class LiveListTests(unittest.TestCase):
     def test_the_last_gig_sync_playlist_wins_when_two_repaints_overlap(self):
         short = tl.create_playlist(self.cfg, "Corta")
         tl.add_tracks(short, [laselecta.read_track_info(p, self.cfg) for p in self.paths[:3]])
-        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=3)))
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_GIG)))
         live_list = find(self.gig_tab, ft.ListView)
         dropdown = find(self.gig_tab, ft.Dropdown)
         first = self.cfg["playlists"][0]["id"]
@@ -294,7 +350,7 @@ class LiveListTests(unittest.TestCase):
             patcher = mock.patch.object(laselecta.serato, name, lambda value=value: value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_TRACKLIST)))
         find(self.tracklist_tab, ft.ElevatedButton, lambda b: b.text == "Exportar").on_click(None)
         export_dialog = self.open_dialog()
         find(export_dialog, ft.Dropdown).value = "serato"
@@ -322,7 +378,7 @@ class LiveListTests(unittest.TestCase):
         self.make_missing(1)
         pending = []
         with mock.patch.object(relocate, "_spawn", pending.append):
-            self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+            self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_TRACKLIST)))
             find(self.tracklist_tab, ft.TextButton, lambda b: b.text == i18n.t("relocate.find")).on_click(None)
         results = self.open_dialog().content.controls[-1]
         self.assert_replaced_not_mutated(results, pending[0])
@@ -331,7 +387,7 @@ class LiveListTests(unittest.TestCase):
 
     def test_find_all_changes_one_row_without_touching_the_list_in_place(self):
         moved = self.make_missing(2)
-        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_TRACKLIST)))
         with mock.patch.object(relocate, "_spawn", lambda fn: fn()):
             find(self.tracklist_tab, ft.ElevatedButton,
                  lambda b: b.visible and b.icon == ft.Icons.SEARCH).on_click(None)
