@@ -204,5 +204,8 @@ salida de errores. Para parar, el `logger` lanza `DownloadCancelled`.
 **Comprobado** con el `downloads.py` de la app, `yt-dlp` 2026.10.26 y `ffmpeg` en Windows, sin internet. Con
 respuestas de YouTube y errores inventados: fallos al consultar, al descargar, al convertir y por disco lleno (uno
 en medio y todos seguidos), un vídeo suelto privado, una lista que no se abre y cancelar con la opción puesta. Con el
-descargador HTTP real contra `127.0.0.1`: una lista de tres con un 404 en medio y un archivo que no existe. **Sin
-probar** con YouTube, SoundCloud ni en la app.
+descargador HTTP real contra `127.0.0.1`: una lista de tres con un 404 en medio y un archivo que no existe.
+
+**Probado por el autor en PC el 2026-11-30,** antes de fusionar, con la app reiniciada después del cambio: dijo que
+funciona, sin detallar los pasos ni los enlaces. Al anotarlo, el registro de la app no tenía ninguna línea de fallo:
+**no consta que ningún caso de fallo se haya visto en la app** con YouTube ni SoundCloud.
