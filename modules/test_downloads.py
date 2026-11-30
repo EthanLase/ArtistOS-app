@@ -345,6 +345,110 @@ class SpotifyTests(Base):
         self.assertEqual(self.lines(tab), [])
 
 
+# ---------------------------------------------------------------- lista completa
+LIST = "https://www.youtube.com/watch?v=inventado&list=PLinventada"
+NO_LIST = ("⚠ No se ha podido leer la lista de este enlace: solo aparece un vídeo. No se ha descargado nada. "
+           "Si quieres solo ese vídeo, desactiva «Descargar lista de reproducción completa» y vuelve a pulsar "
+           "«INICIAR DESCARGA».")
+
+
+class PlaylistLinkTests(unittest.TestCase):
+    def test_which_links_ask_for_a_list(self):
+        cases = {LIST: True, "https://youtu.be/x?list=PL1": True, "youtube.com/watch?v=x&list=PL1&index=2": True,
+                 "https://www.youtube.com/playlist?list=PL1": True,
+                 "https://music.youtube.com/watch?v=x&list=PL1": True, YOUTUBE: False,
+                 "https://www.youtube.com/watch?v=x&list=": False, "https://www.youtube.com/watch?v=x&playlist=1": False}
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(downloads.asks_for_list(url), expected)
+
+
+class PlaylistTests(Base):
+    """Las llamadas a match_filter, en el orden visto con yt-dlp 2026.10.26 el 2026-11-30."""
+
+    def single_video(self, opts):
+        """Lo que hace yt-dlp cuando no reconoce la lista: sigue solo con el vídeo del enlace."""
+        opts["match_filter"]({"id": "uno"}, incomplete=True)
+        opts["match_filter"]({"id": "uno", "playlist_id": None}, incomplete=False)
+        self.touch("uno.mp3")                             # solo se llega aquí si no se ha detenido
+
+    def recognized_list(self, opts, ids=("uno", "dos")):
+        opts["match_filter"]({"playlist_id": "PL1"}, incomplete=True)
+        for vid in ids:                                   # antes de empezar, aún sin playlist_id
+            opts["match_filter"]({"id": vid}, incomplete=True)
+        for vid in ids:
+            info = {"id": vid, "playlist_id": "PL1"}
+            opts["match_filter"](info, incomplete=True)
+            opts["match_filter"](info, incomplete=False)
+            self.touch(vid + ".mp3")
+
+    def asking_for_the_list(self, url=LIST, full=True):
+        tab = self.tab()
+        tab._full_playlist_sw.value = full
+        self.start(tab, url)
+        return tab
+
+    def assert_nothing_downloaded(self, tab):
+        self.assertEqual((self.files(), self.done), ([], []))
+        self.assertEqual(self.lines(tab), [NO_LIST])
+        self.assertEqual((tab._progress_text.value, tab._progress_bar.value), ("⚠ No se ha descargado nada", 0))
+        self.assert_idle(tab)
+
+    def test_a_single_video_instead_of_the_list_is_not_downloaded(self):
+        for url in (LIST, "https://youtu.be/inventado?list=PLinventada"):
+            with self.subTest(url=url):
+                self.script = self.single_video
+                self.assert_nothing_downloaded(self.asking_for_the_list(url))
+
+    def test_a_recognized_list_is_downloaded_whole(self):
+        for ids in (("uno", "dos"), ("uno",)):
+            with self.subTest(ids=ids):
+                self.out = self.cfg["output_dir"] = tempfile.mkdtemp(dir=TMP)
+                self.done.clear()
+                self.script = lambda opts, ids=ids: self.recognized_list(opts, ids)
+                tab = self.asking_for_the_list()
+                self.assertEqual(self.files(), sorted(vid + ".mp3" for vid in ids))
+                self.assertEqual((tab._progress_text.value, self.done), ("✔ Completado", [self.out]))
+
+    def test_where_a_single_video_is_what_was_asked_it_is_downloaded(self):
+        cases = (("sin la lista completa", LIST, False), ("enlace sin lista", YOUTUBE, True),
+                 ("fuera de YouTube", SOUNDCLOUD + "?list=x", True))
+        for label, url, full in cases:
+            with self.subTest(label):
+                self.out = self.cfg["output_dir"] = tempfile.mkdtemp(dir=TMP)
+                self.script = self.single_video
+                tab = self.asking_for_the_list(url, full)
+                self.assertEqual(self.files(), ["uno.mp3"])
+                self.assertEqual(tab._progress_text.value, "✔ Completado")
+
+    def test_cancelling_wins_over_the_notice(self):
+        def script(opts):
+            self.press_cancel()
+            self.single_video(opts)
+
+        self.script = script
+        tab = self.asking_for_the_list()
+        self.assertEqual(self.lines(tab), ["⏹ Descarga cancelada."])
+
+    def test_after_the_notice_the_video_alone_can_be_downloaded(self):
+        self.script = self.single_video
+        tab = self.asking_for_the_list()
+        tab._full_playlist_sw.value = False
+        self.start(tab, LIST)
+        self.assertEqual((self.files(), self.done), (["uno.mp3"], [self.out]))
+        self.assertEqual(tab._progress_text.value, "✔ Completado")
+
+    def test_a_new_view_also_gets_the_notice(self):
+        self.script, self.run_now = self.single_video, False
+        old = self.asking_for_the_list()
+        old.close()
+        new = self.tab()
+        new.attach()
+        self.jobs.pop()()
+        self.assertEqual(self.lines(old), [])
+        self.assert_nothing_downloaded(new)
+
+
 # ---------------------------------------------------------------- cancelar
 CANCELLED = "⏹ Descarga cancelada."
 

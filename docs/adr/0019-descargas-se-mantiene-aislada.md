@@ -108,3 +108,34 @@ pestañas. El título de la pantalla todavía la nombra.
 Se descartó darle un módulo propio en el Hub: le daría más presencia mientras sigue pendiente decidir si se queda.
 
 **Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin detallar los pasos.
+
+## Anotación del 2026-11-30: una lista que se quedaba en un vídeo ya no pasa por completa
+
+**Fallo.** Con «Descargar lista de reproducción completa» activado, si `yt-dlp` no reconoce la lista de un enlace avisa
+«Unable to recognize playlist. Downloading just video …», baja solo ese vídeo y termina bien. La app oculta los avisos
+(`no_warnings`), así que decía «✔ Completado». El autor lo vio con una lista de YouTube. Al reproducirlo sin descargar,
+la página de la propia lista respondía «The playlist does not exist»; no se sabe si era privada o estaba borrada. No es
+una función nueva, y esto no hace que una lista así se pueda bajar.
+
+**Decisión del autor:** no se descarga nada y se explica. Para tener solo el vídeo se desactiva la lista completa y se
+vuelve a iniciar. El mensaje no da una causa, porque no se conoce.
+
+- **Descartado descargar el vídeo y avisar:** baja algo que no se pidió así y, con `ffmpeg`, puede sobrescribir un
+  `.mp3` con el mismo nombre.
+- **Descartado preguntar en un diálogo:** añade interfaz.
+
+**Cómo se detecta.** Solo con YouTube, la lista completa activada y un enlace con `list=`: si la llamada a
+`match_filter` de justo antes de descargar (`incomplete=False`) llega sin `playlist_id`, la descarga se detiene.
+
+- **No vale la primera llamada sin `playlist_id`:** en una lista reconocida, `yt-dlp` también pasa así sus vídeos antes
+  de empezar. Esa regla habría rechazado listas buenas.
+- **Descartado leer el texto del aviso:** depende de la frase, y el paquete de Windows no fija la versión de `yt-dlp`.
+- **Descartado consultar el enlace antes de descargar:** es otra petición a YouTube.
+
+**Comprobado** con el `downloads.py` de la app y `yt-dlp` 2026.10.26 en Windows, con la red bloqueada, respuestas de
+YouTube inventadas y la escritura del audio fingida: con enlaces de `youtube.com`, `youtu.be` y `music.youtube.com`
+cuya lista no se reconoce no se creó ningún archivo; las listas reconocidas de uno y dos vídeos se completaron, igual
+que el vídeo con la lista completa desactivada y un enlace sin `list=`. **Sin probar** con YouTube real ni en la app.
+
+**Límites:** no detecta una lista reconocida que devuelva menos vídeos de los que tiene. Si una versión futura de
+`yt-dlp` dejara de poner `playlist_id`, se rechazarían listas buenas, con el aviso a la vista.

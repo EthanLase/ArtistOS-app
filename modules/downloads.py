@@ -8,6 +8,9 @@ on_downloaded(carpeta); quien la monta decide qué hacer con eso.
 Cancelar: yt-dlp se detiene cuando uno de sus avisos lanza DownloadCancelled. No avisa mientras ffmpeg
 trabaja, así que la cancelación espera a que acabe, y después se quita lo de la canción a medias (_Created).
 
+Lista completa: si yt-dlp no reconoce la lista de un enlace, sigue solo con su vídeo y acaba sin error. Se
+detiene antes de descargarlo y se explica; para tener solo el vídeo hay que desactivar la lista completa.
+
 Un enlace de Spotify no se descarga: se buscan versiones en YouTube y elige el usuario (spotify_match,
 ADR 0009).
 """
@@ -16,6 +19,7 @@ import os
 import re
 import shutil
 import threading
+from urllib.parse import parse_qs, urlparse
 
 import flet as ft
 
@@ -57,6 +61,11 @@ def detect_platform(url):
     if "soundcloud.com" in u:
         return "soundcloud"
     return None
+
+
+def asks_for_list(url):
+    """Si un enlace de YouTube nombra una lista de reproducción («list=»)."""
+    return "list" in parse_qs(urlparse(url).query)
 
 
 def cookie_file():
@@ -298,16 +307,24 @@ class DownloadsTab:
 
     def _download(self, url, platform, out_dir, quality, full_playlist):
         result, error, created = "error", None, None
+        single_video = False                              # se pidió la lista y solo ha llegado un vídeo
         try:
             import yt_dlp
             created = _Created(out_dir)
+            wants_list = platform == "youtube" and full_playlist and asks_for_list(url)
 
             def stop_if_cancelled():
                 if _DL["cancel"]:
                     raise yt_dlp.utils.DownloadCancelled("Cancelado por el usuario")
 
             def on_entry(info, *, incomplete=False):      # antes de descargar cada canción
+                nonlocal single_video
                 stop_if_cancelled()
+                # Solo vale la llamada de justo antes de descargar (incomplete=False): en las anteriores,
+                # yt-dlp pasa sin «playlist_id» hasta los vídeos de una lista que ha reconocido.
+                if wants_list and incomplete is False and not info.get("playlist_id"):
+                    single_video = True
+                    raise yt_dlp.utils.DownloadCancelled("Un vídeo suelto en vez de la lista")
 
             def on_progress(d):
                 created.add(d.get("filename"))
@@ -346,6 +363,9 @@ class DownloadsTab:
             if _DL["cancel"]:
                 result = "cancel"
                 _log.debug("Descarga cancelada", exc_info=True)
+            elif single_video:
+                result = "single_video"
+                _log.warning("Se pidió una lista y yt-dlp solo ha dado un vídeo: no se descarga")
             else:
                 _log.warning("Falló la descarga", exc_info=True)
                 error = f"❌ Error: {ex}"
@@ -373,6 +393,9 @@ class DownloadsTab:
         if result == "ok":
             self._set_progress(1.0, "✔ Completado", self._theme["ok"])
             self.log("✨ Descarga completada con éxito.\n")
+        elif result == "single_video":
+            self._set_progress(0, i18n.t("downloads.single_video_status"))
+            self.log(i18n.t("downloads.single_video"), self._theme["warn"])
         elif result == "cancel":
             self._set_progress(0, i18n.t("downloads.cancelled_status"))
             self.log(i18n.t("downloads.cancelled"), self._theme["warn"])
