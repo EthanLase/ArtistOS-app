@@ -106,3 +106,5 @@ el aspecto. Sustituye lo que decía la anotación de la tarea 5 sobre la numerac
 pestañas. El título de la pantalla todavía la nombra.
 
 Se descartó darle un módulo propio en el Hub: le daría más presencia mientras sigue pendiente decidir si se queda.
+
+**Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin detallar los pasos.

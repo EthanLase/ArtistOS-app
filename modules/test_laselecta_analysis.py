@@ -543,6 +543,13 @@ class UnknownMetaTests(unittest.TestCase):
         self.sync = self.tabs.tabs[la.TAB_GIG].content.content.controls
         return view
 
+    def build_without_scanning(self):
+        """LaSelecta abre en Biblioteca, que escanea en otro hilo. Para ver lo guardado, sin carreras, se
+        abre como al volver de Ajustes a Descargas, que no escanea nada."""
+        with mock.patch.dict(ds.STATE, {"restore_view": "/laselecta", "laselecta_tab": la.TAB_DOWNLOADS}):
+            self.build()
+        self.assertEqual(self.library[3].value, "")
+
     def open_tab(self, index):
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=index)))
 
@@ -611,7 +618,7 @@ class UnknownMetaTests(unittest.TestCase):
         entry = {"path": self.files["zeta.mp3"], "title": "zeta", "artist": "Desconocido",
                  "album": "Desconocido", "genre": "", "duration": 0.0, "bpm": "", "key": ""}
         self.playlist(entry)
-        self.build()
+        self.build_without_scanning()
         shown = texts(self.tracklist[-1])
         self.assertIn("Desconocido", shown)
         self.assertEqual(entry["artist"], "Desconocido")          # lo guardado queda como estaba
@@ -620,7 +627,7 @@ class UnknownMetaTests(unittest.TestCase):
         entry = {"path": ds.to_stored_path(self.files["zeta.mp3"]), "title": "zeta",
                  "artist": "Nombre antiguo", "album": "", "genre": "", "duration": 0.0, "bpm": "", "key": ""}
         self.playlist(entry)
-        self.build()
+        self.build_without_scanning()
         self.assertIn("Nombre antiguo", texts(self.tracklist[-1]))     # sin escanear: lo guardado
         self.scan()
         self.open_tab(la.TAB_TRACKLIST)
