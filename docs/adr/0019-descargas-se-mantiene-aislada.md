@@ -165,5 +165,8 @@ La pantalla solo se refresca cuando cambia lo que se ve, porque `yt-dlp` avisa m
 
 **Comprobado** con el `downloads.py` de la app, `yt-dlp` 2026.10.26 y `ffmpeg` en Windows contra un servidor en
 `127.0.0.1` con audio generado: una canción con tamaño, otra sin él y una lista de tres (sin YouTube ni SoundCloud).
-**Sin probar** en la app. **Límite:** si quien descarga es el propio `ffmpeg`, no llegan datos y solo se ve la barra
-en movimiento.
+**Límite:** si quien descarga es el propio `ffmpeg`, no llegan datos y solo se ve la barra en movimiento.
+
+**Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin detallar los pasos ni los
+enlaces. El registro de esa ejecución tampoco tiene la línea del aviso de la anotación anterior: **sigue sin constar
+que se haya visto en la app**.
