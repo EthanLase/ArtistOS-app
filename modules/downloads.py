@@ -5,10 +5,15 @@ Va aparte a propósito: no importa nada de la biblioteca ni del resto de LaSelec
 comprueba), para que quitarla sea un cambio pequeño. Cuando una descarga termina bien llama a
 on_downloaded(carpeta); quien la monta decide qué hacer con eso.
 
+Cancelar: yt-dlp se detiene cuando uno de sus avisos lanza DownloadCancelled. No avisa mientras ffmpeg
+trabaja, así que la cancelación espera a que acabe, y después se quita lo de la canción a medias (_Created).
+
 Un enlace de Spotify no se descarga: se buscan versiones en YouTube y elige el usuario (spotify_match,
 ADR 0009).
 """
+import gc
 import os
+import re
 import shutil
 import threading
 
@@ -16,6 +21,7 @@ import flet as ft
 
 from modules import applog
 from modules import data_store as ds
+from modules import i18n
 from modules import spotify_match as sm
 from modules.ui_helpers import btn, field, fmt_time, snack
 
@@ -24,8 +30,10 @@ _log = applog.get_logger("downloads")
 PLATFORM_COLORS = {"youtube": "#ff0000", "spotify": "#1db954", "soundcloud": "#ff5500"}
 BLUE = "#1f6aa5"
 
-# De toda la app: una descarga sigue aunque se salga de LaSelecta.
-_DL = {"running": False, "cancel": False, "proc": None}
+# De toda la app: una descarga sigue aunque se salga de LaSelecta. «viewer» es la pestaña que enseña
+# cómo acaba: la que la empezó o la que se ha abierto después.
+_DL = {"running": False, "cancel": False, "viewer": None}
+_DL_LOCK = threading.Lock()
 
 
 def _spawn(fn):
@@ -59,17 +67,75 @@ def cookie_file():
     return ""
 
 
+class _Created:
+    """Lo que va creando una descarga, para quitar lo de la canción a medias si se cancela.
+
+    Nunca da por suyo un archivo que ya estuviera en la carpeta al empezar.
+    """
+
+    def __init__(self, folder):
+        self._folder = folder
+        self._before = {os.path.normcase(name) for name in os.listdir(folder)}
+        self._names = set()                      # los de la canción a medias
+        self.finished = 0                        # canciones que han llegado al final
+
+    def add(self, path):
+        if path and (os.path.normcase(os.path.abspath(os.path.dirname(path)))
+                     == os.path.normcase(os.path.abspath(self._folder))):
+            self._names.add(os.path.basename(path))
+
+    def item_finished(self):
+        self._names.clear()
+        self.finished += 1
+
+    def _leftovers(self):
+        patterns = []
+        for name in self._names:
+            stem, ext = os.path.splitext(name)
+            # el archivo, su parcial, sus fragmentos y el apunte de por dónde iba
+            patterns.append(re.escape(name) + r"(\.part(-Frag\d+(\.part)?)?|\.ytdl)?")
+            if ext:                              # intermedios de ffmpeg
+                patterns.append(re.escape(stem) + r"\.(temp|orig)" + re.escape(ext))
+        if not patterns:
+            return []
+        wanted = re.compile("|".join(patterns), re.IGNORECASE if os.name == "nt" else 0)
+        return [name for name in sorted(os.listdir(self._folder))
+                if wanted.fullmatch(name) and os.path.normcase(name) not in self._before]
+
+    def remove_leftovers(self):
+        """Los borra. Devuelve los nombres que no ha podido borrar, o None si no ha podido mirar la carpeta."""
+        # Al cancelar una descarga por fragmentos, yt-dlp deja el .part abierto hasta que se recoge la memoria.
+        gc.collect()
+        try:
+            names = self._leftovers()
+        except OSError:
+            _log.warning("No se pudo revisar la carpeta de la descarga cancelada", exc_info=True)
+            return None
+        stuck = []
+        for name in names:
+            try:
+                os.remove(os.path.join(self._folder, name))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                _log.warning("No se pudo borrar un resto de la descarga cancelada", exc_info=True)
+                stuck.append(name)
+        return stuck
+
+
 class DownloadsTab:
     """La pestaña. `cfg` es la configuración de LaSelecta: aquí se usan «output_dir» y «quality».
 
-    `on_downloaded(carpeta)` se llama, desde el hilo de la descarga, solo cuando termina bien.
+    `on_downloaded(carpeta)` se llama, desde el hilo de la descarga, cuando termina bien, o al cancelarla si
+    alguna canción ya había terminado. `pick_folder(título, al_elegir)` abre el selector de carpetas; sin él no
+    hay botón para cambiar la carpeta de salida.
     Si ffmpeg no está en el PATH del sistema, quien monta la pestaña tiene que haberlo añadido antes.
     """
 
-    def __init__(self, page, theme, cfg, *, on_downloaded):
+    def __init__(self, page, theme, cfg, *, on_downloaded, pick_folder=None):
         self._page, self._theme, self._cfg = page, theme, cfg
-        self._on_downloaded = on_downloaded
-        self._alive, self._looking = True, False
+        self._on_downloaded, self._pick_folder = on_downloaded, pick_folder
+        self._alive, self._looking, self._adopted = True, False, False
         self._typed = ""
         # Los mensajes llegan desde varios hilos (ver el cerrojo de las listas en laselecta.py).
         self._log_lock = threading.RLock()
@@ -93,7 +159,10 @@ class DownloadsTab:
                                            active_color=theme["accent"],
                                            label_style=ft.TextStyle(size=13, color=theme["text_primary"]))
 
-        out_label = ft.Text(f"Guardando en: {cfg['output_dir']}", size=12, color=theme["text_secondary"])
+        self._out_label = ft.Text(i18n.t("downloads.saving_in", folder=cfg["output_dir"]), size=12,
+                                  color=theme["text_secondary"])
+        self._folder_btn = btn(theme, i18n.t("downloads.output_folder"), ft.Icons.FOLDER_OPEN, self._choose_output,
+                                visible=self._pick_folder is not None)
         cookie_text = ft.Text("", size=12, weight=ft.FontWeight.BOLD)
         have_ffmpeg = shutil.which("ffmpeg") is not None
         ffmpeg_text = ft.Text(
@@ -115,8 +184,8 @@ class DownloadsTab:
                                border=ft.border.all(1, theme["border_color"]))
 
         self._download_btn = btn(theme, "INICIAR DESCARGA", ft.Icons.CLOUD_DOWNLOAD, None, height=44)
-        self._cancel_btn = btn(theme, "Cancelar", ft.Icons.CANCEL, None, bgcolor=theme["danger"], height=44,
-                               visible=False)
+        self._cancel_btn = btn(theme, i18n.t("downloads.cancel"), ft.Icons.CANCEL, self._cancel,
+                               bgcolor=theme["danger"], height=44, visible=False)
 
         self._cand_title = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"])
         self._cand_list = ft.Column([], spacing=2)
@@ -129,7 +198,7 @@ class DownloadsTab:
 
         return ft.Container(
             content=ft.Column([self._url_box, self._platform_text, self._cand_box, self._full_playlist_sw,
-                               self._quality_dd, out_label, cookie_text, ffmpeg_text,
+                               self._quality_dd, self._out_label, self._folder_btn, cookie_text, ffmpeg_text,
                                ft.Row([self._download_btn, self._cancel_btn]), self._progress_bar,
                                self._progress_text, log_box],
                               spacing=10, scroll=ft.ScrollMode.AUTO), padding=15, expand=True)
@@ -137,6 +206,21 @@ class DownloadsTab:
     def close(self):
         """Al salir de la vista. Una descarga en marcha no se detiene."""
         self._alive = False
+
+    def attach(self):
+        """Si hay una descarga en marcha, esta pestaña pasa a poder cancelarla y a enseñar cómo acaba.
+
+        Se llama cuando la vista está montada del todo, porque al acabar se usa `on_downloaded`.
+        """
+        with _DL_LOCK:
+            if not _DL["running"]:
+                return
+            _DL["viewer"], self._adopted = self, True
+            self._set_running(True)
+            if _DL["cancel"]:
+                self._show_cancelling()
+            else:
+                self._set_progress(0, i18n.t("downloads.running"))
 
     def log(self, msg, color=None):
         with self._log_lock:
@@ -171,7 +255,20 @@ class DownloadsTab:
     def _set_running(self, flag):
         self._download_btn.disabled = flag
         self._cancel_btn.visible = flag
+        self._cancel_btn.disabled = False
         _upd(self._download_btn, self._cancel_btn)
+
+    # ---------------------------------------------------------------- carpeta de salida
+    def _choose_output(self, e=None):
+        self._pick_folder(i18n.t("downloads.picker_title"), self._set_output)
+
+    def _set_output(self, folder):
+        """Solo cambia dónde se guardan las descargas: la carpeta de la biblioteca no se toca.
+        Una descarga en marcha sigue en la carpeta en la que empezó."""
+        self._cfg["output_dir"] = folder
+        ds.save_data()
+        self._out_label.value = i18n.t("downloads.saving_in", folder=folder)
+        _upd(self._out_label)
 
     # ---------------------------------------------------------------- descarga
     def _start(self, e=None):
@@ -191,16 +288,41 @@ class DownloadsTab:
     def _begin(self, url, platform, full_playlist):
         out_dir = self._cfg["output_dir"]
         ds.ensure_folder(out_dir)
-        _DL.update(running=True, cancel=False)
+        with _DL_LOCK:
+            _DL.update(running=True, cancel=False, viewer=self)
+        self._adopted = False
         self._set_progress(0, "Iniciando...", BLUE)
         self._set_running(True)
         quality = self._quality_dd.value
         _spawn(lambda: self._download(url, platform, out_dir, quality, full_playlist))
 
     def _download(self, url, platform, out_dir, quality, full_playlist):
-        result = "error"
+        result, error, created = "error", None, None
         try:
             import yt_dlp
+            created = _Created(out_dir)
+
+            def stop_if_cancelled():
+                if _DL["cancel"]:
+                    raise yt_dlp.utils.DownloadCancelled("Cancelado por el usuario")
+
+            def on_entry(info, *, incomplete=False):      # antes de descargar cada canción
+                stop_if_cancelled()
+
+            def on_progress(d):
+                created.add(d.get("filename"))
+                stop_if_cancelled()
+
+            def on_postprocessor(d):
+                path = (d.get("info_dict") or {}).get("filepath")
+                created.add(path)
+                step = (d.get("postprocessor"), d.get("status"))
+                if step == ("ExtractAudio", "started") and path:
+                    created.add(os.path.splitext(path)[0] + ".mp3")
+                elif step == ("MoveFiles", "finished"):   # el último paso: esta canción ya está entera
+                    created.item_finished()
+                stop_if_cancelled()
+
             convert = shutil.which("ffmpeg") is not None
             cookies = cookie_file() if platform == "youtube" else ""
             noplaylist = (platform == "youtube") and not full_playlist
@@ -208,25 +330,73 @@ class DownloadsTab:
             opts = {
                 "format": "bestaudio/best" if convert else "bestaudio[ext=m4a]/bestaudio/best",
                 "noplaylist": noplaylist, "outtmpl": outtmpl, "quiet": True, "no_warnings": True,
+                "match_filter": on_entry, "progress_hooks": [on_progress],
+                "postprocessor_hooks": [on_postprocessor],
             }
             if convert:
                 opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
                                            "preferredquality": quality}]
             if cookies:
                 opts["cookiefile"] = cookies
+            stop_if_cancelled()
             with yt_dlp.YoutubeDL(opts) as ydl:
                 ydl.download([url])
             result = "ok"
         except Exception as ex:
-            _log.warning("Falló la descarga", exc_info=True)
-            self.log(f"❌ Error: {ex}", self._theme["danger"])
+            if _DL["cancel"]:
+                result = "cancel"
+                _log.debug("Descarga cancelada", exc_info=True)
+            else:
+                _log.warning("Falló la descarga", exc_info=True)
+                error = f"❌ Error: {ex}"
         finally:
-            _DL.update(running=False, cancel=False, proc=None)
-            self._set_running(False)
-            if result == "ok":
-                self._set_progress(1.0, "✔ Completado", self._theme["ok"])
-                self.log("✨ Descarga completada con éxito.\n")
-                self._on_downloaded(out_dir)
+            self._end(result, error, created, out_dir)
+
+    def _end(self, result, error, created, out_dir):
+        kept, stuck = created.finished if created else 0, []
+        try:
+            # Se limpia antes de soltar la descarga: mientras tanto no puede empezar otra.
+            if result == "cancel" and created:
+                stuck = created.remove_leftovers()
+        finally:
+            with _DL_LOCK:
+                viewer = _DL["viewer"] or self
+                _DL.update(running=False, cancel=False, viewer=None)
+                viewer._show_end(result, error, kept, stuck)
+        if result == "ok" or (result == "cancel" and kept):
+            viewer._on_downloaded(out_dir)
+
+    def _show_end(self, result, error, kept, stuck):
+        if error:
+            self.log(error, self._theme["danger"])
+        self._set_running(False)
+        if result == "ok":
+            self._set_progress(1.0, "✔ Completado", self._theme["ok"])
+            self.log("✨ Descarga completada con éxito.\n")
+        elif result == "cancel":
+            self._set_progress(0, i18n.t("downloads.cancelled_status"))
+            self.log(i18n.t("downloads.cancelled"), self._theme["warn"])
+            if kept:
+                self.log(i18n.t("downloads.kept", n=kept), self._theme["warn"])
+            if stuck is None:
+                self.log(i18n.t("downloads.not_checked"), self._theme["danger"])
+            for name in stuck or []:
+                self.log(i18n.t("downloads.not_removed", name=name), self._theme["danger"])
+        elif self._adopted:                       # que no se quede en «hay una descarga en curso»
+            self._set_progress(0, "")
+
+    # ---------------------------------------------------------------- cancelar
+    def _cancel(self, e=None):
+        with _DL_LOCK:
+            if not _DL["running"] or _DL["cancel"]:
+                return
+            _DL["cancel"] = True
+            self._show_cancelling()
+
+    def _show_cancelling(self):
+        self._cancel_btn.disabled = True
+        _upd(self._cancel_btn)
+        self._set_progress(self._progress_bar.value, i18n.t("downloads.cancelling"))
 
     # ---------------------------------------------------------------- Spotify
     # Su audio lleva DRM y no se descarga: se lee la ficha de la canción y el usuario elige entre

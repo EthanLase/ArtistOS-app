@@ -39,6 +39,17 @@ class Theme(dict):
         return key
 
 
+class Cancelled(Exception):
+    """Como yt_dlp.utils.DownloadCancelled."""
+
+
+HOOKS = ("match_filter", "progress_hooks", "postprocessor_hooks")
+
+
+def without_hooks(options):
+    return {k: v for k, v in options.items() if k not in HOOKS}
+
+
 def candidate(vid="abc", best=True, good=True, delta=0):
     return {"entry": {"id": vid, "title": "Tema", "channel": "Ana", "duration": 187},
             "best": best, "good": good, "delta": delta}
@@ -50,10 +61,12 @@ class Base(unittest.TestCase):
         self.cfg = {"output_dir": self.out, "quality": "192"}
         self.options, self.urls, self.snacks, self.jobs, self.done = [], [], [], [], []
         self.run_now, self.failure, self.ffmpeg, self.cookies = True, None, False, ""
+        self.script, self.current = None, None      # script(opciones): lo que hace yt-dlp al descargar
         test = self
 
         class YoutubeDL:
             def __init__(self, opts):
+                self.opts = opts
                 test.options.append(opts)
 
             def __enter__(self):
@@ -64,23 +77,69 @@ class Base(unittest.TestCase):
 
             def download(self, urls):
                 test.urls.extend(urls)
+                if test.script:
+                    test.script(self.opts)
                 if test.failure:
                     raise test.failure
 
         patches = [
-            mock.patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=YoutubeDL)}),
+            mock.patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(
+                YoutubeDL=YoutubeDL, utils=types.SimpleNamespace(DownloadCancelled=Cancelled))}),
             mock.patch.object(downloads, "snack", lambda page, msg: self.snacks.append(msg)),
             mock.patch.object(downloads, "_spawn", lambda fn: fn() if self.run_now else self.jobs.append(fn)),
             mock.patch.object(downloads.shutil, "which", lambda name: "ffmpeg" if self.ffmpeg else None),
             mock.patch.object(downloads, "cookie_file", lambda: self.cookies),
-            mock.patch.dict(downloads._DL, {"running": False, "cancel": False, "proc": None}),
+            mock.patch.dict(downloads._DL, {"running": False, "cancel": False, "viewer": None}),
         ]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
 
-    def tab(self):
-        return downloads.DownloadsTab(object(), Theme(), self.cfg, on_downloaded=self.done.append)
+    def tab(self, **kw):
+        kw.setdefault("on_downloaded", self.done.append)
+        self.current = downloads.DownloadsTab(object(), Theme(), self.cfg, **kw)
+        return self.current
+
+    def press_cancel(self):
+        self.current._cancel_btn.on_click(None)
+
+    def touch(self, *names):
+        os.makedirs(self.out, exist_ok=True)
+        for name in names:
+            with open(os.path.join(self.out, name), "w", encoding="utf-8") as f:
+                f.write(name)
+
+    def files(self):
+        return sorted(os.listdir(self.out))
+
+    def song(self, opts, name, press=None):
+        """Los pasos y archivos de una canción como los da yt-dlp (visto con el real el 2026-11-30).
+        `press` es el momento en que el usuario pulsa «Cancelar»."""
+        def moment(label):
+            if press == label:
+                self.press_cancel()
+
+        def post(step, status, path):
+            opts["postprocessor_hooks"][0](
+                {"postprocessor": step, "status": status, "info_dict": {"filepath": path}})
+
+        folder = os.path.dirname(opts["outtmpl"])
+        webm, mp3 = os.path.join(folder, name + ".webm"), os.path.join(folder, name + ".mp3")
+        moment("entry")
+        opts["match_filter"]({}, incomplete=False)
+        self.touch(name + ".webm.part")
+        moment("downloading")
+        opts["progress_hooks"][0]({"status": "downloading", "filename": webm})
+        os.replace(webm + ".part", webm)
+        opts["progress_hooks"][0]({"status": "finished", "filename": webm})
+        moment("starting_conversion")
+        post("ExtractAudio", "started", webm)
+        self.touch(name + ".mp3")
+        moment("converting")                            # ffmpeg trabajando: aquí no hay avisos
+        post("ExtractAudio", "finished", mp3)
+        os.remove(webm)
+        post("MoveFiles", "started", mp3)
+        post("MoveFiles", "finished", mp3)
 
     def start(self, tab, url):
         tab._url_field.value = url
@@ -159,9 +218,10 @@ class DownloadTests(Base):
 
     def test_options_without_ffmpeg(self):
         self.start(self.tab(), YOUTUBE)
-        self.assertEqual(self.options, [{
+        self.assertEqual([without_hooks(o) for o in self.options], [{
             "format": "bestaudio[ext=m4a]/bestaudio/best", "noplaylist": True,
             "outtmpl": os.path.join(self.out, "%(title)s.%(ext)s"), "quiet": True, "no_warnings": True}])
+        self.assertTrue(set(HOOKS) <= set(self.options[0]))
 
     def test_options_with_ffmpeg_use_the_chosen_quality(self):
         self.ffmpeg = True
@@ -285,6 +345,303 @@ class SpotifyTests(Base):
         self.assertEqual(self.lines(tab), [])
 
 
+# ---------------------------------------------------------------- cancelar
+CANCELLED = "⏹ Descarga cancelada."
+
+
+class CancelTests(Base):
+    def assert_cancelled(self, tab):
+        self.assertEqual(self.lines(tab)[0], CANCELLED)
+        self.assertEqual(tab._progress_text.value, "⏹ Cancelado")
+        self.assertEqual(tab._progress_bar.value, 0)
+        self.assert_idle(tab)
+
+    def test_cancelling_at_any_moment_leaves_the_folder_as_it_was(self):
+        for moment in ("entry", "downloading", "starting_conversion", "converting"):
+            with self.subTest(moment=moment):
+                self.out = self.cfg["output_dir"] = tempfile.mkdtemp(dir=TMP)
+                self.touch("otro.txt")
+                self.script = lambda opts, m=moment: self.song(opts, "tema", press=m)
+                tab = self.tab()
+                self.start(tab, YOUTUBE)
+                self.assertEqual(self.files(), ["otro.txt"])
+                self.assertEqual((self.lines(tab), self.done), ([CANCELLED], []))
+                self.assert_cancelled(tab)
+
+    def test_cancelling_before_the_thread_starts_never_calls_yt_dlp(self):
+        self.run_now = False
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.press_cancel()
+        self.jobs.pop()()
+        self.assertEqual((self.options, self.urls, self.done), ([], [], []))
+        self.assert_cancelled(tab)
+
+    def test_the_pieces_of_a_download_in_fragments_are_removed(self):
+        def script(opts):
+            self.touch("tema.mp4.part", "tema.mp4.part-Frag1", "tema.mp4.part-Frag2.part", "tema.mp4.ytdl",
+                       "tema.temp.mp4")
+            self.press_cancel()
+            opts["progress_hooks"][0]({"status": "downloading", "filename": os.path.join(self.out, "tema.mp4")})
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(self.files(), [])
+        self.assert_cancelled(tab)
+
+    def test_what_was_already_there_is_never_removed(self):
+        self.touch("tema.mp3", "tema.webm.ytdl")
+        self.script = lambda opts: self.song(opts, "tema", press="converting")
+        self.start(self.tab(), YOUTUBE)
+        self.assertEqual(self.files(), ["tema.mp3", "tema.webm.ytdl"])
+
+    def test_new_files_that_are_not_from_this_download_are_kept(self):
+        others = ["copiado a mano.mp3", "tema 2.webm.part", "tema.webm.copia", "tema.wav"]
+
+        def script(opts):
+            self.touch(*others)
+            self.song(opts, "tema", press="converting")
+
+        self.script = script
+        self.start(self.tab(), YOUTUBE)
+        self.assertEqual(self.files(), sorted(others))
+
+    def test_a_path_outside_the_output_folder_does_not_claim_a_file_with_its_name(self):
+        elsewhere = os.path.join(tempfile.mkdtemp(dir=TMP), "tema.webm")
+
+        def script(opts):
+            self.touch("tema.webm")                     # nuevo en la carpeta, pero no de esta descarga
+            self.press_cancel()
+            opts["progress_hooks"][0]({"status": "downloading", "filename": elsewhere})
+
+        self.script = script
+        self.start(self.tab(), YOUTUBE)
+        self.assertEqual(self.files(), ["tema.webm"])
+
+    def test_in_a_list_the_finished_songs_stay_and_are_announced(self):
+        def script(opts):
+            self.song(opts, "uno")
+            self.song(opts, "dos", press="downloading")
+            self.fail("la lista no se ha detenido")
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(self.files(), ["uno.mp3"])
+        self.assertEqual(self.done, [self.out])
+        self.assertEqual(self.lines(tab), [CANCELLED, "Se conserva 1 canción que ya había terminado."])
+        self.assert_cancelled(tab)
+
+    def test_a_file_that_cannot_be_removed_is_named(self):
+        real_remove = os.remove
+
+        def remove(path):
+            if path.endswith(".mp3"):
+                raise PermissionError("en uso")
+            real_remove(path)
+
+        self.script = lambda opts: self.song(opts, "tema", press="converting")
+        tab = self.tab()
+        with mock.patch.object(downloads.os, "remove", remove):
+            self.start(tab, YOUTUBE)
+        self.assertEqual(self.files(), ["tema.mp3"])
+        self.assertEqual(self.lines(tab),
+                         [CANCELLED, "No se ha podido borrar «tema.mp3»: se ha quedado en la carpeta de salida."])
+        self.assert_cancelled(tab)
+
+    def test_if_the_folder_cannot_be_checked_it_says_so(self):
+        self.script = lambda opts: self.song(opts, "tema", press="downloading")
+        tab = self.tab()
+        with mock.patch.object(downloads._Created, "_leftovers", side_effect=OSError("disco quitado")):
+            self.start(tab, YOUTUBE)
+        self.assertIn("No se ha podido revisar", self.lines(tab)[-1])
+        self.assert_cancelled(tab)
+
+    def test_nothing_else_can_start_while_it_is_cleaning_up(self):
+        real_remove = downloads._Created.remove_leftovers
+        seen = []
+
+        def remove_leftovers(created):
+            self.start(self.current, SOUNDCLOUD)
+            seen.append((downloads._DL["running"], list(self.urls)))
+            return real_remove(created)
+
+        self.script = lambda opts: self.song(opts, "tema", press="downloading")
+        tab = self.tab()
+        with mock.patch.object(downloads._Created, "remove_leftovers", remove_leftovers):
+            self.start(tab, YOUTUBE)
+        self.assertEqual(seen, [(True, [YOUTUBE])])
+
+    def test_while_it_is_cancelling(self):
+        seen = []
+
+        def script(opts):
+            self.press_cancel()
+            self.press_cancel()                          # pulsar otra vez no hace nada
+            tab = self.current
+            self.start(tab, SOUNDCLOUD)
+            seen.append((tab._cancel_btn.visible, tab._cancel_btn.disabled, tab._download_btn.disabled,
+                         tab._progress_text.value, len(self.urls)))
+            opts["match_filter"]({}, incomplete=True)
+
+        self.script = script
+        self.start(self.tab(), YOUTUBE)
+        self.assertEqual(seen, [(True, True, True, "Cancelando…", 1)])
+
+    def test_an_error_after_pressing_cancel_counts_as_cancelled(self):
+        def script(opts):
+            self.press_cancel()
+            raise RuntimeError("la red se ha cortado")
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.lines(tab), [CANCELLED])
+
+    def test_an_error_without_cancelling_removes_nothing(self):
+        self.script = lambda opts: self.touch("tema.webm.part")
+        self.failure = RuntimeError("fallo inventado")
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.files(), ["tema.webm.part"])
+        self.assertEqual(self.lines(tab), ["❌ Error: fallo inventado"])
+
+    def test_cancelling_too_late_leaves_the_song_and_says_it_finished(self):
+        def script(opts):
+            self.song(opts, "tema")
+            self.press_cancel()
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.files(), ["tema.mp3"])
+        self.assertEqual((tab._progress_text.value, self.done), ("✔ Completado", [self.out]))
+        self.assert_idle(tab)
+
+    def test_after_cancelling_the_next_download_works(self):
+        self.script = lambda opts: self.song(opts, "tema", press="downloading")
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.run_now = False
+        self.script = lambda opts: self.song(opts, "tema")
+        self.start(tab, YOUTUBE)
+        self.assertTrue(tab._cancel_btn.visible)
+        self.assertFalse(tab._cancel_btn.disabled)
+        self.jobs.pop()()
+        self.assertEqual((self.files(), self.done), (["tema.mp3"], [self.out]))
+
+    def test_cancel_without_a_download_does_nothing(self):
+        tab = self.tab()
+        self.press_cancel()
+        self.assertFalse(downloads._DL["cancel"])
+        self.assertEqual((tab._progress_text.value, self.lines(tab)), ("", []))
+
+
+class ComingBackTests(Base):
+    """Salir de LaSelecta (también a Ajustes) y volver con la descarga en marcha."""
+
+    def leave_and_come_back(self):
+        self.run_now, self.old_done, self.new_done = False, [], []
+        old = self.tab(on_downloaded=self.old_done.append)
+        self.start(old, YOUTUBE)
+        old.close()
+        new = self.tab(on_downloaded=self.new_done.append)
+        new.attach()
+        return old, new
+
+    def test_the_new_view_says_there_is_a_download_and_can_cancel_it(self):
+        self.script = lambda opts: self.song(opts, "tema")
+        old, new = self.leave_and_come_back()
+        self.assertEqual(new._progress_text.value, "Hay una descarga en curso.")
+        self.assertTrue(new._download_btn.disabled)
+        self.assertTrue(new._cancel_btn.visible)
+        self.assertFalse(new._cancel_btn.disabled)
+        self.press_cancel()
+        self.jobs.pop()()
+        self.assertEqual((self.lines(new), self.lines(old)), ([CANCELLED], []))
+        self.assert_idle(new)
+
+    def test_the_new_view_shows_how_it_ends_and_hears_about_it(self):
+        self.script = lambda opts: self.song(opts, "tema")
+        old, new = self.leave_and_come_back()
+        self.jobs.pop()()
+        self.assertEqual(new._progress_text.value, "✔ Completado")
+        self.assertEqual((self.old_done, self.new_done), ([], [self.out]))
+        self.assert_idle(new)
+
+    def test_a_failure_does_not_leave_the_new_view_saying_it_is_running(self):
+        self.failure = RuntimeError("fallo inventado")
+        _old, new = self.leave_and_come_back()
+        self.jobs.pop()()
+        self.assertEqual((new._progress_text.value, self.lines(new)), ("", ["❌ Error: fallo inventado"]))
+        self.assert_idle(new)
+
+    def test_coming_back_while_it_is_cancelling(self):
+        self.run_now = False
+        old = self.tab()
+        self.start(old, YOUTUBE)
+        self.press_cancel()
+        old.close()
+        new = self.tab()
+        new.attach()
+        self.assertTrue(new._cancel_btn.disabled)
+        self.assertEqual(new._progress_text.value, "Cancelando…")
+
+    def test_without_a_download_nothing_changes(self):
+        tab = self.tab()
+        tab.attach()
+        self.assertFalse(tab._cancel_btn.visible)
+        self.assertEqual(tab._progress_text.value, "")
+        self.assertIsNone(downloads._DL["viewer"])
+
+
+# ---------------------------------------------------------------- carpeta de salida
+class OutputFolderTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.cfg["library_dir"] = self.out
+        self.other = os.path.join(tempfile.mkdtemp(dir=TMP), "otra")
+        patcher = mock.patch.object(downloads.ds, "save_data")
+        self.save = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def choosing_tab(self):
+        return self.tab(pick_folder=lambda title, on_chosen: self.asked.append((title, on_chosen)))
+
+    def test_without_a_folder_picker_there_is_no_button(self):
+        self.assertFalse(self.tab()._folder_btn.visible)
+
+    def test_the_button_asks_for_a_folder_and_changes_nothing_yet(self):
+        tab = self.choosing_tab()
+        self.assertTrue(tab._folder_btn.visible)
+        tab._folder_btn.on_click(None)
+        self.assertEqual([title for title, _ in self.asked], ["Carpeta de salida de las descargas"])
+        self.assertEqual(self.cfg["output_dir"], self.out)
+        self.save.assert_not_called()
+
+    def test_choosing_saves_shows_it_and_leaves_the_library_folder_alone(self):
+        tab = self.choosing_tab()
+        tab._folder_btn.on_click(None)
+        self.asked[0][1](self.other)
+        self.assertEqual((self.cfg["output_dir"], self.cfg["library_dir"]), (self.other, self.out))
+        self.assertEqual(tab._out_label.value, f"Guardando en: {self.other}")
+        self.save.assert_called_once_with()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.options[0]["outtmpl"], os.path.join(self.other, "%(title)s.%(ext)s"))
+        self.assertEqual(self.done, [self.other])
+
+    def test_changing_it_during_a_download_applies_to_the_next_one(self):
+        self.run_now = False
+        tab = self.choosing_tab()
+        self.start(tab, YOUTUBE)
+        tab._folder_btn.on_click(None)
+        self.asked[0][1](self.other)
+        self.jobs.pop()()
+        self.assertEqual(self.done, [self.out])
+
+
 # ---------------------------------------------------------------- independencia (ADR 0019)
 def own_imports(name):
     """Los módulos de la app que importa modules/<name>.py, también dentro de funciones."""
@@ -311,7 +668,7 @@ class IndependenceTests(unittest.TestCase):
                 reached.add(name)
                 pending.append(name)
         # Si hace falta ampliarla, comprueba que lo nuevo no es parte de la biblioteca.
-        allowed = {"applog", "data_store", "spotify_match", "ui_helpers"}
+        allowed = {"applog", "data_store", "i18n", "spotify_match", "ui_helpers"}
         self.assertEqual(reached - allowed, set())
         self.assertIn("spotify_match", reached, "la revisión no ve los imports: ¿ha dejado de funcionar?")
 

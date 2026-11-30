@@ -65,3 +65,35 @@ descarga o hacer público el repositorio.
   primer commit existían los dos; desde `1821b15` (v0.1.2) no.
 - **Para quitar Descargas** habría que borrar el módulo, `spotify_match.py` y sus pruebas, la pestaña y el aviso en
   `laselecta.py` (cambia la numeración de las pestañas), y revisar `yt-dlp` en las dependencias y los paquetes.
+
+## Anotación del 2026-11-30: «Cancelar» y «Carpeta de salida» vuelven a funcionar
+
+Son los dos fallos de la anotación anterior. Recuperan lo que había en el primer commit, así que no cuentan como
+funciones nuevas.
+
+**Cómo se cancela.** `yt-dlp` solo se detiene cuando uno de sus avisos lanza `DownloadCancelled`. Mientras `ffmpeg`
+trabaja no avisa.
+
+- **Durante la conversión se espera a que `ffmpeg` termine y se borra el resultado.** Se descartó cortarlo: obliga a
+  modificar piezas internas de `yt-dlp`, y el paquete de Windows no fija su versión. En la prueba local, 4 minutos de
+  audio se descargaron y convirtieron en 1,1 s en total; con audios muy largos la espera será mayor.
+- **Se borra solo lo que la descarga ha creado para la canción a medias, nunca un archivo que ya estuviera en la
+  carpeta.** Se descartó conservar el `.part` para reanudar: quien cancela no espera restos en su carpeta de música.
+  Lo que no se puede borrar se nombra en el registro.
+- En una lista, las canciones terminadas se quedan y se avisa a la biblioteca.
+- Mientras se cancela y se limpia no puede empezar otra descarga.
+- Al salir de LaSelecta (también a Ajustes) la descarga sigue. La vista nueva permite cancelarla y enseña cómo acaba.
+
+**Carpeta de salida.** Solo en PC. La pestaña no tiene selector propio: LaSelecta le pasa el suyo, así que sigue sin
+depender de la biblioteca. **Cambia solo el destino de las descargas.** En el primer commit también movía la carpeta de
+la biblioteca si coincidían; se descartó porque la biblioteca no depende de Descargas. Consecuencia: si no se cambia
+también la de la biblioteca, las descargas nuevas no aparecen en ella.
+
+**Comprobado** con `yt-dlp` 2026.10.26 y `ffmpeg` en Windows contra un servidor en `127.0.0.1`, con audio generado
+(sin YouTube ni SoundCloud). **Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin
+detallar los pasos ni los enlaces. **Límites:** mientras consulta el enlace, según el código, se cancela al
+llegar la respuesta o vencer la espera (20 s por intento; no se ha medido con la red cortada). Si quien descarga es
+`ffmpeg`, no hay avisos hasta que acaba, y un directo no pararía hasta terminar.
+
+**Visto de paso y sin cambiar:** con `ffmpeg`, un `.mp3` con el mismo nombre se sobrescribe sin preguntar. Cancelar no
+lo borra, porque ya estaba, pero si la conversión había empezado su contenido ya se ha reemplazado.

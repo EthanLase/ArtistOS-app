@@ -170,7 +170,8 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   todo funcionó bien, sin detallar los pasos. El registro de la app lo recoge: YouTube pidió confirmar que no era un
   bot.
 - **Fallos anteriores que no toca:** «Cancelar» no hace nada y falta el botón de la carpeta de salida. Su arreglo va
-  aparte, después de esta tarea.
+  aparte, después de esta tarea (`fix(downloads)`, 2026-11-30; probado por el autor en PC antes de fusionar, sin
+  detallar los pasos; ver la anotación del ADR 0019).
 
 ### 6. `feat(catalog): base SQLite con esquema versionado`
 
