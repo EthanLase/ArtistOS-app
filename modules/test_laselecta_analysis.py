@@ -418,6 +418,38 @@ class DownloadWiringTests(unittest.TestCase):
         time.sleep(0.3)
         self.assertEqual(count_text.value, "")
 
+    def test_the_output_folder_is_chosen_with_the_shared_picker(self):
+        ds.get_data()["laselecta"] = {"output_dir": self.out, "library_dir": self.out}
+        other, asked = tempfile.mkdtemp(dir=TMP), []
+        picker = fake_flet.Ctl(get_directory_path=lambda **kw: asked.append(kw))
+        la.build_laselecta_view(Page(), picker)
+        BUTTONS["Carpeta de salida"].on_click(None)
+        self.assertEqual(asked, [{"dialog_title": "Carpeta de salida de las descargas"}])
+        picker.on_result(types.SimpleNamespace(path=None, files=None))      # se cierra sin elegir
+        self.assertEqual(ds.get_data()["laselecta"]["output_dir"], self.out)
+        picker.on_result(types.SimpleNamespace(path=other, files=None))
+        cfg = ds.get_data()["laselecta"]
+        self.assertEqual((cfg["output_dir"], cfg["library_dir"]), (other, self.out))
+
+    def test_a_new_view_takes_over_a_download_that_is_still_running(self):
+        ds.get_data()["laselecta"] = {"output_dir": self.out, "library_dir": self.out}
+        jobs = []
+        with mock.patch.object(la.downloads, "_spawn", jobs.append), \
+                mock.patch.dict(la.downloads._DL, {"running": False, "cancel": False, "viewer": None}):
+            first = la.build_laselecta_view(Page(), fake_flet.Ctl())
+            first.controls[0].content.tabs[0].content.content.controls[0].content.value = \
+                "https://www.youtube.com/watch?v=inventado"
+            BUTTONS["INICIAR DESCARGA"].on_click(None)
+            for fn in CLEANUPS:
+                fn()
+            second = la.build_laselecta_view(Page(), fake_flet.Ctl())
+            self.assertTrue(BUTTONS["INICIAR DESCARGA"].disabled)       # ya es el de la vista nueva
+            jobs.pop()()
+            column = second.controls[0].content.tabs[0].content.content.controls
+            self.assertTrue(any("completada" in c.value for c in column[-1].content.controls))
+            count_text = second.controls[0].content.tabs[1].content.content.controls[3]
+            self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
+
 
 def texts(control):
     """Todos los textos que hay dentro de un control simulado, en orden."""

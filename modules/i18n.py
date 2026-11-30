@@ -23,6 +23,20 @@ _log = applog.get_logger("i18n")
 ES = {
     "common.unknown_artist": "Desconocido",
 
+    # ---------------- Descargas (solo lo nuevo o cambiado; el resto, cuando se toque)
+    "downloads.saving_in": "Guardando en: {folder}",
+    "downloads.output_folder": "Carpeta de salida",
+    "downloads.picker_title": "Carpeta de salida de las descargas",
+    "downloads.cancel": "Cancelar",
+    "downloads.cancelling": "Cancelando…",
+    "downloads.running": "Hay una descarga en curso.",
+    "downloads.cancelled_status": "⏹ Cancelado",
+    "downloads.cancelled": "⏹ Descarga cancelada.",
+    "downloads.kept": {"one": "Se conserva {n} canción que ya había terminado.",
+                       "other": "Se conservan {n} canciones que ya habían terminado."},
+    "downloads.not_removed": "No se ha podido borrar «{name}»: se ha quedado en la carpeta de salida.",
+    "downloads.not_checked": "No se ha podido revisar la carpeta de salida: puede quedar algún archivo a medias.",
+
     # ---------------- Exportar a Serato
     "serato.export_note": "Se guarda en la carpeta _Serato_ de cada disco con canciones. Cierra Serato antes.",
     "serato.main_disk": "el disco principal",

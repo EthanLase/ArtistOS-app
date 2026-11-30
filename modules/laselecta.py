@@ -312,7 +312,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if state["alive"] and cfg["library_dir"] == folder:
             scan_library()
 
-    downloader = downloads.DownloadsTab(page, theme, cfg, on_downloaded=after_download)
+    def pick_download_folder(title, on_chosen):
+        pick.update(mode="download_output", on_chosen=on_chosen)
+        file_picker.get_directory_path(dialog_title=title)
+
+    downloader = downloads.DownloadsTab(page, theme, cfg, on_downloaded=after_download,
+                                        pick_folder=pick_download_folder if desktop else None)
 
     # ============================================================ SELECTOR DE CARPETAS
     def on_picker_result(e: ft.FilePickerResultEvent):
@@ -328,6 +333,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ext = export_ctx["ext"]
             dest = e.path if e.path.lower().endswith("." + ext) else f"{e.path}.{ext}"
             do_export(export_ctx["fmt"], dest, export_ctx["tracks"])
+        elif pick["mode"] == "download_output":
+            pick["on_chosen"](e.path)
         elif pick["mode"] == "sync_dest":
             cfg["sync_dest_dir"] = e.path
             ds.save_data()
@@ -981,6 +988,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     if start_tab:
         show_tab(start_tab)                      # carga lo mismo que si se hubiera tocado esa pestaña
     downloader.log("🎧 LaSelecta lista.", theme["text_secondary"])
+    downloader.attach()                          # puede haber una descarga en marcha de antes
     refresh_playlist_dd()
     render_playlist()
     gig.refresh_playlists()
