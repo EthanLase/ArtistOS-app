@@ -36,6 +36,10 @@ ES = {
                        "other": "Se conservan {n} canciones que ya habían terminado."},
     "downloads.not_removed": "No se ha podido borrar «{name}»: se ha quedado en la carpeta de salida.",
     "downloads.not_checked": "No se ha podido revisar la carpeta de salida: puede quedar algún archivo a medias.",
+    "downloads.single_video_status": "⚠ No se ha descargado nada",
+    "downloads.single_video": "⚠ No se ha podido leer la lista de este enlace: solo aparece un vídeo. No se ha "
+                              "descargado nada. Si quieres solo ese vídeo, desactiva «Descargar lista de "
+                              "reproducción completa» y vuelve a pulsar «INICIAR DESCARGA».",
 
     # ---------------- Exportar a Serato
     "serato.export_note": "Se guarda en la carpeta _Serato_ de cada disco con canciones. Cierra Serato antes.",
