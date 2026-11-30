@@ -158,7 +158,7 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
 
 ## Entrega 4: base del catálogo
 
-### 5. `refactor(downloads): el descargador, en su propio módulo` — implementada el 2026-11-29
+### 5. `refactor(downloads): el descargador, en su propio módulo` — hecha el 2026-11-30
 
 - **Qué:** Descargas sale de `laselecta.py` a un módulo propio, **sin cambiar su comportamiento** (ADR 0019).
 - **Hecho cuando:** pasan las pruebas actuales; el descargador no importa código de la biblioteca y avisa de una
@@ -166,7 +166,9 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
 - **Pruebas:** `modules/test_downloads.py` (sin red, con `yt-dlp` simulado; incluye la de independencia) y, en
   `modules/test_laselecta_analysis.py`, que la biblioteca solo se reescanee si la descarga cae en su carpeta.
   Decisiones, en la anotación del [ADR 0019](../adr/0019-descargas-se-mantiene-aislada.md).
-- **Falta:** la prueba del autor en PC, antes de fusionar.
+- **Probado por el autor en PC el 2026-11-30,** antes de fusionar: el primer intento de descarga dio un error y después
+  todo funcionó bien, sin detallar los pasos. El registro de la app lo recoge: YouTube pidió confirmar que no era un
+  bot.
 - **Fallos anteriores que no toca:** «Cancelar» no hace nada y falta el botón de la carpeta de salida. Su arreglo va
   aparte, después de esta tarea.
 
