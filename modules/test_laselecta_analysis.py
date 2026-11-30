@@ -64,6 +64,7 @@ _stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambd
       register_cleanup=lambda page, fn: CLEANUPS.append(fn),
       snack=lambda page, msg: SNACKS.append(msg), btn=btn,
       field=lambda theme, hint, **kw: fake_flet.Ctl(hint=hint, **kw),
+      fmt_time=lambda s: "%d:%02d" % divmod(int(s or 0), 60),
       build_appbar=lambda *a, **k: fake_flet.Ctl(),
       form_dialog=lambda page, theme, title, controls, *a, **k: DIALOGS.append((title, controls)),
       confirm_dialog=lambda *a, **k: None)
@@ -288,8 +289,9 @@ class SpotifyDownloadTests(unittest.TestCase):
                 outer.downloaded.extend(urls)
         self._ydl = sys.modules.get("yt_dlp")
         sys.modules["yt_dlp"] = types.SimpleNamespace(YoutubeDL=FakeYDL)
-        self._find = la.sm.find_candidates
-        la.sm.find_candidates = lambda url: (self.INFO, la.sm.rank_candidates(self.INFO, self.ENTRIES))
+        self.sm = la.downloads.sm
+        self._find = self.sm.find_candidates
+        self.sm.find_candidates = lambda url: (self.INFO, self.sm.rank_candidates(self.INFO, self.ENTRIES))
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         col = view.controls[0].content.tabs[0].content.content.controls
         self.url_field = col[0].content
@@ -298,7 +300,7 @@ class SpotifyDownloadTests(unittest.TestCase):
         self.log_list = col[-1].content
 
     def tearDown(self):
-        la.sm.find_candidates = self._find
+        self.sm.find_candidates = self._find
         if self._ydl is None:
             sys.modules.pop("yt_dlp", None)
         else:
@@ -333,7 +335,7 @@ class SpotifyDownloadTests(unittest.TestCase):
         self.assertFalse(self.cand_box.visible)
 
     def test_no_confident_match_warns_instead_of_recommending(self):
-        la.sm.find_candidates = lambda url: (self.INFO, la.sm.rank_candidates(
+        self.sm.find_candidates = lambda url: (self.INFO, self.sm.rank_candidates(
             self.INFO, [{"id": "x", "title": "Ana - Tema", "duration": 400, "channel": "Fan"}]))
         self.start("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
         self.assertTrue(wait(lambda: self.cand_box.visible))
@@ -343,7 +345,7 @@ class SpotifyDownloadTests(unittest.TestCase):
     def test_spotify_errors_are_logged_and_button_recovers(self):
         def fail(url):
             raise ValueError("Solo se admiten enlaces de una canción de Spotify")
-        la.sm.find_candidates = fail
+        self.sm.find_candidates = fail
         self.start("https://open.spotify.com/album/5Z9iiGl2FcIfa3BMiv6OIw")
         self.assertTrue(wait(lambda: "Solo se admiten" in self.log_text()))
         self.assertTrue(wait(lambda: not BUTTONS["INICIAR DESCARGA"].disabled))
@@ -355,6 +357,66 @@ class SpotifyDownloadTests(unittest.TestCase):
         self.assertTrue(wait(lambda: self.downloaded))
         self.assertEqual(self.downloaded, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
         self.assertFalse(self.cand_box.visible)
+
+
+class DownloadWiringTests(unittest.TestCase):
+    """La biblioteca se reescanea al terminar una descarga solo si cae en su carpeta."""
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        self.out = tempfile.mkdtemp(dir=TMP)
+        self.leave_first = False
+        test = self
+
+        class FakeYDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def download(self, urls):
+                if test.leave_first:
+                    for fn in CLEANUPS:
+                        fn()                                # equivale a salir de la vista
+                with open(os.path.join(test.out, "Ana - nuevo.mp3"), "wb") as fh:
+                    fh.write(b"x")
+        patcher = mock.patch.dict(sys.modules, {"yt_dlp": types.SimpleNamespace(YoutubeDL=FakeYDL)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def download(self, library):
+        ds.get_data()["laselecta"] = {"output_dir": self.out, "library_dir": library}
+        view = la.build_laselecta_view(Page(), fake_flet.Ctl())
+        tabs = view.controls[0].content.tabs
+        downloads_col = tabs[0].content.content.controls
+        count_text = tabs[1].content.content.controls[3]
+        downloads_col[0].content.value = "https://www.youtube.com/watch?v=inventado"
+        BUTTONS["INICIAR DESCARGA"].on_click(None)
+        log_list = downloads_col[-1].content
+        self.assertTrue(wait(lambda: any("completada" in c.value for c in log_list.controls)))
+        return count_text
+
+    def test_a_download_into_the_library_folder_shows_up(self):
+        count_text = self.download(library=self.out)
+        self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
+
+    def test_a_download_into_another_folder_does_not_rescan(self):
+        count_text = self.download(library=tempfile.mkdtemp(dir=TMP))
+        time.sleep(0.3)
+        self.assertEqual(count_text.value, "")
+
+    def test_after_leaving_the_view_nothing_is_rescanned(self):
+        self.leave_first = True
+        count_text = self.download(library=self.out)
+        time.sleep(0.3)
+        self.assertEqual(count_text.value, "")
 
 
 def texts(control):

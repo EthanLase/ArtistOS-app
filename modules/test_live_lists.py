@@ -30,6 +30,7 @@ from modules import data_store as ds  # noqa: E402
 
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 
+from modules import downloads  # noqa: E402
 from modules import gig_sync  # noqa: E402
 from modules import i18n  # noqa: E402
 from modules import laselecta  # noqa: E402
@@ -266,7 +267,7 @@ class LiveListTests(unittest.TestCase):
             button.on_click(None)                          # el aviso llega desde el hilo de la búsqueda
             wait_for(lambda: len(live_list.controls) > lines and not button.disabled, "no llegó el aviso")
 
-        with mock.patch.object(laselecta.sm, "find_candidates", side_effect=ValueError("inventado")):
+        with mock.patch.object(downloads.sm, "find_candidates", side_effect=ValueError("inventado")):
             self.assert_replaced_not_mutated(live_list, message_from_a_thread)
         self.assert_healthy(live_list)
 

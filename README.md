@@ -82,7 +82,7 @@ Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos e
 venv\Scripts\python.exe -m unittest modules.test_player
 ```
 
-Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_serato`, `test_gig_lists`, `test_relocate`, `test_usb_copy` y `test_gig_sync`. Solo necesitan la librería estándar.
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_serato`, `test_gig_lists`, `test_relocate`, `test_usb_copy`, `test_gig_sync` y `test_downloads`. Solo necesitan la librería estándar.
 
 `test_live_lists` es aparte: **necesita el Flet real** (con las dependencias instaladas), porque comprueba qué pasa cuando varios hilos repintan una lista, y eso el Flet simulado no lo reproduce. También comprueba que el botón de exportar a Serato esté bien conectado.
 
@@ -92,7 +92,7 @@ Todo cambio entra por **rama y pull request**; `main` no recibe commits directos
 
 | Qué | Cómo |
 |---|---|
-| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 22 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check`, importación de todos los módulos y pruebas de las listas en pantalla, con el Flet real). |
+| **CI** ([ci.yml](.github/workflows/ci.yml)) | En cada push a `main` y en cada PR: `ruff check`, comprobación de versión y changelog, las 23 suites en Ubuntu y Windows, y una **instalación desde cero** desde el lockfile (`pip check`, importación de todos los módulos y pruebas de las listas en pantalla, con el Flet real). |
 | **Dependencias** | `requirements*.lock.txt` fijan versión y hash de cada paquete, generados con `uv pip compile --universal`. No se editan a mano. |
 | **Versión** | Un único sitio: `project.version` en [pyproject.toml](pyproject.toml). El CI falla si no es `X.Y.Z` o si [CHANGELOG.md](CHANGELOG.md) no tiene su sección. |
 | **Changelog** | Generado con [git-cliff](https://git-cliff.org) a partir de commits convencionales (`feat(...)`, `fix(...)`). |

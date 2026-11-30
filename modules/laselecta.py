@@ -2,7 +2,7 @@
 ArtistOS - LaSelecta (Beats & Descargas & Gig Sync)
 
 Pestañas:
-  1. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp).
+  1. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
   2. Biblioteca  - búsqueda, orden (incl. rueda Camelot), análisis BPM/tonalidad, editor de género.
   3. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
   4. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
@@ -11,27 +11,25 @@ El reproductor (con cola, anterior/siguiente) es común a las pestañas.
 Escritorio: todo disponible. Android: biblioteca, reproductor, tracklists y sincronización.
 """
 import os
-import re
 import sys
-import shutil
 import threading
 import subprocess
 import importlib.util
 import flet as ft
 from modules import data_store as ds
+from modules import downloads
 from modules import gig_sync
 from modules import relocate
 from modules import serato
 from modules import serato_ui
 from modules import tracklists as tl
-from modules import spotify_match as sm
 from modules import applog
 from modules import i18n
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
 from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import (
-    is_desktop, open_with_system, register_cleanup, snack,
+    is_desktop, open_with_system, register_cleanup, snack, fmt_time,
     btn, field, build_appbar, form_dialog, confirm_dialog,
 )
 
@@ -45,8 +43,6 @@ except ImportError:
     HAVE_MUTAGEN = False
 
 AUDIO_EXTS = (".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus", ".aac", ".webm")
-PLATFORM_COLORS = {"youtube": "#ff0000", "spotify": "#1db954", "soundcloud": "#ff5500"}
-BLUE = "#1f6aa5"
 DEFAULT_GENRES = [
     "Afrotrap", "Hip Hop", "Rap", "Reggaeton", "Trap", "Drill", "Tech House", "Techno", "House",
     "Moombahton", "Dancehall", "R&B", "Pop", "Rock", "Electro", "Latin", "Afrobeats", "Remix",
@@ -63,8 +59,6 @@ EXPORT_FORMATS = {
             "Incluye título, artista, BPM, tonalidad, Camelot, duración, género y ruta."),
 }
 
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-_DL = {"running": False, "cancel": False, "proc": None}
 _PATH_DONE = False
 
 
@@ -77,22 +71,6 @@ def analyze_file(path, duration_hint=0.0):
     bpm = int(round(float(np.atleast_1d(tempo)[0])))
     chroma = librosa.feature.chroma_stft(y=y, sr=sr)
     return bpm, detect_key(chroma.mean(axis=1))
-
-
-def detect_platform(url):
-    u = (url or "").strip().lower()
-    if "youtube.com" in u or "youtu.be" in u:
-        return "youtube"
-    if "spotify.com" in u or u.startswith("spotify:"):
-        return "spotify"
-    if "soundcloud.com" in u:
-        return "soundcloud"
-    return None
-
-
-def fmt_time(seconds):
-    m, s = divmod(int(seconds or 0), 60)
-    return f"{m}:{s:02d}"
 
 
 def filter_tracks(tracks, text):
@@ -148,14 +126,6 @@ def inject_tool_paths():
     extra = [d for d in (ds.APP_DIR, os.path.join(ds.APP_DIR, "bin"), ds.BASE_DIR) if os.path.isdir(d)]
     os.environ["PATH"] = os.pathsep.join(dict.fromkeys(extra)) + os.pathsep + os.environ.get("PATH", "")
     _PATH_DONE = True
-
-
-def cookie_file():
-    for d in (ds.BASE_DIR, ds.APP_DIR):
-        p = os.path.join(d, "cookies.txt")
-        if os.path.isfile(p):
-            return p
-    return ""
 
 
 def _cache_key(path):
@@ -321,7 +291,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     lib = {"tracks": [], "shown": [], "sort": "title", "asc": True, "filter": ""}
     player = get_player(page)
     lib_buttons, pl_buttons = {}, {}
-    pick = {"mode": "output"}
+    pick = {"mode": "library"}
     export_ctx = {}
 
     # Flet atiende cada evento en un hilo distinto. Una lista que está en pantalla no se cambia en el sitio:
@@ -335,218 +305,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 return fn(*args)
         return run
 
-    have_ffmpeg = shutil.which("ffmpeg") is not None
     have_librosa = importlib.util.find_spec("librosa") is not None
 
-    # ============================================================ DESCARGAS
-    url_state = {"v": ""}
-    url_field = field(theme, "Pega enlace de YouTube, Spotify o SoundCloud...", text_size=14,
-                      border=ft.InputBorder.NONE, filled=True, bgcolor=theme["surface_bg"])
-    url_box = ft.Container(url_field, border=ft.border.all(2, theme["border_color"]), border_radius=8)
-    platform_text = ft.Text("", size=12, color=theme["text_secondary"])
+    # ============================================================ DESCARGAS (en modules/downloads.py)
+    def after_download(folder):
+        if state["alive"] and cfg["library_dir"] == folder:
+            scan_library()
 
-    def on_url_change(e):
-        url_state["v"] = e.data if isinstance(e.data, str) else (url_field.value or "")
-        p = detect_platform(url_state["v"])
-        url_box.border = ft.border.all(2, PLATFORM_COLORS.get(p, theme["border_color"]))
-        names = {"youtube": "YouTube detectado", "soundcloud": "SoundCloud detectado",
-                 "spotify": "Spotify detectado: se buscarán versiones en YouTube para que elijas"}
-        platform_text.value = names.get(p, "")
-        _upd(url_box, platform_text)
-
-    url_field.on_change = on_url_change
-
-    def on_quality_change(e):
-        cfg["quality"] = quality_dd.value
-        ds.save_data()
-
-    quality_dd = ft.Dropdown(
-        options=[ft.dropdown.Option(key=qv, text=f"{qv} kbps") for qv in ("128", "192", "320")],
-        value=cfg["quality"], width=140, content_padding=8, bgcolor=theme["dropdown_bg"],
-        color=theme["text_primary"], border_color=theme["border_color"], on_change=on_quality_change)
-    full_playlist_sw = ft.Switch(label="Descargar lista de reproducción completa", value=False,
-                                 active_color=theme["accent"],
-                                 label_style=ft.TextStyle(size=13, color=theme["text_primary"]))
-
-    out_label = ft.Text(f"Guardando en: {cfg['output_dir']}", size=12, color=theme["text_secondary"])
-    cookie_text = ft.Text("", size=12, weight=ft.FontWeight.BOLD)
-    ffmpeg_text = ft.Text(
-        "ffmpeg detectado: se convierte a MP3" if have_ffmpeg
-        else "Sin ffmpeg: se guarda en el formato original.", size=12,
-        color=theme["ok"] if have_ffmpeg else theme["warn"])
-    if cookie_file():
-        cookie_text.value = "🟢 Cookies activas (modo privado)"
-        cookie_text.color = theme["ok"]
-    else:
-        cookie_text.value = "⚪ Sin cookies (modo público)"
-        cookie_text.color = theme["text_secondary"]
-
-    progress_bar = ft.ProgressBar(value=0, color=BLUE, bgcolor=ft.Colors.with_opacity(0.15, BLUE), bar_height=10)
-    progress_text = ft.Text("", size=12, color=theme["text_secondary"])
-    log_list = ft.ListView(spacing=2, auto_scroll=True, padding=8)
-    log_box = ft.Container(log_list, height=260, bgcolor=theme["surface_bg"], border_radius=8,
-                           border=ft.border.all(1, theme["border_color"]))
-
-    @one_at_a_time
-    def log(msg, color=None):
-        lines = log_list.controls + [ft.Text(msg, size=13, color=color or theme["ok"],
-                                             font_family="monospace", selectable=True)]
-        log_list.controls = lines[50:] if len(lines) > 300 else lines
-        _upd(log_list)
-
-    def set_progress(frac, text=None, color=None):
-        progress_bar.value = frac
-        if color:
-            progress_bar.color = color
-            progress_bar.bgcolor = ft.Colors.with_opacity(0.15, color)
-        if text is not None:
-            progress_text.value = text
-        _upd(progress_bar, progress_text)
-
-    download_btn = btn(theme, "INICIAR DESCARGA", ft.Icons.CLOUD_DOWNLOAD, None, height=44)
-    cancel_btn = btn(theme, "Cancelar", ft.Icons.CANCEL, None, bgcolor=theme["danger"], height=44, visible=False)
-
-    def set_running(flag):
-        download_btn.disabled = flag
-        cancel_btn.visible = flag
-        _upd(download_btn, cancel_btn)
-
-    def worker(url, platform, out_dir, quality, full_playlist):
-        result = "error"
-        try:
-            import yt_dlp
-            convert = shutil.which("ffmpeg") is not None
-            cookies = cookie_file() if platform == "youtube" else ""
-            noplaylist = (platform == "youtube") and not full_playlist
-            outtmpl = os.path.join(out_dir, "%(title)s.%(ext)s")
-            opts = {
-                "format": "bestaudio/best" if convert else "bestaudio[ext=m4a]/bestaudio/best",
-                "noplaylist": noplaylist, "outtmpl": outtmpl, "quiet": True, "no_warnings": True,
-            }
-            if convert:
-                opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": quality}]
-            if cookies:
-                opts["cookiefile"] = cookies
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-            result = "ok"
-        except Exception as ex:
-            _log.warning("Falló la descarga", exc_info=True)
-            log(f"❌ Error: {ex}", theme["danger"])
-        finally:
-            _DL.update(running=False, cancel=False, proc=None)
-            set_running(False)
-            if result == "ok":
-                set_progress(1.0, "✔ Completado", theme["ok"])
-                log("✨ Descarga completada con éxito.\n")
-                if state["alive"] and cfg["library_dir"] == out_dir:
-                    scan_library()
-
-    def begin_download(url, platform, full_playlist):
-        out_dir = cfg["output_dir"]
-        ds.ensure_folder(out_dir)
-        _DL.update(running=True, cancel=False)
-        set_progress(0, "Iniciando...", BLUE)
-        set_running(True)
-        threading.Thread(target=worker, args=(url, platform, out_dir, quality_dd.value, full_playlist),
-                         daemon=True).start()
-
-    # ---- Spotify: su audio lleva DRM y no se descarga; se lee la ficha de la canción y el usuario
-    # elige entre versiones de YouTube (modules/spotify_match.py puntúa duración, canal y título)
-    cand_title = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"])
-    cand_list = ft.Column([], spacing=2)
-    cand_box = ft.Container(
-        ft.Column([cand_title, cand_list], spacing=6), visible=False, padding=10, border_radius=8,
-        border=ft.border.all(2, PLATFORM_COLORS["spotify"]), bgcolor=theme["surface_bg"])
-
-    def hide_candidates():
-        cand_box.visible = False
-        cand_list.controls = []
-        _upd(cand_box)
-
-    def choose_candidate(url):
-        if _DL["running"]:
-            return
-        hide_candidates()
-        begin_download(url, "youtube", False)
-
-    def candidate_tile(c):
-        entry = c["entry"]
-        diff = "" if c["delta"] is None else ("misma duración" if c["delta"] == 0 else f"{c['delta']} s de diferencia")
-        channel = entry.get("channel") or entry.get("uploader") or "canal desconocido"
-        detail = " · ".join(p for p in (channel, fmt_time(entry.get("duration")) if entry.get("duration") else "", diff) if p)
-        if c["best"]:
-            detail = "Recomendada · " + detail
-        return ft.ListTile(
-            dense=True, on_click=lambda e, u=sm.watch_url(entry): choose_candidate(u),
-            leading=ft.Icon(ft.Icons.CHECK_CIRCLE if c["best"] else (ft.Icons.HELP_OUTLINE if c["good"] else ft.Icons.WARNING_AMBER),
-                            color=theme["ok"] if c["good"] else theme["warn"]),
-            title=ft.Text(entry.get("title", ""), size=13, color=theme["text_primary"], max_lines=2,
-                          overflow=ft.TextOverflow.ELLIPSIS,
-                          weight=ft.FontWeight.BOLD if c["best"] else ft.FontWeight.NORMAL),
-            subtitle=ft.Text(detail, size=11, color=theme["text_secondary"], max_lines=1,
-                             overflow=ft.TextOverflow.ELLIPSIS))
-
-    def show_candidates(info, ranked):
-        dur = f" ({fmt_time(info['duration'])})" if info.get("duration") else ""
-        head = f"Spotify: {info.get('artist', '')} — {info.get('title', '')}{dur}"
-        if any(c["best"] for c in ranked):
-            cand_title.value = head + ". Elige la versión que quieres descargar:"
-        else:
-            cand_title.value = head + ". Ninguna coincide con seguridad en duración: revisa antes de elegir."
-        cand_list.controls = [candidate_tile(c) for c in ranked]
-        cand_box.visible = True
-        _upd(cand_title, cand_list, cand_box)
-
-    def lookup_spotify(url):
-        if state.get("looking"):
-            return
-        state["looking"] = True
-        hide_candidates()
-        download_btn.disabled = True
-        set_progress(0, "Leyendo la canción de Spotify y buscando versiones en YouTube...", BLUE)
-        _upd(download_btn)
-
-        def run():
-            try:
-                info, ranked = sm.find_candidates(url)
-                if not state["alive"]:
-                    return
-                if not ranked:
-                    log("❌ No se encontró ninguna versión en YouTube.", theme["danger"])
-                    set_progress(0, "")
-                else:
-                    set_progress(0, "Elige una versión en la lista.")
-                    show_candidates(info, ranked)
-            except ValueError as ex:
-                log(f"❌ {ex}", theme["danger"])
-                set_progress(0, "")
-            except Exception as ex:
-                _log.warning("Falló la búsqueda de candidatos de Spotify", exc_info=True)
-                log(f"❌ Error: {ex}", theme["danger"])
-                set_progress(0, "")
-            finally:
-                state["looking"] = False
-                download_btn.disabled = False
-                _upd(download_btn)
-        threading.Thread(target=run, daemon=True).start()
-
-    def start_download(e=None):
-        if _DL["running"]:
-            return
-        url = (url_field.value or url_state["v"] or "").strip()
-        platform = detect_platform(url)
-        if not url or platform is None:
-            snack(page, "Introduce un enlace válido de YouTube, Spotify o SoundCloud.")
-            return
-        if platform == "spotify":
-            lookup_spotify(url)
-            return
-        hide_candidates()
-        begin_download(url, platform, full_playlist_sw.value)
-
-    download_btn.on_click = start_download
-    url_field.on_submit = start_download
+    downloader = downloads.DownloadsTab(page, theme, cfg, on_downloaded=after_download)
 
     # ============================================================ SELECTOR DE CARPETAS
     def on_picker_result(e: ft.FilePickerResultEvent):
@@ -562,11 +328,6 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ext = export_ctx["ext"]
             dest = e.path if e.path.lower().endswith("." + ext) else f"{e.path}.{ext}"
             do_export(export_ctx["fmt"], dest, export_ctx["tracks"])
-        elif pick["mode"] == "output":
-            cfg["output_dir"] = e.path
-            out_label.value = f"Guardando en: {e.path}"
-            _upd(out_label)
-            ds.save_data()
         elif pick["mode"] == "sync_dest":
             cfg["sync_dest_dir"] = e.path
             ds.save_data()
@@ -579,10 +340,6 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             scan_library()
 
     file_picker.on_result = on_picker_result
-
-    def pick_output(e):
-        pick["mode"] = "output"
-        file_picker.get_directory_path(dialog_title="Carpeta de salida")
 
     def pick_library(e):
         pick["mode"] = "library"
@@ -1164,11 +921,6 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         find_all=relocator.start_all if desktop else None, missing_count=missing_count)
 
     # ============================================================ MONTAJE DE VISTAS
-    downloads_tab = ft.Container(
-        content=ft.Column([url_box, platform_text, cand_box, full_playlist_sw, quality_dd, out_label, cookie_text,
-                           ffmpeg_text, ft.Row([download_btn, cancel_btn]), progress_bar, progress_text, log_box],
-                          spacing=10, scroll=ft.ScrollMode.AUTO), padding=15, expand=True)
-
     library_tab = ft.Container(
         content=ft.Column([
             ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=desktop),
@@ -1219,7 +971,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         indicator_color=theme["accent"], label_color=theme["accent"],
         unselected_label_color=theme["text_secondary"],
         tabs=[
-            ft.Tab(text="Descargas", icon=ft.Icons.CLOUD_DOWNLOAD, content=downloads_tab),
+            ft.Tab(text="Descargas", icon=ft.Icons.CLOUD_DOWNLOAD, content=downloader.container),
             ft.Tab(text="Biblioteca", icon=ft.Icons.LIBRARY_MUSIC, content=library_tab),
             ft.Tab(text="Tracklist", icon=ft.Icons.QUEUE_MUSIC, content=tracklist_tab),
             ft.Tab(text="Gig Sync", icon=ft.Icons.USB, content=gig.container),
@@ -1228,7 +980,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     if start_tab:
         show_tab(start_tab)                      # carga lo mismo que si se hubiera tocado esa pestaña
-    log("🎧 LaSelecta lista.", theme["text_secondary"])
+    downloader.log("🎧 LaSelecta lista.", theme["text_secondary"])
     refresh_playlist_dd()
     render_playlist()
     gig.refresh_playlists()
@@ -1236,6 +988,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     register_cleanup(page, lambda: state.update(alive=False))
     register_cleanup(page, gig.close)
     register_cleanup(page, relocator.close)
+    register_cleanup(page, downloader.close)
 
     return ft.View(
         route="/laselecta", bgcolor=theme["bg_main"], padding=0,

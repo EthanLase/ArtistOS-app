@@ -2,7 +2,7 @@
 
 - **Estado:** aceptada
 - **Fecha:** 2026-11-15
-- **Código relacionado:** `modules/spotify_match.py`, `modules/laselecta.py` (`lookup_spotify`, `show_candidates`), `modules/test_spotify_match.py`
+- **Código relacionado:** `modules/spotify_match.py`, `modules/downloads.py` (`_lookup_spotify`, `_show_candidates`; hasta el 2026-11-29 estaban en `modules/laselecta.py`), `modules/test_spotify_match.py`, `modules/test_downloads.py`
 
 ## Contexto
 

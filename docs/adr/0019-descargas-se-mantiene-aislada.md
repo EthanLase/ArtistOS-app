@@ -2,8 +2,8 @@
 
 - **Estado:** aceptada, **provisional** (se revisa antes de distribuir la app o hacer público el repositorio)
 - **Fecha:** 2026-11-27
-- **Código relacionado:** Descargas en `modules/laselecta.py`, `modules/spotify_match.py`,
-  [ADR 0009](0009-spotify-con-candidatos-de-youtube.md)
+- **Código relacionado:** `modules/downloads.py` (hasta el 2026-11-29, dentro de `modules/laselecta.py`),
+  `modules/spotify_match.py`, [ADR 0009](0009-spotify-con-candidatos-de-youtube.md)
 
 ## Contexto
 
@@ -48,3 +48,20 @@ El autor decidió enviar a **otra persona** un paquete de Windows de prueba (una
 publicar) **con Descargas tal como está**, para que probara la app en otro ordenador. Se le avisó antes de lo recogido
 en este documento. **No resuelve la revisión:** sigue pendiente antes de distribuir la app a más gente, publicar una
 descarga o hacer público el repositorio.
+
+## Anotación del 2026-11-29: ya está en su módulo propio (tarea 5)
+
+- `modules/downloads.py` (`DownloadsTab`) tiene la pestaña entera, también la búsqueda desde Spotify. Cuando una
+  descarga termina bien llama a la función `on_downloaded(carpeta)` que recibe. LaSelecta decide si reescanea.
+- **No importa nada de la biblioteca ni del resto de LaSelecta**, y `modules/test_downloads.py` lo comprueba también
+  de forma indirecta. `fmt_time`, que usan los dos lados, pasó a `ui_helpers`.
+- **Preparar la ruta de `ffmpeg` (`inject_tool_paths`) se queda en `laselecta.py`**, porque el análisis también podría
+  usarlo: si quedara en Descargas, quitar la pestaña podría afectar a la biblioteca. Quien monte la pestaña tiene que
+  llamarlo antes.
+- **Sus textos no se han pasado a claves de traducción:** se movieron sin cambiar ninguno. Se hará cuando se toquen.
+- Se quitó código al que nada llegaba (`_ANSI`, `pick_output` y su parte del selector de carpetas).
+- **Dos fallos anteriores se mantienen en este cambio**, vistos en el código y el historial, no en la app: «Cancelar»
+  aparece durante una descarga y no tiene ninguna acción, y no hay botón para elegir la carpeta de salida. En el
+  primer commit existían los dos; desde `1821b15` (v0.1.2) no.
+- **Para quitar Descargas** habría que borrar el módulo, `spotify_match.py` y sus pruebas, la pestaña y el aviso en
+  `laselecta.py` (cambia la numeración de las pestañas), y revisar `yt-dlp` en las dependencias y los paquetes.

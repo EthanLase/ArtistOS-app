@@ -39,6 +39,12 @@ def fmt_eur(value):
     return s.replace(",", "X").replace(".", ",").replace("X", ".") + " €"
 
 
+def fmt_time(seconds):
+    """Duración en minutos y segundos: 3:07."""
+    m, s = divmod(int(seconds or 0), 60)
+    return f"{m}:{s:02d}"
+
+
 # ----------------------------------------------------------------- widgets
 def snack(page: ft.Page, message):
     page.open(ft.SnackBar(ft.Text(message)))
