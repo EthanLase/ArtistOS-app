@@ -89,7 +89,7 @@ class Base(unittest.TestCase):
             mock.patch.object(downloads, "_spawn", lambda fn: fn() if self.run_now else self.jobs.append(fn)),
             mock.patch.object(downloads.shutil, "which", lambda name: "ffmpeg" if self.ffmpeg else None),
             mock.patch.object(downloads, "cookie_file", lambda: self.cookies),
-            mock.patch.dict(downloads._DL, {"running": False, "cancel": False, "viewer": None}),
+            mock.patch.dict(downloads._DL, {"running": False, "cancel": False, "viewer": None, "progress": None}),
         ]
         for patch in patches:
             patch.start()
@@ -455,7 +455,7 @@ CANCELLED = "⏹ Descarga cancelada."
 
 class CancelTests(Base):
     def assert_cancelled(self, tab):
-        self.assertEqual(self.lines(tab)[0], CANCELLED)
+        self.assertIn(CANCELLED, self.lines(tab))
         self.assertEqual(tab._progress_text.value, "⏹ Cancelado")
         self.assertEqual(tab._progress_bar.value, 0)
         self.assert_idle(tab)
@@ -534,7 +534,8 @@ class CancelTests(Base):
         self.start(tab, SOUNDCLOUD)
         self.assertEqual(self.files(), ["uno.mp3"])
         self.assertEqual(self.done, [self.out])
-        self.assertEqual(self.lines(tab), [CANCELLED, "Se conserva 1 canción que ya había terminado."])
+        self.assertEqual(self.lines(tab),
+                         ["✓ uno", CANCELLED, "Se conserva 1 canción que ya había terminado."])
         self.assert_cancelled(tab)
 
     def test_a_file_that_cannot_be_removed_is_named(self):
@@ -657,7 +658,7 @@ class ComingBackTests(Base):
     def test_the_new_view_says_there_is_a_download_and_can_cancel_it(self):
         self.script = lambda opts: self.song(opts, "tema")
         old, new = self.leave_and_come_back()
-        self.assertEqual(new._progress_text.value, "Hay una descarga en curso.")
+        self.assertEqual((new._progress_text.value, new._progress_bar.value), ("Consultando el enlace…", None))
         self.assertTrue(new._download_btn.disabled)
         self.assertTrue(new._cancel_btn.visible)
         self.assertFalse(new._cancel_btn.disabled)
@@ -698,6 +699,136 @@ class ComingBackTests(Base):
         self.assertFalse(tab._cancel_btn.visible)
         self.assertEqual(tab._progress_text.value, "")
         self.assertIsNone(downloads._DL["viewer"])
+
+
+# ---------------------------------------------------------------- avance
+CHECKING = "Consultando el enlace…"
+NEXT = "Preparando la siguiente canción…"
+
+
+class ProgressTests(Base):
+    def watch(self, tab):
+        """Lo que va enseñando la pestaña: (barra, texto) en cada refresco."""
+        seen, real = [], tab._set_progress
+
+        def record(frac, text=None, color=None):
+            real(frac, text, color)
+            seen.append((tab._progress_bar.value, tab._progress_text.value))
+
+        tab._set_progress = record
+        return seen
+
+    def download(self, *steps):
+        """Una descarga en la que yt-dlp da estos avisos. Devuelve lo que se ve entre el principio y el final."""
+        def script(opts):
+            for kind, data in steps:
+                if kind == "bytes":
+                    opts["progress_hooks"][0]({"status": "downloading", **data})
+                elif kind == "downloaded":
+                    opts["progress_hooks"][0]({"status": "finished", **data})
+                else:
+                    step, status = kind
+                    opts["postprocessor_hooks"][0](
+                        {"postprocessor": step, "status": status, "info_dict": dict(data)})
+
+        self.script = script
+        tab = self.tab()
+        seen = self.watch(tab)
+        self.start(tab, YOUTUBE)
+        self.assertEqual((seen[0], seen[-1]), ((None, CHECKING), (1.0, "✔ Completado")))
+        return tab, seen[1:-1]
+
+    def part(self, done, total=None, estimate=None, **info):
+        info.setdefault("title", "Tema")
+        return "bytes", {"downloaded_bytes": done, "total_bytes": total, "total_bytes_estimate": estimate,
+                         "info_dict": info, "filename": os.path.join(self.out, "archivo.webm")}
+
+    def test_before_yt_dlp_answers_the_bar_moves_and_says_what_it_is_doing(self):
+        self.run_now = False
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual((tab._progress_bar.value, tab._progress_text.value), (None, CHECKING))
+
+    def test_the_percentage_of_the_song(self):
+        _tab, seen = self.download(self.part(450, 1000), self.part(999, 1000), self.part(1000, 1000))
+        self.assertEqual(seen, [(0.45, "Tema — 45 %"), (0.99, "Tema — 99 %"), (1.0, "Tema — 100 %")])
+
+    def test_an_estimated_size_also_works_and_never_passes_100(self):
+        _tab, seen = self.download(self.part(250, estimate=1000.0), self.part(1300, estimate=1000.0))
+        self.assertEqual(seen, [(0.25, "Tema — 25 %"), (1.0, "Tema — 100 %")])
+
+    def test_without_a_size_it_shows_what_has_arrived(self):
+        _tab, seen = self.download(self.part(3_355_443), self.part(None))
+        self.assertEqual(seen, [(None, "Tema — 3,2 MB"), (None, "Tema — 0,0 MB")])
+
+    def test_in_a_list_it_says_which_song(self):
+        _tab, seen = self.download(self.part(1, 2, playlist_autonumber=3, n_entries=12, playlist_index=7))
+        self.assertEqual(seen, [(0.5, "3 de 12 · Tema — 50 %")])
+
+    def test_without_a_title_it_uses_the_file_name(self):
+        _tab, seen = self.download(self.part(1, 2, title=None))
+        self.assertEqual(seen, [(0.5, "archivo — 50 %")])
+
+    def test_it_only_refreshes_when_what_is_shown_changes(self):
+        _tab, seen = self.download(*[self.part(done, 100_000) for done in range(1000, 3000, 10)])
+        self.assertEqual(seen, [(0.01, "Tema — 1 %"), (0.02, "Tema — 2 %")])
+
+    def test_the_end_of_the_transfer_alone_changes_nothing(self):
+        _tab, seen = self.download(("downloaded", {"filename": "x.webm", "downloaded_bytes": 5}))
+        self.assertEqual(seen, [])
+
+    def test_converting_and_the_finished_song(self):
+        info = {"title": "Tema", "filepath": "tema.webm"}
+        tab, seen = self.download((("ExtractAudio", "started"), info), (("ExtractAudio", "finished"), info),
+                                  (("MoveFiles", "started"), info), (("MoveFiles", "finished"), info))
+        self.assertEqual(seen, [(None, "Tema — Convirtiendo a MP3…")])
+        self.assertEqual(self.lines(tab), ["✓ Tema", "✨ Descarga completada con éxito.\n"])
+
+    def test_between_the_songs_of_a_list_it_says_it_is_preparing_the_next_one(self):
+        first = {"title": "Uno", "filepath": "uno.mp3", "playlist_autonumber": 1, "n_entries": 2}
+        last = {"title": "Dos", "filepath": "dos.mp3", "playlist_autonumber": 2, "n_entries": 2}
+        tab, seen = self.download((("MoveFiles", "finished"), first), (("ExtractAudio", "started"), last),
+                                  (("MoveFiles", "finished"), last))
+        self.assertEqual(seen, [(None, NEXT), (None, "2 de 2 · Dos — Convirtiendo a MP3…")])
+        self.assertEqual(self.lines(tab)[:2], ["✓ Uno", "✓ Dos"])
+
+    def test_progress_does_not_replace_the_cancelling_notice(self):
+        seen = []
+
+        def script(opts):
+            self.press_cancel()
+            self.current._report(0.5, "Tema — 50 %")
+            seen.append(self.current._progress_text.value)
+            opts["match_filter"]({}, incomplete=True)
+
+        self.script = script
+        self.start(self.tab(), YOUTUBE)
+        self.assertEqual(seen, ["Cancelando…"])
+
+    def test_a_new_view_shows_where_it_is_and_keeps_following(self):
+        self.run_now = False
+        old = self.tab()
+        self.start(old, YOUTUBE)
+        old._report(0.4, "Tema — 40 %")
+        old.close()
+        new = self.tab()
+        new.attach()
+        self.assertEqual((new._progress_bar.value, new._progress_text.value), (0.4, "Tema — 40 %"))
+        old._report(0.6, "Tema — 60 %")                  # el hilo sigue siendo el de la primera vista
+        old._report_finished("Tema")
+        self.assertEqual((new._progress_bar.value, new._progress_text.value), (0.6, "Tema — 60 %"))
+        self.assertEqual(old._progress_text.value, "Tema — 40 %")
+        self.assertEqual((self.lines(new), self.lines(old)), (["✓ Tema"], []))
+
+    def test_a_failure_stops_the_bar(self):
+        self.failure = RuntimeError("fallo inventado")
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual((tab._progress_bar.value, tab._progress_text.value), (0, ""))
+
+    def test_nothing_is_left_over_for_the_next_download(self):
+        self.download(self.part(450, 1000))
+        self.assertIsNone(downloads._DL["progress"])
 
 
 # ---------------------------------------------------------------- carpeta de salida

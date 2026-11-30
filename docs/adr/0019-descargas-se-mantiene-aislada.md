@@ -143,3 +143,27 @@ consta que el aviso se haya visto en la app** con YouTube real.
 
 **Límites:** no detecta una lista reconocida que devuelva menos vídeos de los que tiene. Si una versión futura de
 `yt-dlp` dejara de poner `playlist_id`, se rechazarían listas buenas, con el aviso a la vista.
+
+## Anotación del 2026-11-30: la descarga vuelve a enseñar cómo va
+
+Al probar el cambio anterior, el autor comentó que la pestaña se quedaba en «Iniciando...» hasta el final y parecía
+colgada aunque trabajaba. El primer commit enseñaba el título, el porcentaje y la conversión; desde `1821b15` (v0.1.2)
+no, igual que pasó con «Cancelar» y la carpeta. Recuperarlo no cuenta como función nueva.
+
+**Qué se ve** (aprobado por el autor):
+
+- «Consultando el enlace…» mientras no llegan datos; después, el porcentaje de la canción actual o, sin tamaño
+  conocido, los MB descargados; y «Convirtiendo a MP3…».
+- En una lista, «3 de 12» delante del título y «Preparando la siguiente canción…» entre dos. Este último texto se
+  añadió al implementarlo: sin él seguiría puesto «Convirtiendo» mientras se consulta la siguiente.
+- La barra se mueve sin porcentaje cuando no se sabe cuánto falta. Durante la conversión no hay porcentaje.
+- Cada canción terminada se anota en el registro. Una vista nueva enseña por dónde va la descarga.
+
+**Descartado que la barra recorra toda la lista:** no se sabe cuánto ocupa cada canción, así que sería menos fiel.
+
+La pantalla solo se refresca cuando cambia lo que se ve, porque `yt-dlp` avisa muy seguido.
+
+**Comprobado** con el `downloads.py` de la app, `yt-dlp` 2026.10.26 y `ffmpeg` en Windows contra un servidor en
+`127.0.0.1` con audio generado: una canción con tamaño, otra sin él y una lista de tres (sin YouTube ni SoundCloud).
+**Sin probar** en la app. **Límite:** si quien descarga es el propio `ffmpeg`, no llegan datos y solo se ve la barra
+en movimiento.
