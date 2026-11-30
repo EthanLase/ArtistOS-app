@@ -2,14 +2,18 @@
 Pestaña «Descargas» de LaSelecta: YouTube y SoundCloud con yt-dlp (ADR 0019).
 
 Va aparte a propósito: no importa nada de la biblioteca ni del resto de LaSelecta (hay una prueba que lo
-comprueba), para que quitarla sea un cambio pequeño. Cuando una descarga termina bien llama a
-on_downloaded(carpeta); quien la monta decide qué hacer con eso.
+comprueba), para que quitarla sea un cambio pequeño. Cuando una descarga termina bien, o deja alguna
+canción terminada, llama a on_downloaded(carpeta); quien la monta decide qué hacer con eso.
 
 Cancelar: yt-dlp se detiene cuando uno de sus avisos lanza DownloadCancelled. No avisa mientras ffmpeg
 trabaja, así que la cancelación espera a que acabe, y después se quita lo de la canción a medias (_Created).
 
 Lista completa: si yt-dlp no reconoce la lista de un enlace, sigue solo con su vídeo y acaba sin error. Se
 detiene antes de descargarlo y se explica; para tener solo el vídeo hay que desactivar la lista completa.
+
+Fallos: con «ignoreerrors» una canción que falla no corta la lista. yt-dlp entonces no lanza nada: da cada
+error a su «logger» (_YtErrors) y sigue, así que «Completado» solo se dice si no ha llegado ninguno. Tras
+MAX_FAILURES_IN_A_ROW seguidos se detiene.
 
 Un enlace de Spotify no se descarga: se buscan versiones en YouTube y elige el usuario (spotify_match,
 ADR 0009).
@@ -33,6 +37,8 @@ _log = applog.get_logger("downloads")
 
 PLATFORM_COLORS = {"youtube": "#ff0000", "spotify": "#1db954", "soundcloud": "#ff5500"}
 BLUE = "#1f6aa5"
+MAX_FAILURES_IN_A_ROW = 5                        # sin red, verificación de la web, disco lleno…
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")             # los colores de consola
 
 # De toda la app: una descarga sigue aunque se salga de LaSelecta. «viewer» es la pestaña que enseña
 # cómo va y cómo acaba: la que la empezó o la que se ha abierto después. «progress» es lo último que se
@@ -94,6 +100,29 @@ def progress_of(d):
     return None, i18n.t("downloads.size", song=name, size=size)
 
 
+def clean_reason(text):
+    """El motivo de un fallo en una línea, sin colores de consola ni el prefijo «ERROR:»."""
+    return " ".join(_ANSI.sub("", text).strip().removeprefix("ERROR:").split())
+
+
+class _YtErrors:
+    """El «logger» de yt-dlp: solo interesan sus errores."""
+
+    def __init__(self, on_error):
+        self._on_error = on_error
+
+    def debug(self, message):
+        pass
+
+    def warning(self, message):                   # como con «no_warnings»: no se enseñan
+        pass
+
+    def error(self, message):
+        # Aquí llega todo lo que iría a la salida de errores; solo los fallos empiezan por «ERROR:».
+        if _ANSI.sub("", message).strip().startswith("ERROR:"):
+            self._on_error(clean_reason(message))
+
+
 def cookie_file():
     for d in (ds.BASE_DIR, ds.APP_DIR):
         p = os.path.join(d, "cookies.txt")
@@ -119,8 +148,12 @@ class _Created:
                      == os.path.normcase(os.path.abspath(self._folder))):
             self._names.add(os.path.basename(path))
 
-    def item_finished(self):
+    def forget(self):
+        """Lo de la canción en curso deja de contar como a medias."""
         self._names.clear()
+
+    def item_finished(self):
+        self.forget()
         self.finished += 1
 
     def _leftovers(self):
@@ -161,9 +194,9 @@ class _Created:
 class DownloadsTab:
     """La pestaña. `cfg` es la configuración de LaSelecta: aquí se usan «output_dir» y «quality».
 
-    `on_downloaded(carpeta)` se llama, desde el hilo de la descarga, cuando termina bien, o al cancelarla si
-    alguna canción ya había terminado. `pick_folder(título, al_elegir)` abre el selector de carpetas; sin él no
-    hay botón para cambiar la carpeta de salida.
+    `on_downloaded(carpeta)` se llama, desde el hilo de la descarga, cuando termina bien, o si alguna
+    canción ha terminado aunque después haya fallos o se cancele. `pick_folder(título, al_elegir)` abre el
+    selector de carpetas; sin él no hay botón para cambiar la carpeta de salida.
     Si ffmpeg no está en el PATH del sistema, quien monta la pestaña tiene que haberlo añadido antes.
     """
 
@@ -331,8 +364,11 @@ class DownloadsTab:
         _spawn(lambda: self._download(url, platform, out_dir, quality, full_playlist))
 
     def _download(self, url, platform, out_dir, quality, full_playlist):
-        result, error, created = "error", None, None
+        result, created = "failed", None
         single_video = False                              # se pidió la lista y solo ha llegado un vídeo
+        failures = []                                     # las líneas de lo que ha fallado
+        entry = None                                      # canción de lista en curso: (nombre, posición, total)
+        in_a_row, stopped = 0, False
         try:
             import yt_dlp
             created = _Created(out_dir)
@@ -343,8 +379,11 @@ class DownloadsTab:
                     raise yt_dlp.utils.DownloadCancelled("Cancelado por el usuario")
 
             def on_entry(info, *, incomplete=False):      # antes de descargar cada canción
-                nonlocal single_video
+                nonlocal single_video, entry
                 stop_if_cancelled()
+                position = info.get("playlist_autonumber")
+                if position:                              # por si falla, se apunta cuál es
+                    entry = (song_name(info, info.get("id")), position, info.get("n_entries"))
                 # Solo vale la llamada de justo antes de descargar (incomplete=False): en las anteriores,
                 # yt-dlp pasa sin «playlist_id» hasta los vídeos de una lista que ha reconocido.
                 if wants_list and incomplete is False and not info.get("playlist_id"):
@@ -358,6 +397,7 @@ class DownloadsTab:
                     self._report(*progress_of(d))
 
             def on_postprocessor(d):
+                nonlocal entry, in_a_row
                 info = d.get("info_dict") or {}
                 path = info.get("filepath")
                 created.add(path)
@@ -368,10 +408,28 @@ class DownloadsTab:
                     self._report(None, i18n.t("downloads.converting", song=song_name(info, path)))
                 elif step == ("MoveFiles", "finished"):   # el último paso: esta canción ya está entera
                     created.item_finished()
+                    entry, in_a_row = None, 0
                     self._report_finished(title_of(info, path))
                     if (info.get("playlist_autonumber") or 0) < (info.get("n_entries") or 0):
                         self._report(None, i18n.t("downloads.next_song"))
                 stop_if_cancelled()
+
+            def on_error(reason):
+                nonlocal entry, in_a_row, stopped
+                stop_if_cancelled()                       # un error tras pulsar «Cancelar» no es un fallo
+                _log.warning("Falló una descarga: %s", reason)
+                name, position, total = entry or (None, 0, None)
+                entry = None                              # el siguiente fallo puede llegar sin aviso previo
+                created.forget()                          # lo que deje se queda, aunque luego se cancele
+                failures.append(self._report_failure(name, reason))
+                in_a_row += 1
+                if total and position >= total:           # era la última: no queda nada
+                    return
+                if in_a_row >= MAX_FAILURES_IN_A_ROW:
+                    stopped = True
+                    raise yt_dlp.utils.DownloadCancelled("Demasiados fallos seguidos")
+                if total:
+                    self._report(None, i18n.t("downloads.next_song"))
 
             convert = shutil.which("ffmpeg") is not None
             cookies = cookie_file() if platform == "youtube" else ""
@@ -382,6 +440,8 @@ class DownloadsTab:
                 "noplaylist": noplaylist, "outtmpl": outtmpl, "quiet": True, "no_warnings": True,
                 "match_filter": on_entry, "progress_hooks": [on_progress],
                 "postprocessor_hooks": [on_postprocessor],
+                # «only_download»: con True, una canción que falla al convertirse se daría por terminada.
+                "ignoreerrors": "only_download", "logger": _YtErrors(on_error),
             }
             if convert:
                 opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
@@ -391,7 +451,7 @@ class DownloadsTab:
             stop_if_cancelled()
             with yt_dlp.YoutubeDL(opts) as ydl:
                 ydl.download([url])
-            result = "ok"
+            result = "failed" if failures else "ok"
         except Exception as ex:
             if _DL["cancel"]:
                 result = "cancel"
@@ -399,13 +459,13 @@ class DownloadsTab:
             elif single_video:
                 result = "single_video"
                 _log.warning("Se pidió una lista y yt-dlp solo ha dado un vídeo: no se descarga")
-            else:
+            elif not stopped:
                 _log.warning("Falló la descarga", exc_info=True)
-                error = f"❌ Error: {ex}"
+                failures.append(self._report_failure(None, clean_reason(str(ex))))
         finally:
-            self._end(result, error, created, out_dir)
+            self._end(result, failures, stopped, created, out_dir)
 
-    def _end(self, result, error, created, out_dir):
+    def _end(self, result, failures, stopped, created, out_dir):
         kept, stuck = created.finished if created else 0, []
         try:
             # Se limpia antes de soltar la descarga: mientras tanto no puede empezar otra.
@@ -415,8 +475,8 @@ class DownloadsTab:
             with _DL_LOCK:
                 viewer = _DL["viewer"] or self
                 _DL.update(running=False, cancel=False, viewer=None, progress=None)
-                viewer._show_end(result, error, kept, stuck)
-        if result == "ok" or (result == "cancel" and kept):
+                viewer._show_end(result, failures, stopped, kept, stuck)
+        if result == "ok" or kept:
             viewer._on_downloaded(out_dir)
 
     # ---------------------------------------------------------------- avance (desde el hilo de la descarga)
@@ -432,13 +492,21 @@ class DownloadsTab:
         with _DL_LOCK:
             (_DL["viewer"] or self).log(i18n.t("downloads.song_done", title=title))
 
-    def _show_end(self, result, error, kept, stuck):
-        if error:
-            self.log(error, self._theme["danger"])
+    def _report_failure(self, song, reason):
+        """Anota el fallo en el registro y devuelve la línea."""
+        line = (i18n.t("downloads.failed_song", song=song, reason=reason) if song
+                else i18n.t("downloads.failed_other", reason=reason))
+        with _DL_LOCK:
+            (_DL["viewer"] or self).log(line, self._theme["danger"])
+        return line
+
+    def _show_end(self, result, failures, stopped, kept, stuck):
         self._set_running(False)
         if result == "ok":
             self._set_progress(1.0, "✔ Completado", self._theme["ok"])
             self.log("✨ Descarga completada con éxito.\n")
+        elif result == "failed":
+            self._show_failed(failures, stopped, kept)
         elif result == "single_video":
             self._set_progress(0, i18n.t("downloads.single_video_status"))
             self.log(i18n.t("downloads.single_video"), self._theme["warn"])
@@ -451,8 +519,23 @@ class DownloadsTab:
                 self.log(i18n.t("downloads.not_checked"), self._theme["danger"])
             for name in stuck or []:
                 self.log(i18n.t("downloads.not_removed", name=name), self._theme["danger"])
-        else:                                     # que la barra no se quede en movimiento
-            self._set_progress(0, "")
+
+    def _show_failed(self, failures, stopped, kept):
+        """Algo ha fallado, así que nunca «Completado». Cada fallo ya está en el registro."""
+        if stopped:
+            self.log(i18n.t("downloads.stopped", max=MAX_FAILURES_IN_A_ROW), self._theme["warn"])
+        if kept:                                  # en una lista larga se pierden de vista: se repiten
+            self.log(i18n.t("downloads.done_count", n=kept), self._theme["warn"])
+            self.log(i18n.t("downloads.what_failed", count=len(failures)), self._theme["danger"])
+            for line in failures:
+                self.log(line, self._theme["danger"])
+        if stopped:
+            status = i18n.t("downloads.stopped_status", max=MAX_FAILURES_IN_A_ROW)
+        elif kept:
+            status = i18n.t("downloads.partial_status", n=len(failures))
+        else:
+            status = i18n.t("downloads.nothing_status")
+        self._set_progress(1.0 if kept else 0, status, self._theme["warn" if kept else "danger"])
 
     # ---------------------------------------------------------------- cancelar
     def _cancel(self, e=None):

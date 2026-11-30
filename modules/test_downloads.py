@@ -43,7 +43,7 @@ class Cancelled(Exception):
     """Como yt_dlp.utils.DownloadCancelled."""
 
 
-HOOKS = ("match_filter", "progress_hooks", "postprocessor_hooks")
+HOOKS = ("match_filter", "progress_hooks", "postprocessor_hooks", "logger")
 
 
 def without_hooks(options):
@@ -220,7 +220,8 @@ class DownloadTests(Base):
         self.start(self.tab(), YOUTUBE)
         self.assertEqual([without_hooks(o) for o in self.options], [{
             "format": "bestaudio[ext=m4a]/bestaudio/best", "noplaylist": True,
-            "outtmpl": os.path.join(self.out, "%(title)s.%(ext)s"), "quiet": True, "no_warnings": True}])
+            "outtmpl": os.path.join(self.out, "%(title)s.%(ext)s"), "quiet": True, "no_warnings": True,
+            "ignoreerrors": "only_download"}])
         self.assertTrue(set(HOOKS) <= set(self.options[0]))
 
     def test_options_with_ffmpeg_use_the_chosen_quality(self):
@@ -679,7 +680,7 @@ class ComingBackTests(Base):
         self.failure = RuntimeError("fallo inventado")
         _old, new = self.leave_and_come_back()
         self.jobs.pop()()
-        self.assertEqual((new._progress_text.value, self.lines(new)), ("", ["❌ Error: fallo inventado"]))
+        self.assertEqual((new._progress_text.value, self.lines(new)), (NOTHING, ["❌ Error: fallo inventado"]))
         self.assert_idle(new)
 
     def test_coming_back_while_it_is_cancelling(self):
@@ -824,11 +825,233 @@ class ProgressTests(Base):
         self.failure = RuntimeError("fallo inventado")
         tab = self.tab()
         self.start(tab, YOUTUBE)
-        self.assertEqual((tab._progress_bar.value, tab._progress_text.value), (0, ""))
+        self.assertEqual((tab._progress_bar.value, tab._progress_text.value), (0, NOTHING))
 
     def test_nothing_is_left_over_for_the_next_download(self):
         self.download(self.part(450, 1000))
         self.assertIsNone(downloads._DL["progress"])
+
+
+# ---------------------------------------------------------------- fallos
+NOTHING = "❌ No se ha descargado nada"
+STOPPED_STATUS = "⚠ Detenido tras 5 fallos seguidos"
+STOPPED = ("Se ha detenido tras 5 fallos seguidos, sin intentar lo que quedaba. Puede ser algo común a todo (la "
+           "conexión, una verificación de la web o el disco lleno) o varios vídeos no disponibles seguidos.")
+RED = "\x1b[0;31mERROR:\x1b[0m "                  # como llega de yt-dlp cuando la consola admite colores
+
+
+class FailureTests(Base):
+    """yt-dlp con «ignoreerrors» no lanza nada: da cada error al «logger» y sigue (visto el 2026-11-30)."""
+
+    def entry(self, opts, index, total, title=None, **info):
+        """El aviso de antes de consultar una canción de una lista."""
+        data = {"id": f"id{index}", "title": title or f"tema{index}", "playlist_id": "PL1",
+                "playlist_autonumber": index, "n_entries": total, **info}
+        opts["match_filter"](data, incomplete=True)
+
+    def error(self, opts, reason="Private video"):
+        opts["logger"].error(RED + reason)
+
+    def finish(self, opts, name):
+        self.touch(name + ".mp3")
+        opts["postprocessor_hooks"][0]({"postprocessor": "MoveFiles", "status": "finished",
+                                        "info_dict": {"title": name, "filepath": name + ".mp3"}})
+
+    def run_list(self, results, url=SOUNDCLOUD):
+        """Una lista en la que cada canción termina (True) o falla (False)."""
+        self.reached = []
+
+        def script(opts):
+            for index, ok in enumerate(results, 1):
+                self.entry(opts, index, len(results))
+                self.reached.append(index)
+                if ok:
+                    self.finish(opts, f"tema{index}")
+                else:
+                    self.error(opts)
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, url)
+        self.assert_idle(tab)
+        return tab
+
+    def status(self, tab):
+        return tab._progress_bar.value, tab._progress_text.value
+
+    def test_a_failed_song_does_not_cut_the_list(self):
+        tab = self.run_list([True, False, True])
+        failed = "✗ 2 de 3 · tema2: Private video"
+        self.assertEqual(self.files(), ["tema1.mp3", "tema3.mp3"])
+        self.assertEqual(self.lines(tab), ["✓ tema1", failed, "✓ tema3", "Se han descargado 2 canciones.",
+                                           "Lo que ha fallado (1):", failed])
+        self.assertEqual(self.status(tab), (1.0, "⚠ Terminado con 1 fallo"))
+        self.assertEqual(self.done, [self.out])
+
+    def test_several_failures_are_counted_and_repeated_at_the_end(self):
+        tab = self.run_list([False, True, False])
+        self.assertEqual(self.status(tab), (1.0, "⚠ Terminado con 2 fallos"))
+        self.assertEqual(self.lines(tab)[-4:], ["Se ha descargado 1 canción.", "Lo que ha fallado (2):",
+                                                "✗ 1 de 3 · tema1: Private video",
+                                                "✗ 3 de 3 · tema3: Private video"])
+
+    def test_an_error_without_any_song_is_never_shown_as_completed(self):
+        self.script = lambda opts: self.error(opts, "[youtube] abc: Private video")
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.lines(tab), ["❌ Error: [youtube] abc: Private video"])
+        self.assertEqual(self.status(tab), (0, NOTHING))
+        self.assertEqual(self.done, [])
+        self.assert_idle(tab)
+
+    def test_what_yt_dlp_sends_as_error_but_is_not_one_is_ignored(self):
+        def script(opts):
+            for message in ("\r", "", "Deprecated Feature: algo", "[debug] traza"):
+                opts["logger"].error(message)
+            opts["logger"].warning("un aviso")
+            opts["logger"].debug("[download]  50%")
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.lines(tab), ["✨ Descarga completada con éxito.\n"])
+        self.assertEqual(self.status(tab), (1.0, "✔ Completado"))
+
+    def test_a_reason_in_several_lines_is_shown_in_one(self):
+        self.script = lambda opts: opts["logger"].error("ERROR:  primera\n  segunda ")
+        tab = self.tab()
+        self.start(tab, YOUTUBE)
+        self.assertEqual(self.lines(tab), ["❌ Error: primera segunda"])
+
+    def test_five_failures_in_a_row_stop_the_list(self):
+        tab = self.run_list([False] * 8)
+        self.assertEqual(self.reached, [1, 2, 3, 4, 5])
+        self.assertEqual(self.lines(tab)[-2:], ["✗ 5 de 8 · tema5: Private video", STOPPED])
+        self.assertEqual(len(self.lines(tab)), 6)
+        self.assertEqual(self.status(tab), (0, STOPPED_STATUS))
+        self.assertEqual(self.done, [])
+
+    def test_stopping_after_some_songs_keeps_and_announces_them(self):
+        tab = self.run_list([True] + [False] * 5 + [True])
+        self.assertEqual((self.files(), self.done), (["tema1.mp3"], [self.out]))
+        self.assertEqual(self.status(tab), (1.0, STOPPED_STATUS))
+        self.assertIn(STOPPED, self.lines(tab))
+        self.assertIn("Lo que ha fallado (5):", self.lines(tab))
+
+    def test_a_finished_song_restarts_the_count(self):
+        tab = self.run_list([False] * 4 + [True] + [False] * 4)
+        self.assertEqual(len(self.reached), 9)
+        self.assertNotIn(STOPPED, self.lines(tab))
+        self.assertEqual(self.status(tab), (1.0, "⚠ Terminado con 8 fallos"))
+
+    def test_if_the_fifth_failure_is_the_last_song_nothing_was_left_to_stop(self):
+        tab = self.run_list([False] * 5)
+        self.assertNotIn(STOPPED, self.lines(tab))
+        self.assertEqual(self.status(tab), (0, NOTHING))
+
+    def test_without_knowing_the_songs_five_failures_also_stop(self):
+        reached = []
+
+        def script(opts):
+            for index in range(8):
+                reached.append(index)
+                self.error(opts, "sin datos")
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(len(reached), 5)
+        self.assertEqual(self.lines(tab), ["❌ Error: sin datos"] * 5 + [STOPPED])
+
+    def test_a_failure_is_not_given_the_name_of_an_earlier_song(self):
+        def script(opts):
+            self.entry(opts, 1, 3)
+            self.finish(opts, "tema1")
+            self.error(opts, "sin aviso previo")         # de la segunda no ha habido aviso
+            self.entry(opts, 3, 3)
+            self.error(opts, "otro")
+            self.error(opts, "uno más")
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(self.lines(tab)[:4], ["✓ tema1", "❌ Error: sin aviso previo",
+                                               "✗ 3 de 3 · tema3: otro", "❌ Error: uno más"])
+
+    def test_without_a_title_the_failure_is_named_by_its_id(self):
+        def script(opts):
+            opts["match_filter"]({"id": "abc123", "playlist_autonumber": 2, "n_entries": 4}, incomplete=True)
+            self.error(opts)
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(self.lines(tab), ["✗ 2 de 4 · abc123: Private video"])
+
+    def test_after_a_failed_song_it_says_it_is_preparing_the_next_one(self):
+        seen = []
+
+        def script(opts):
+            self.entry(opts, 1, 2)
+            self.error(opts)
+            seen.append((self.current._progress_bar.value, self.current._progress_text.value))
+
+        self.script = script
+        self.start(self.tab(), SOUNDCLOUD)
+        self.assertEqual(seen, [(None, "Preparando la siguiente canción…")])
+
+    def test_an_unexpected_exception_after_some_songs_still_announces_them(self):
+        def script(opts):
+            self.finish(opts, "tema1")
+
+        self.script, self.failure = script, RuntimeError("fallo inventado")
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(self.done, [self.out])
+        self.assertEqual(self.status(tab), (1.0, "⚠ Terminado con 1 fallo"))
+        self.assertEqual(self.lines(tab)[-1], "❌ Error: fallo inventado")
+
+    def test_an_error_that_arrives_after_pressing_cancel_counts_as_cancelled(self):
+        def script(opts):
+            self.press_cancel()
+            self.error(opts, "la red se ha cortado")
+            self.fail("la lista no se ha detenido")
+
+        self.script = script
+        tab = self.tab()
+        self.start(tab, SOUNDCLOUD)
+        self.assertEqual(self.lines(tab), ["⏹ Descarga cancelada."])
+
+    def test_cancelling_later_does_not_remove_what_a_failed_song_left(self):
+        def script(opts):
+            self.entry(opts, 1, 2)
+            self.touch("tema1.webm.part")
+            opts["progress_hooks"][0]({"status": "downloading",
+                                       "filename": os.path.join(self.out, "tema1.webm")})
+            self.error(opts, "conexión cortada")
+            self.song(opts, "tema2", press="downloading")
+
+        self.script = script
+        self.start(self.tab(), SOUNDCLOUD)
+        self.assertEqual(self.files(), ["tema1.webm.part"])
+
+    def test_a_new_view_gets_the_failures_and_the_summary(self):
+        def script(opts):
+            self.entry(opts, 1, 2)
+            self.error(opts)
+            self.entry(opts, 2, 2)
+            self.finish(opts, "tema2")
+
+        self.script, self.run_now = script, False
+        old = self.tab()
+        self.start(old, SOUNDCLOUD)
+        old.close()
+        new = self.tab()
+        new.attach()
+        self.jobs.pop()()
+        self.assertEqual(self.lines(old), [])
+        self.assertEqual(self.lines(new)[0], "✗ 1 de 2 · tema1: Private video")
+        self.assertEqual(new._progress_text.value, "⚠ Terminado con 1 fallo")
 
 
 # ---------------------------------------------------------------- carpeta de salida
