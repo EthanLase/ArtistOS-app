@@ -126,7 +126,7 @@ class AnalysisTests(unittest.TestCase):
     def build(self):
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         tabs = view.controls[0].content
-        lib_col = tabs.tabs[1].content.content          # Column de la pestaña Biblioteca
+        lib_col = tabs.tabs[la.TAB_LIBRARY].content.content          # Column de la pestaña Biblioteca
         self.col = lib_col.controls
         self.count_text, self.analysis_text, self.analysis_bar = self.col[3], self.col[4], self.col[5]
         BUTTONS["Refrescar"].on_click(None)
@@ -293,7 +293,7 @@ class SpotifyDownloadTests(unittest.TestCase):
         self._find = self.sm.find_candidates
         self.sm.find_candidates = lambda url: (self.INFO, self.sm.rank_candidates(self.INFO, self.ENTRIES))
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
-        col = view.controls[0].content.tabs[0].content.content.controls
+        col = view.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls
         self.url_field = col[0].content
         self.cand_box = col[2]
         self.cand_list = self.cand_box.content.controls[1]
@@ -395,8 +395,10 @@ class DownloadWiringTests(unittest.TestCase):
         ds.get_data()["laselecta"] = {"output_dir": self.out, "library_dir": library}
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         tabs = view.controls[0].content.tabs
-        downloads_col = tabs[0].content.content.controls
-        count_text = tabs[1].content.content.controls[3]
+        downloads_col = tabs[la.TAB_DOWNLOADS].content.content.controls
+        count_text = tabs[la.TAB_LIBRARY].content.content.controls[3]
+        # La biblioteca se escanea al abrir: se espera a ese primer escaneo antes de descargar.
+        self.assertTrue(wait(lambda: count_text.value == "0 / 0 pistas"), count_text.value)
         downloads_col[0].content.value = "https://www.youtube.com/watch?v=inventado"
         BUTTONS["INICIAR DESCARGA"].on_click(None)
         log_list = downloads_col[-1].content
@@ -410,13 +412,13 @@ class DownloadWiringTests(unittest.TestCase):
     def test_a_download_into_another_folder_does_not_rescan(self):
         count_text = self.download(library=tempfile.mkdtemp(dir=TMP))
         time.sleep(0.3)
-        self.assertEqual(count_text.value, "")
+        self.assertEqual(count_text.value, "0 / 0 pistas")
 
     def test_after_leaving_the_view_nothing_is_rescanned(self):
         self.leave_first = True
         count_text = self.download(library=self.out)
         time.sleep(0.3)
-        self.assertEqual(count_text.value, "")
+        self.assertEqual(count_text.value, "0 / 0 pistas")
 
     def test_the_output_folder_is_chosen_with_the_shared_picker(self):
         ds.get_data()["laselecta"] = {"output_dir": self.out, "library_dir": self.out}
@@ -437,7 +439,7 @@ class DownloadWiringTests(unittest.TestCase):
         with mock.patch.object(la.downloads, "_spawn", jobs.append), \
                 mock.patch.dict(la.downloads._DL, {"running": False, "cancel": False, "viewer": None}):
             first = la.build_laselecta_view(Page(), fake_flet.Ctl())
-            first.controls[0].content.tabs[0].content.content.controls[0].content.value = \
+            first.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls[0].content.value = \
                 "https://www.youtube.com/watch?v=inventado"
             BUTTONS["INICIAR DESCARGA"].on_click(None)
             for fn in CLEANUPS:
@@ -445,10 +447,58 @@ class DownloadWiringTests(unittest.TestCase):
             second = la.build_laselecta_view(Page(), fake_flet.Ctl())
             self.assertTrue(BUTTONS["INICIAR DESCARGA"].disabled)       # ya es el de la vista nueva
             jobs.pop()()
-            column = second.controls[0].content.tabs[0].content.content.controls
+            column = second.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls
             self.assertTrue(any("completada" in c.value for c in column[-1].content.controls))
-            count_text = second.controls[0].content.tabs[1].content.content.controls[3]
+            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[3]
             self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
+
+
+class TabOrderTests(unittest.TestCase):
+    """Descargas va la última, para poder quitarla sin mover las demás, y LaSelecta abre en Biblioteca."""
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        music = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(music, "Ana - uno.mp3"), "wb") as fh:
+            fh.write(b"x")
+        ds.get_data()["laselecta"] = {"output_dir": music, "library_dir": music}
+        patcher = mock.patch.dict(ds.STATE, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ds.STATE.pop("laselecta_tab", None)
+        ds.STATE.pop("restore_view", None)
+
+    def build(self):
+        self.tabs = la.build_laselecta_view(Page(), fake_flet.Ctl()).controls[0].content
+        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[3]
+
+    def test_the_order(self):
+        self.build()
+        self.assertEqual([t.text for t in self.tabs.tabs], ["Biblioteca", "Tracklist", "Gig Sync", "Descargas"])
+        self.assertEqual((la.TAB_LIBRARY, la.TAB_DOWNLOADS), (0, len(self.tabs.tabs) - 1))
+
+    def test_it_opens_on_the_library_and_loads_it_without_touching_anything(self):
+        ds.STATE["laselecta_tab"] = la.TAB_DOWNLOADS        # recordada, pero se viene del Hub
+        self.build()
+        self.assertEqual(self.tabs.selected_index, la.TAB_LIBRARY)
+        self.assertTrue(wait(lambda: self.count_text.value == "1 / 1 pistas"), self.count_text.value)
+
+    def test_coming_back_from_settings_returns_to_downloads_without_scanning(self):
+        ds.STATE.update(restore_view="/laselecta", laselecta_tab=la.TAB_DOWNLOADS)
+        self.build()
+        self.assertEqual(self.tabs.selected_index, la.TAB_DOWNLOADS)
+        time.sleep(0.2)
+        self.assertEqual(self.count_text.value, "")
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_LIBRARY)))
+        self.assertTrue(wait(lambda: self.count_text.value == "1 / 1 pistas"), self.count_text.value)
+
+    def test_a_remembered_tab_that_does_not_exist_opens_the_library(self):
+        ds.STATE.update(restore_view="/laselecta", laselecta_tab=9)
+        self.build()
+        self.assertEqual(self.tabs.selected_index, la.TAB_LIBRARY)
 
 
 def texts(control):
@@ -488,10 +538,17 @@ class UnknownMetaTests(unittest.TestCase):
     def build(self):
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         self.tabs = view.controls[0].content
-        self.library = self.tabs.tabs[1].content.content.controls
-        self.tracklist = self.tabs.tabs[2].content.content.controls
-        self.sync = self.tabs.tabs[3].content.content.controls
+        self.library = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls
+        self.tracklist = self.tabs.tabs[la.TAB_TRACKLIST].content.content.controls
+        self.sync = self.tabs.tabs[la.TAB_GIG].content.content.controls
         return view
+
+    def build_without_scanning(self):
+        """LaSelecta abre en Biblioteca, que escanea en otro hilo. Para ver lo guardado, sin carreras, se
+        abre como al volver de Ajustes a Descargas, que no escanea nada."""
+        with mock.patch.dict(ds.STATE, {"restore_view": "/laselecta", "laselecta_tab": la.TAB_DOWNLOADS}):
+            self.build()
+        self.assertEqual(self.library[3].value, "")
 
     def open_tab(self, index):
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=index)))
@@ -504,14 +561,14 @@ class UnknownMetaTests(unittest.TestCase):
         self.playlist({"path": self.files["zeta.mp3"], "title": "zeta", "artist": "", "album": ""})
         ds.get_data()["laselecta"]["sync_dest_dir"] = tempfile.mkdtemp(dir=TMP)
         self.build()
-        self.open_tab(3)
+        self.open_tab(la.TAB_GIG)
         self.assertIn("Desconocido · zeta.mp3", texts(self.sync[-1]))
 
     def test_gig_sync_conectado_elige_destino_y_copia(self):
         self.playlist({"path": self.files["Ana - uno.mp3"], "title": "uno", "artist": "Ana", "album": ""})
         picker = fake_flet.Ctl(get_directory_path=lambda **kw: None)
         view = la.build_laselecta_view(Page(), picker)
-        sync = view.controls[0].content.tabs[3].content.content.controls
+        sync = view.controls[0].content.tabs[la.TAB_GIG].content.content.controls
         dest = tempfile.mkdtemp(dir=TMP)
         GIG_BUTTONS["Destino USB / Disco"].on_click(None)
         picker.on_result(types.SimpleNamespace(path=dest))
@@ -561,7 +618,7 @@ class UnknownMetaTests(unittest.TestCase):
         entry = {"path": self.files["zeta.mp3"], "title": "zeta", "artist": "Desconocido",
                  "album": "Desconocido", "genre": "", "duration": 0.0, "bpm": "", "key": ""}
         self.playlist(entry)
-        self.build()
+        self.build_without_scanning()
         shown = texts(self.tracklist[-1])
         self.assertIn("Desconocido", shown)
         self.assertEqual(entry["artist"], "Desconocido")          # lo guardado queda como estaba
@@ -570,10 +627,10 @@ class UnknownMetaTests(unittest.TestCase):
         entry = {"path": ds.to_stored_path(self.files["zeta.mp3"]), "title": "zeta",
                  "artist": "Nombre antiguo", "album": "", "genre": "", "duration": 0.0, "bpm": "", "key": ""}
         self.playlist(entry)
-        self.build()
+        self.build_without_scanning()
         self.assertIn("Nombre antiguo", texts(self.tracklist[-1]))     # sin escanear: lo guardado
         self.scan()
-        self.open_tab(2)
+        self.open_tab(la.TAB_TRACKLIST)
         self.assertNotIn("Nombre antiguo", texts(self.tracklist[-1]))
         self.assertIn("Desconocido", texts(self.tracklist[-1]))
 
@@ -614,9 +671,9 @@ class MissingOriginalTests(unittest.TestCase):
             self.addCleanup(patch.stop)
         view = la.build_laselecta_view(page, self.picker)
         tabs = self.tabs = view.controls[0].content
-        self.tracklist = tabs.tabs[2].content.content.controls
-        self.sync = tabs.tabs[3].content.content.controls
-        tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=3)))
+        self.tracklist = tabs.tabs[la.TAB_TRACKLIST].content.content.controls
+        self.sync = tabs.tabs[la.TAB_GIG].content.content.controls
+        tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_GIG)))
 
     def find_button(self, row_column):
         return next((c for c in row_column.controls if c.text == "Buscar archivo"), None)
@@ -679,7 +736,7 @@ class MissingOriginalTests(unittest.TestCase):
         self.picker.get_directory_path = lambda **kw: self.asked.append(kw)
         button = BUTTONS["Buscar todos los que faltan (0)"]
         gig_button = GIG_BUTTONS["Buscar todos los que faltan (0)"]
-        for tab in (2, 3):
+        for tab in (la.TAB_TRACKLIST, la.TAB_GIG):
             self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=tab)))
         for each in (button, gig_button):
             self.assertEqual((each.text, each.visible), ("Buscar todos los que faltan (2)", True))

@@ -97,3 +97,14 @@ llegar la respuesta o vencer la espera (20 s por intento; no se ha medido con la
 
 **Visto de paso y sin cambiar:** con `ffmpeg`, un `.mp3` con el mismo nombre se sobrescribe sin preguntar. Cancelar no
 lo borra, porque ya estaba, pero si la conversión había empezado su contenido ya se ha reemplazado.
+
+## Anotación del 2026-11-30: Descargas pasa a ser la última pestaña
+
+A petición del autor, el orden es Biblioteca, Tracklist, Gig Sync y Descargas, y LaSelecta se abre en Biblioteca.
+Motivo: poder quitarla más adelante (en el móvil o en una versión comercializable, **sin decidir**) sin cambiar apenas
+el aspecto. Sustituye lo que decía la anotación de la tarea 5 sobre la numeración: quitarla ya no mueve las otras
+pestañas. El título de la pantalla todavía la nombra.
+
+Se descartó darle un módulo propio en el Hub: le daría más presencia mientras sigue pendiente decidir si se queda.
+
+**Probado por el autor en PC el 2026-11-30,** antes de fusionar: dijo que funciona, sin detallar los pasos.
