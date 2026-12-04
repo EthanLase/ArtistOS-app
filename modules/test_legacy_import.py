@@ -91,8 +91,7 @@ class PathTests(ImportCase):
         self.assertEqual((summary["entries"], summary["missing_files"], summary["linked_entries"]), (1, 1, 0))
         [e] = self.entries("pl_a")
         self.assertIsNone(e["track_id"])
-        self.assertEqual(os.path.normcase(os.path.normpath(e["path"])),
-                         os.path.normcase(os.path.normpath(os.path.abspath(gone))))
+        self.assertEqual(e["path"], gone)                    # tal cual, también en Linux y Android
         self.assertEqual((e["title"], e["bpm"], e["musical_key"], e["duration"]), ("Tema", 92, "Am", 180.0))
 
     def test_another_file_with_the_same_name_is_never_taken(self):
