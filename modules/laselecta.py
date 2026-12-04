@@ -655,10 +655,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                     state["scanning"] = False
                     return
                 time.sleep(0.2)
-            state["scan_cancel"] = threading.Event()
+            # Primero el aviso de cancelar y luego mirar si sigue abierta: si se sale justo entre medias, la
+            # limpieza (que marca `alive` y después avisa al de `scan_cancel`) cancela este antes de leer nada.
+            cancel = state["scan_cancel"] = threading.Event()
+            if not state["alive"]:
+                state["scanning"] = False
+                return
             set_scan_ui(True, i18n.t("library.scan_preparing"))
-            library_scan.start(access=allowed, progress=on_scan_progress, cancel=state["scan_cancel"],
-                               on_done=on_scan_done)
+            library_scan.start(access=allowed, progress=on_scan_progress, cancel=cancel, on_done=on_scan_done)
 
         threading.Thread(target=run, daemon=True).start()
 
