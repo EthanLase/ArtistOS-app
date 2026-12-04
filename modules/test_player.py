@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -212,6 +213,62 @@ class OneAudioTests(unittest.TestCase):
         pl.stop()
         pl.play(self.q[0], self.q, "Lib", 0)
         self.assertEqual(pl.ctl.seeks, [0]); self.assertFalse(pl.ctl.paused)
+
+
+class StallTests(unittest.TestCase):
+    """Con saltos muy seguidos el audio a veces se quedaba en 0:00 «sonando»: se pausa y se le da al play."""
+
+    def setUp(self):
+        self.addCleanup(setattr, Player, "STALL_CHECK", Player.STALL_CHECK)
+        Player.STALL_CHECK = 0.05
+        self.pl = new_player()
+        self.q = mk_files(3)
+
+    def test_a_track_that_does_not_move_is_paused_and_resumed(self):
+        pl = self.pl
+        pl.play(self.q[0], self.q, "Lib", 0)
+        audio = pl.ctl
+        audio.calls = []
+        audio.pause = lambda: audio.calls.append("pause")
+        audio.resume = lambda: audio.calls.append("resume")
+        time.sleep(0.3)
+        self.assertEqual(audio.calls[:2], ["pause", "resume"])
+        self.assertLessEqual(len(audio.calls), 2 * Player.STALL_RETRIES)   # no lo intenta sin fin
+
+    def test_a_track_that_moves_is_left_alone(self):
+        pl = self.pl
+        pl.play(self.q[0], self.q, "Lib", 0)
+        audio = pl.ctl
+        audio.on_position_changed(Ev(audio, "1000"))
+        audio.calls = []
+        audio.resume = lambda: audio.calls.append("resume")
+        time.sleep(0.2)
+        self.assertEqual(audio.calls, [])
+
+    def test_paused_stopped_or_changed_tracks_are_left_alone(self):
+        pl = self.pl
+        pl.play(self.q[0], self.q, "Lib", 0)
+        audio = pl.ctl
+        pl.toggle_pause()                       # pausado a propósito
+        audio.calls = []
+        audio.resume = lambda: audio.calls.append("resume")
+        time.sleep(0.2)
+        self.assertEqual(audio.calls, [])
+        pl.stop()
+        time.sleep(0.2)
+        self.assertEqual(audio.calls, [])
+
+    def test_skips_from_many_threads_end_on_a_consistent_track(self):
+        pl = self.pl
+        q = mk_files(30)
+        pl.play(q[0], q, "Lib", 0)
+        threads = [threading.Thread(target=pl.next) for _ in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(pl.index, 20)
+        self.assertEqual(pl.ctl.src, q[20]["path"])
 
 
 class VolumeTests(unittest.TestCase):

@@ -10,7 +10,9 @@ Uso desde un módulo:
     player.play({"path": ..., "title": ..., "artist": ...}, queue=[...], source="Biblioteca", index=3)
     remove = player.add_listener(callback)      # avisos de cambio; llamar a remove() al salir de la vista
 """
+import functools
 import os
+import threading
 import time
 import flet as ft
 from modules import data_store as ds
@@ -47,6 +49,16 @@ def _clamp01(v, default=1.0):
         return default
 
 
+def _one_at_a_time(method):
+    """Cada clic llega en su propio hilo: dos «siguiente» seguidos cambiaban el audio a la vez y uno podía quedarse
+    cargado sin sonar (0:00 con el botón en «pausa»; reproducido con Flet real el 2026-12-04)."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 def get_player(page):
     player = page.data.get("player")
     if player is None:
@@ -56,10 +68,18 @@ def get_player(page):
 
 
 class Player:
+    # Tras cambiar de tema, si en este tiempo la posición no ha avanzado, se le vuelve a dar al play. Con saltos
+    # muy seguidos el audio a veces se quedaba cargado sin sonar (reproducido con Flet real el 2026-12-04).
+    STALL_CHECK = 1.5
+    STALL_RETRIES = 2
+
     def __init__(self, page):
         self.page = page
         self.ctl = None            # el ft.Audio cuando hay un tema cargado; None tras stop()
         self._audio = None         # el único ft.Audio de la sesión (en page.overlay); ver _start
+        self._lock = threading.RLock()  # play, next, prev, stop y pausa, de uno en uno (_one_at_a_time)
+        self._gen = 0              # cuenta los cambios de tema: una comprobación de arranque vieja no hace nada
+        self._moved = False        # la posición del tema actual ya avanzó
         self.track = None          # dict del tema actual: path, title, artist
         self.queue = []
         self.index = -1
@@ -157,6 +177,7 @@ class Player:
             _log.warning("No se pudo aplicar el volumen al audio", exc_info=True)
 
     # ------------------------------------------------------------ control
+    @_one_at_a_time
     def play(self, track, queue=None, source="", index=None, restart=False):
         """Reproduce 'track'. Si ya es el tema cargado (y no se pide restart) alterna pausa/reanudar.
         Con 'queue' define la cola (siguiente/anterior y avance automático). Devuelve False si falla."""
@@ -206,7 +227,29 @@ class Player:
                 audio.resume()
             except Exception:
                 _log.warning("No se pudo volver a empezar el tema", exc_info=True)
+        self._gen += 1
+        self._moved = False
+        self._check_later(self._gen, self.STALL_RETRIES)
         return True
+
+    def _check_later(self, gen, retries):
+        timer = threading.Timer(self.STALL_CHECK, self._check_started, args=(gen, retries))
+        timer.daemon = True
+        timer.start()
+
+    @_one_at_a_time
+    def _check_started(self, gen, retries):
+        """Si el tema sigue en 0:00 «sonando», se pausa y se le da al play (lo que hacía el usuario a mano)."""
+        if gen != self._gen or self._moved or not self.playing or self.ctl is None:
+            return
+        _log.info("El tema no arrancó tras cambiarlo; se le vuelve a dar al play: %s", (self.track or {}).get("title"))
+        try:
+            self.ctl.pause()               # pausa y play: lo que lo despertaba a mano (solo play no bastaba)
+            self.ctl.resume()
+        except Exception:
+            _log.warning("No se pudo reanudar el tema que no arrancó", exc_info=True)
+        if retries > 1:
+            self._check_later(gen, retries - 1)
 
     def _release_audio(self):
         """Pausa el audio y deja el reproductor sin tema. El ft.Audio se queda en el overlay para el siguiente."""
@@ -217,6 +260,7 @@ class Player:
             except Exception:
                 _log.debug("No se pudo pausar el audio al parar", exc_info=True)
 
+    @_one_at_a_time
     def toggle_pause(self, e=None):
         if self.ctl is None:
             return
@@ -231,6 +275,7 @@ class Player:
         self._apply_ui()
         self._notify()
 
+    @_one_at_a_time
     def stop(self, e=None):
         """Detiene, vacía la cola y oculta la barra."""
         self._release_audio()
@@ -278,6 +323,7 @@ class Player:
             return  # repetir cola: del último al primero
         self.stop()  # fin de la cola
 
+    @_one_at_a_time
     def next(self, e=None, auto=False):
         if auto:
             self._on_completed()  # avance automático (respeta la repetición)
@@ -285,6 +331,7 @@ class Player:
         if self.queue:
             self._advance(1)  # manual: igual en todos los modos
 
+    @_one_at_a_time
     def prev(self, e=None):
         if self.queue and self.index > 0 and self.position_ms < 3000 and self._advance(-1):
             return
@@ -316,6 +363,8 @@ class Player:
             self.position_ms = int(float(e.data))
         except (TypeError, ValueError):
             return
+        if self.position_ms > 0:
+            self._moved = True
         self._apply_position()
 
     def _on_state(self, e):
