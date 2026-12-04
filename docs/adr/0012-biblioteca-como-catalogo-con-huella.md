@@ -93,7 +93,7 @@ módulo con sus pruebas, así que la rama no debe borrarse antes.
   el archivo o el método cambien.
 - **Reescaneo rápido:** con la misma ruta, tamaño, fecha y versión del método, el archivo no se vuelve a leer. Si solo
   cambian la fecha o el tamaño, la ficha no cuenta como cambiada.
-- **Carpetas una dentro de otra (propuesta de Claude, sin confirmar todavía por el autor):** una carpeta dentro de otra
+- **Carpetas una dentro de otra (decisión del autor):** una carpeta dentro de otra
   ya añadida se rechaza, porque sus archivos ya se escanean con la de fuera y tendrían dos fichas. Una que contiene
   carpetas ya añadidas las **absorbe**: sus fichas pasan a la nueva tal cual, con lo escrito a mano. **Descartado**
   rechazar también ese caso: obligaría a quitar antes las de dentro, y eso borra sus fichas.
