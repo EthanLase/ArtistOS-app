@@ -23,6 +23,14 @@ _log = applog.get_logger("i18n")
 ES = {
     "common.unknown_artist": "Desconocido",
 
+    # ---------------- Biblioteca: permiso de Android (ADR 0015)
+    "library.no_permission": "ArtistOS no tiene permiso para leer tu música, así que no se ha leído la carpeta. "
+                             "Pulsa «Cargar carpeta» para darlo.",
+    "library.audio_only": "Sin el permiso de vídeo pueden faltar los archivos .webm de la carpeta. Pulsa «Cargar "
+                          "carpeta» para darlo.",
+    "library.no_permission_snack": "Sin permiso para leer tu música no se puede usar la biblioteca. Si no sale "
+                                   "la pregunta, dalo en los ajustes de la app.",
+
     # ---------------- Descargas (solo lo nuevo o cambiado; el resto, cuando se toque)
     "downloads.saving_in": "Guardando en: {folder}",
     "downloads.output_folder": "Carpeta de salida",

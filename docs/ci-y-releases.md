@@ -37,6 +37,7 @@ venv\Scripts\python.exe -m unittest modules.test_relocate
 venv\Scripts\python.exe -m unittest modules.test_usb_copy
 venv\Scripts\python.exe -m unittest modules.test_gig_sync
 venv\Scripts\python.exe -m unittest modules.test_downloads
+venv\Scripts\python.exe -m unittest modules.test_media_access
 # Con el Flet real (necesita las dependencias instaladas):
 venv\Scripts\python.exe -m unittest modules.test_live_lists
 ```

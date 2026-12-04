@@ -69,6 +69,8 @@ _stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambd
       form_dialog=lambda page, theme, title, controls, *a, **k: DIALOGS.append((title, controls)),
       confirm_dialog=lambda *a, **k: None)
 
+ft.PermissionType = types.SimpleNamespace(AUDIO="AUDIO", VIDEOS="VIDEOS")
+from test_media_access import Handler  # noqa: E402
 from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 from modules import laselecta as la  # noqa: E402
@@ -777,6 +779,100 @@ class MissingOriginalTests(unittest.TestCase):
 def la_state_running(test):
     b = BUTTONS["Analizar BPM y tonalidad"]
     return bool(b.disabled or BUTTONS["Cancelar"].visible)
+
+
+class AndroidFolderTests(unittest.TestCase):
+    """«Cargar carpeta» en Android: se pide el permiso y sin él no se lee nada (ADR 0015, tarea 10 bis)."""
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        self.music = tempfile.mkdtemp(dir=TMP)
+        for name in ("Ana - uno.mp3", "Ana - dos.webm"):
+            with open(os.path.join(self.music, name), "wb") as fh:
+                fh.write(b"x")
+        ds.get_data()["laselecta"] = {"output_dir": self.music, "library_dir": self.music}
+        patcher = mock.patch.dict(ds.STATE, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ds.STATE.pop("laselecta_tab", None)
+        ds.STATE.pop("restore_view", None)
+        desktop = mock.patch.object(la, "is_desktop", lambda page: False)
+        desktop.start()
+        self.addCleanup(desktop.stop)
+        self.asked = []
+        self.picker = fake_flet.Ctl(get_directory_path=lambda **kw: self.asked.append(kw))
+
+    def build(self, handler, platform="android"):
+        page = Page()
+        page.platform = platform
+        if handler is not None:
+            page.data["media_permissions"] = handler
+        col = la.build_laselecta_view(page, self.picker).controls[0].content.tabs[la.TAB_LIBRARY].content.content
+        self.col = col.controls
+        self.count_text = self.col[3]
+        self.access_text = self.col[6]
+        self.list_view = self.col[7]
+
+    def test_the_button_is_shown_on_android_and_hidden_elsewhere(self):
+        self.build(Handler(audio="granted", video="granted"))
+        self.assertTrue(BUTTONS["Cargar carpeta"].visible)
+        BUTTONS.clear()
+        self.build(None, platform="ios")
+        self.assertFalse(BUTTONS["Cargar carpeta"].visible)
+
+    def test_with_both_permissions_everything_is_read_without_a_warning(self):
+        self.build(Handler(audio="granted", video="granted"))
+        self.assertTrue(wait(lambda: self.count_text.value == "2 / 2 pistas"), self.count_text.value)
+        self.assertFalse(self.access_text.visible)
+
+    def test_with_audio_only_it_reads_and_warns_about_webm(self):
+        self.build(Handler(audio="granted"))
+        self.assertTrue(wait(lambda: self.count_text.value == "2 / 2 pistas"), self.count_text.value)
+        self.assertTrue(self.access_text.visible)
+        self.assertIn(".webm", self.access_text.value)
+
+    def test_without_permission_nothing_is_read_or_marked_as_gone(self):
+        handler = Handler()
+        self.build(handler)
+        self.assertTrue(wait(lambda: self.access_text.visible))
+        time.sleep(0.2)
+        self.assertEqual(self.count_text.value, "")           # ni «0 / 0 pistas»: no se ha leído
+        self.assertEqual(self.list_view.controls, [])
+        self.assertEqual(handler.asked, [])                   # al entrar se mira, no se pregunta
+        self.assertIn("permiso", self.access_text.value)
+
+    def test_a_rescan_without_permission_keeps_what_was_there(self):
+        handler = Handler(audio="granted", video="granted")
+        self.build(handler)
+        self.assertTrue(wait(lambda: self.count_text.value == "2 / 2 pistas"), self.count_text.value)
+        handler.state.update(AUDIO="denied", VIDEOS="denied")    # el usuario quita el permiso
+        BUTTONS["Refrescar"].on_click(None)
+        self.assertTrue(wait(lambda: self.access_text.visible))
+        time.sleep(0.2)
+        self.assertEqual(self.count_text.value, "2 / 2 pistas")
+        self.assertEqual(len(self.list_view.controls), 2)
+
+    def test_choosing_a_folder_asks_first_and_then_opens_the_picker(self):
+        handler = Handler(answer={"AUDIO": "granted", "VIDEOS": "granted"})
+        self.build(handler)
+        self.assertTrue(wait(lambda: self.access_text.visible))
+        BUTTONS["Cargar carpeta"].on_click(None)
+        self.assertEqual(handler.asked, ["AUDIO", "VIDEOS"])
+        self.assertEqual(len(self.asked), 1)
+        self.assertFalse(self.access_text.visible)
+        self.picker.on_result(types.SimpleNamespace(path=self.music, files=None))
+        self.assertTrue(wait(lambda: self.count_text.value == "2 / 2 pistas"), self.count_text.value)
+
+    def test_choosing_a_folder_without_permission_does_not_open_the_picker(self):
+        handler = Handler(answer={"AUDIO": "denied"})
+        self.build(handler)
+        BUTTONS["Cargar carpeta"].on_click(None)
+        self.assertEqual(self.asked, [])
+        self.assertTrue(SNACKS and "permiso" in SNACKS[-1])
+        self.assertTrue(self.access_text.visible)
 
 
 if __name__ == "__main__":

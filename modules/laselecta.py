@@ -26,6 +26,7 @@ from modules import serato_ui
 from modules import tracklists as tl
 from modules import applog
 from modules import i18n
+from modules import media_access
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
 from modules.theme_manager import get_theme_colors
@@ -289,6 +290,8 @@ TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS = range(4)
 def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     theme = get_theme_colors("LaSelecta")
     desktop = is_desktop(page)
+    # Elegir carpeta: en escritorio y en Android (con permiso de audio, ADR 0015). En otras plataformas, no.
+    can_pick = desktop or media_access.is_android(page)
     cfg = get_cfg(desktop)
     inject_tool_paths()
 
@@ -355,6 +358,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     def pick_library(e):
         pick["mode"] = "library"
+        allowed = media_access.check(page, ask=True)    # en Android pide el permiso; fuera, no hace nada
+        show_access(allowed)
+        if allowed == media_access.NONE:
+            snack(page, i18n.t("library.no_permission_snack"))
+            return
         file_picker.get_directory_path(dialog_title="Carpeta de biblioteca principal")
 
     def pick_sync_dest(e):
@@ -391,6 +399,18 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                               overflow=ft.TextOverflow.ELLIPSIS)
     analysis_text = ft.Text("", size=12, color=theme["accent"])
     analysis_bar = ft.ProgressBar(value=0, color=theme["accent"], bar_height=6, visible=False)
+    access = {"level": media_access.ALL}
+    access_text = ft.Text("", size=12, color=theme["danger"], visible=False)
+
+    def show_access(level):
+        """Avisa de lo que el permiso de Android no deja leer (fuera de Android siempre es ALL)."""
+        access["level"] = level
+        if level == media_access.NONE:
+            access_text.value = i18n.t("library.no_permission")
+        elif level == media_access.AUDIO_ONLY:
+            access_text.value = i18n.t("library.audio_only")
+        access_text.visible = level != media_access.ALL
+        _upd(access_text)
 
     def track_row(t, index):
         play_b = ft.IconButton(ft.Icons.PLAY_CIRCLE, icon_color=theme["accent"], icon_size=34,
@@ -428,6 +448,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         _upd(list_view, count_text)
 
     def _scan(folder):
+        allowed = media_access.check(page)
+        show_access(allowed)
+        if allowed == media_access.NONE:
+            # Sin permiso la carpeta parece vacía sin ningún error: no se toca lo que ya hubiera.
+            return
         try:
             tracks = []
             for root, _dirs, files in os.walk(folder):
@@ -746,6 +771,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if not state["scanned"] and os.path.isdir(cfg["library_dir"]):
             state["scanned"] = True
             _scan(cfg["library_dir"])
+        if access["level"] == media_access.NONE:
+            snack(page, i18n.t("library.no_permission_snack"))
+            return
         if not lib["tracks"]:
             snack(page, "La biblioteca está vacía. Descarga música o carga una carpeta.")
             return
@@ -935,11 +963,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     # ============================================================ MONTAJE DE VISTAS
     library_tab = ft.Container(
         content=ft.Column([
-            ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=desktop),
+            ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=can_pick),
                     btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
                     analyze_btn, cancel_analysis_btn], spacing=8, run_spacing=6, wrap=True),
             ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text,
-            analysis_text, analysis_bar, list_view,
+            analysis_text, analysis_bar, access_text, list_view,
         ], spacing=8), padding=15, expand=True)
 
     tracklist_tab = ft.Container(
