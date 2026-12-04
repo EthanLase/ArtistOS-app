@@ -404,9 +404,12 @@ class RelocateTests(ScanCase):
         old = self.first["t2.flac"]
         catalog.edit_track(old["id"], genre="Boom bap")
         os.remove(old["path"])
-        self.put("otro sitio.flac", flac(103, title="dos"))     # el mismo audio con otra etiqueta
+        path = self.put("otro sitio.flac", flac(103, title="dos"))   # el mismo audio con otra etiqueta
         now = self.assertRelocated(scan.scan(), old, "otro sitio.flac")
-        self.assertEqual((now["title"], now["genre"]), ("dos", "Boom bap"))
+        # Sin mutagen (como en el CI) el título sale del nombre del archivo: en los dos casos, del archivo nuevo.
+        self.assertEqual(now["title"], "dos" if HAVE_MUTAGEN else "otro sitio")
+        self.assertEqual(now["title"], scan.read_tags(path)["title"])
+        self.assertEqual(now["genre"], "Boom bap")
         self.assertEqual(now["manual_fields"], ["genre"])
         self.assertEqual(now["fingerprint"], old["fingerprint"])
 
