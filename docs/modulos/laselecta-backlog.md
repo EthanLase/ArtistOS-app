@@ -192,6 +192,13 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   anterior. El botón va en LaSelecta.
 - **Hecho cuando:** ida y vuelta sin pérdidas; un archivo dañado o de otra versión no cambia nada. Desde aquí, **toda
   tarea que añada datos los incluye** en la exportación y lo prueba.
+- **Implementada el 2026-12-04** (`catalog.export_to`, `check_file`, `import_from` y `backup_to`; botones «Exportar
+  catálogo» e «Importar catálogo» en la Biblioteca). El archivo exportado es una copia de la propia base, así que una
+  tabla nueva viaja sola; para cumplir la regla basta con añadir sus filas a la prueba
+  `test_every_table_travels_with_every_kind_of_value` de `modules/test_catalog.py`. Un archivo más nuevo se rechaza; uno
+  más antiguo se pone al día en una copia temporal. Importar sustituye el catálogo entero y guarda antes el actual en
+  `catalog_backups/` (las 5 últimas). En Android solo se importa, como en el Hub. Decisiones en la anotación del
+  [ADR 0014](../adr/0014-catalogo-en-sqlite.md). **Pendiente:** la prueba del autor en PC.
 
 ### 8. `feat(catalog): carpetas, escaneo y huella`
 

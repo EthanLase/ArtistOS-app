@@ -236,6 +236,33 @@ ES = {
     "gig.count_unreadable": {"one": "{n} ilegible", "other": "{n} ilegibles"},
     "gig.count_failed": {"one": "{n} con error", "other": "{n} con error"},
     "gig.count_pending": {"one": "{n} sin copiar", "other": "{n} sin copiar"},
+
+    # ---------------- Catálogo: exportar e importar (tarea 7)
+    "catalog.export": "Exportar catálogo",
+    "catalog.export_tooltip": "Guardar una copia del catálogo en un archivo",
+    "catalog.export_desktop_only": "Exportar el catálogo (solo en el PC)",
+    "catalog.export_title": "Exportar el catálogo de LaSelecta",
+    "catalog.exported": "Catálogo exportado a {path}",
+    "catalog.export_failed": "No se ha podido exportar el catálogo: {error}",
+    "catalog.import": "Importar catálogo",
+    "catalog.import_tooltip": "Sustituir el catálogo por el de un archivo (antes se guarda una copia)",
+    "catalog.import_title": "Importar un catálogo de LaSelecta",
+    "catalog.confirm_title": "¿Sustituir el catálogo?",
+    "catalog.confirm_text": "Se sustituirá tu catálogo entero por el de «{name}». Antes se guarda una copia del "
+                            "actual en la carpeta catalog_backups, dentro de la carpeta de datos.",
+    "catalog.confirm_ok": "Importar",
+    "catalog.imported": "Catálogo importado. Copia del anterior: {name}",
+    "catalog.import_failed": "No se ha podido importar el catálogo: {error}",
+    "catalog.error_unreadable": "No se ha podido leer el archivo.",
+    "catalog.error_damaged": "El archivo no es una base de datos o está dañado. No se ha cambiado nada.",
+    "catalog.error_not_catalog": "El archivo no es un catálogo de ArtistOS. No se ha cambiado nada.",
+    "catalog.error_newer": "El archivo es de una versión más nueva de ArtistOS. Actualiza la app para "
+                           "importarlo.",
+    "catalog.error_migration_failed": "El archivo es de una versión anterior y no se ha podido poner al día. "
+                                      "No se ha cambiado nada.",
+    "catalog.error_read_only": "Tu catálogo es de una versión más nueva de ArtistOS. Actualiza la app antes "
+                               "de importar.",
+    "catalog.error_same_file": "Ese archivo es el propio catálogo de la app.",
 }
 
 

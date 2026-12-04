@@ -74,3 +74,20 @@ bloquear o copiar a medias la base y sus archivos auxiliares. **No se ha probado
   datos solos a otra carpeta (cambia dónde están sin que el usuario lo decida).
 - **Empaquetado:** `flet build` 0.25.0 solo excluye rutas exactas (comprobado en el código de serious_python 0.8.2):
   las copias del catálogo van en una carpeta propia, que se excluye entera.
+
+## Anotación (2026-12-04): la tarea 7, exportar e importar
+
+- **Formato:** el archivo exportado es una **copia de la propia base** (función de copia de SQLite, que incluye lo que
+  haya en el `-wal`), en un solo archivo `.db`. **Descartado un JSON:** cada tarea tendría que escribir y leer su parte
+  a mano, y olvidarlo perdería datos en silencio. Con la copia, una tabla nueva viaja sola y la prueba de ida y vuelta
+  compara todas las tablas. Lo malo: no se lee con un editor de texto.
+- **Importar valida una copia temporal** (en `catalog_backups/`), nunca el archivo elegido ni el catálogo: cabecera de
+  SQLite, `integrity_check`, versión y que sus tablas y columnas sean exactamente las de un catálogo de esa versión. Uno
+  de una versión **más nueva** se rechaza; uno **más antiguo** se migra en la copia y, si falla, no cambia nada.
+- **Sustituye el catálogo entero, sin fusionar,** con la copia de SQLite hacia la conexión abierta: de una vez, sin
+  cerrar ni renombrar archivos que Windows pueda tener bloqueados, y las conexiones de otros hilos ven el resultado.
+  Antes se guarda el actual en `catalog_backups/artist_os_catalog.import-AAAAMMDD-HHMMSS.db`; se conservan las 5
+  últimas. **Descartado fusionar:** sin fichas todavía, no hay con qué decidir qué gana.
+- Si el catálogo actual es de una versión más nueva que la app (solo lectura), **no se importa** encima.
+- **En Android solo se importa:** `FilePicker.save_file` de Flet 0.25 no escribe allí, como en el Hub.
+- Sin copias automáticas periódicas por ahora.
