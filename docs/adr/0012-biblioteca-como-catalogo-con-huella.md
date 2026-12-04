@@ -81,3 +81,27 @@ solo en huellas. No incluye leer etiquetas, ni un disco externo o sin caché.
 
 El prototipo es `spike/huella.py`, en la rama `spike/tarea-4`, que **no se fusiona**. La tarea 8 lo reescribe como
 módulo con sus pruebas, así que la rama no debe borrarse antes.
+
+## Anotación (2026-12-04): la tarea 8, carpetas, escaneo y huella
+
+- **La huella** está en `modules/fingerprint.py`, con el mismo método del prototipo (comprobado: da el mismo resultado
+  en los ocho formatos). Sus pruebas fabrican los archivos byte a byte, sin `ffmpeg` ni música real.
+- **Se guarda la versión del método** con cada huella (`fp_version`; ahora 1). Si el método cambia, se sube la versión y
+  el siguiente escaneo recalcula las huellas antiguas. **Descartado no guardarla:** un cambio del método haría que
+  ningún archivo coincidiera, sin forma de saber por qué.
+- **Si la huella falla, la ficha se crea igual, sin huella:** solo admitirá el enlace manual. No se reintenta hasta que
+  el archivo o el método cambien.
+- **Reescaneo rápido:** con la misma ruta, tamaño, fecha y versión del método, el archivo no se vuelve a leer. Si solo
+  cambian la fecha o el tamaño, la ficha no cuenta como cambiada.
+- **Carpetas una dentro de otra (decisión del autor):** una carpeta dentro de otra
+  ya añadida se rechaza, porque sus archivos ya se escanean con la de fuera y tendrían dos fichas. Una que contiene
+  carpetas ya añadidas las **absorbe**: sus fichas pasan a la nueva tal cual, con lo escrito a mano. **Descartado**
+  rechazar también ese caso: obligaría a quitar antes las de dentro, y eso borra sus fichas.
+- **Quitar una carpeta borra sus fichas** (decisión del autor). Es un acto explícito: la pantalla enseñará antes
+  `removal_impact` (cuántas fichas y cuántas con datos escritos a mano) y pedirá confirmación. **Descartado** dejarlas
+  huérfanas: quitar una carpeta no serviría para limpiar.
+- **Nunca se pierde una ficha al escanear:** lo que no aparece en un recorrido completo queda «no encontrado». Un
+  escaneo cancelado, o con subcarpetas que no se pudieron leer, no marca nada; una carpeta que no está (disco
+  desconectado) marca todas sus fichas, y vuelven al conectarlo.
+- **Un archivo movido o renombrado es, de momento, una ficha nueva** y la antigua queda «no encontrada». Emparejarlos es
+  la tarea 9 (hay un índice por huella para ello).

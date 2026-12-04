@@ -26,10 +26,12 @@ El catálogo de LaSelecta en SQLite (ADR 0014, tarea 6 del backlog de LaSelecta)
 Usa solo funciones de SQLite anteriores a la 3.45 (la del APK probado).
 """
 import datetime
+import json
 import os
 import shutil
 import sqlite3
 import threading
+import uuid
 
 from modules import applog
 from modules import data_store as ds
@@ -42,7 +44,7 @@ BACKUP_DIR_NAME = "catalog_backups"
 AUX_SUFFIXES = ("-wal", "-shm", "-journal")
 BUSY_TIMEOUT = 10
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _create_v1(conn):
@@ -51,7 +53,49 @@ def _create_v1(conn):
     conn.execute("INSERT INTO meta (key, value) VALUES ('created_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))")
 
 
-_MIGRATIONS = {0: _create_v1}
+def _create_v2(conn):
+    """Versión 2 (tarea 8): carpetas y fichas.
+
+    - `path_key` es la ruta normalizada con la que se compara (en Windows, sin mayúsculas); `path`, la
+      que se enseña.
+    - `size` y `mtime_ns` deciden si un archivo ha cambiado desde el último escaneo.
+    - `fingerprint` es NULL si no se pudo calcular (solo enlace manual); `fp_version`, la versión del
+      método con que se calculó (`fingerprint.METHOD_VERSION`).
+    - `manual_fields`: lista JSON de los campos que el usuario cambió a mano; un escaneo no los pisa.
+    - `missing`: 1 si el archivo (o la carpeta entera) no apareció en el último escaneo completo.
+    """
+    conn.execute("""CREATE TABLE folders (
+        id INTEGER PRIMARY KEY,
+        path TEXT NOT NULL,
+        path_key TEXT NOT NULL UNIQUE,
+        missing INTEGER NOT NULL DEFAULT 0,
+        added_at TEXT NOT NULL,
+        scanned_at TEXT)""")
+    conn.execute("""CREATE TABLE tracks (
+        id TEXT PRIMARY KEY,
+        folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        path_key TEXT NOT NULL UNIQUE,
+        size INTEGER NOT NULL DEFAULT 0,
+        mtime_ns INTEGER NOT NULL DEFAULT 0,
+        fingerprint TEXT,
+        fp_version INTEGER,
+        title TEXT NOT NULL DEFAULT '',
+        artist TEXT NOT NULL DEFAULT '',
+        album TEXT NOT NULL DEFAULT '',
+        genre TEXT NOT NULL DEFAULT '',
+        bpm INTEGER,
+        musical_key TEXT NOT NULL DEFAULT '',
+        duration REAL NOT NULL DEFAULT 0,
+        manual_fields TEXT NOT NULL DEFAULT '[]',
+        missing INTEGER NOT NULL DEFAULT 0,
+        added_at TEXT NOT NULL,
+        changed_at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX tracks_folder ON tracks (folder_id)")
+    conn.execute("CREATE INDEX tracks_fingerprint ON tracks (fingerprint)")
+
+
+_MIGRATIONS = {0: _create_v1, 1: _create_v2}
 
 _lock = threading.Lock()
 _local = threading.local()
@@ -461,3 +505,234 @@ def import_from(src):
     _prune_import_backups()
     _log.info("Catálogo importado de %s; copia del anterior en %s", src, backup)
     return backup
+
+
+# ------------------------------------------------------------------ carpetas y fichas (tarea 8)
+#
+# El escaneo (modules/library_scan.py) recorre el disco; aquí solo se guarda lo que encuentra. Un
+# reescaneo nunca borra fichas: lo que no aparece queda «no encontrado». Borrar es quitar la carpeta.
+
+# Campos de la ficha que salen de las etiquetas del archivo y que el usuario puede cambiar a mano.
+TAG_FIELDS = ("title", "artist", "album", "genre", "bpm", "musical_key", "duration")
+_FILE_FIELDS = ("path", "size", "mtime_ns", "fingerprint", "fp_version")
+# Lo que cambia sin que cambie la ficha: se guarda, pero no cuenta como cambio ni mueve changed_at.
+_QUIET_FIELDS = ("size", "mtime_ns", "fp_version")
+
+
+class FolderError(ValueError):
+    """Una carpeta que no se puede añadir o quitar. `reason`:
+
+    - not_found: no existe o no es una carpeta.
+    - already_added: ya está en el catálogo.
+    - inside_other: está dentro de otra que ya está (`other`, su ruta); sus archivos ya se escanean.
+    - unknown: no hay ninguna carpeta con ese id.
+    - read_only: el catálogo es de una versión más nueva que la app.
+    """
+
+    def __init__(self, reason, other=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.other = other
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def path_key(file):
+    """La ruta con la que se comparan carpetas y archivos: absoluta, normalizada y, en Windows, sin mayúsculas."""
+    return os.path.normcase(os.path.normpath(os.path.abspath(file)))
+
+
+def _inside(key, parent_key):
+    return key.startswith(parent_key.rstrip("\\/") + os.sep)
+
+
+def _writable():
+    if is_read_only():
+        raise FolderError("read_only")
+    return connection()
+
+
+def folders():
+    """Las carpetas del catálogo: [{id, path, missing, added_at, scanned_at}], por ruta."""
+    rows = connection().execute(
+        "SELECT id, path, missing, added_at, scanned_at FROM folders ORDER BY path_key").fetchall()
+    return [{"id": r[0], "path": r[1], "missing": bool(r[2]), "added_at": r[3], "scanned_at": r[4]} for r in rows]
+
+
+def add_folder(folder):
+    """Añade una carpeta (sin escanearla). Devuelve {id, path, absorbed}.
+
+    Una carpeta que está dentro de otra ya añadida se rechaza (`inside_other`): sus archivos ya entran al
+    escanear la de fuera. Si la nueva contiene carpetas ya añadidas, las **absorbe**: sus fichas pasan a
+    la nueva tal cual, y `absorbed` dice qué rutas dejan de ser carpetas aparte.
+    """
+    if not os.path.isdir(folder):
+        raise FolderError("not_found")
+    conn = _writable()
+    key = path_key(folder)
+    shown = os.path.normpath(os.path.abspath(folder))
+    with transaction(conn):
+        rows = conn.execute("SELECT id, path, path_key FROM folders").fetchall()
+        for _id, other, other_key in rows:
+            if other_key == key:
+                raise FolderError("already_added", other)
+            if _inside(key, other_key):
+                raise FolderError("inside_other", other)
+        new_id = conn.execute("INSERT INTO folders (path, path_key, added_at) VALUES (?, ?, ?)",
+                              (shown, key, _now())).lastrowid
+        children = [(i, p) for i, p, k in rows if _inside(k, key)]
+        for child_id, _path in children:
+            conn.execute("UPDATE tracks SET folder_id = ? WHERE folder_id = ?", (new_id, child_id))
+            conn.execute("DELETE FROM folders WHERE id = ?", (child_id,))
+    absorbed = sorted(p for _i, p in children)
+    _log.info("Carpeta añadida al catálogo: %s%s", shown, f" (absorbe {len(absorbed)})" if absorbed else "")
+    return {"id": new_id, "path": shown, "absorbed": absorbed}
+
+
+def removal_impact(folder_id):
+    """Lo que se pierde al quitar una carpeta: {tracks: fichas, manual: fichas con datos escritos a mano}."""
+    row = connection().execute(
+        "SELECT count(*), coalesce(sum(manual_fields != '[]'), 0) FROM tracks WHERE folder_id = ?",
+        (folder_id,)).fetchone()
+    return {"tracks": row[0], "manual": row[1]}
+
+
+def remove_folder(folder_id):
+    """Quita una carpeta **y sus fichas** (los archivos no se tocan). Devuelve lo que se ha perdido.
+
+    Es un acto explícito: la pantalla debe enseñar antes `removal_impact` y pedir confirmación.
+    """
+    conn = _writable()
+    with transaction(conn):
+        impact = removal_impact(folder_id)
+        if not conn.execute("DELETE FROM folders WHERE id = ?", (folder_id,)).rowcount:
+            raise FolderError("unknown")
+    _log.info("Carpeta %s quitada del catálogo con %s fichas", folder_id, impact["tracks"])
+    return impact
+
+
+_TRACK_COLUMNS = ("id", "folder_id", "path", "size", "mtime_ns", "fingerprint", "fp_version") + TAG_FIELDS + (
+    "manual_fields", "missing", "added_at", "changed_at")
+
+
+def _track(row):
+    track = dict(zip(_TRACK_COLUMNS, row))
+    track["manual_fields"] = json.loads(track["manual_fields"])
+    track["missing"] = bool(track["missing"])
+    return track
+
+
+def tracks(folder_id=None):
+    """Las fichas (todas o las de una carpeta), como diccionarios, por ruta."""
+    sql = f"SELECT {', '.join(_TRACK_COLUMNS)} FROM tracks"
+    args = ()
+    if folder_id is not None:
+        sql, args = sql + " WHERE folder_id = ?", (folder_id,)
+    return [_track(r) for r in connection().execute(sql + " ORDER BY path_key", args)]
+
+
+def get_track(track_id):
+    row = connection().execute(f"SELECT {', '.join(_TRACK_COLUMNS)} FROM tracks WHERE id = ?",
+                               (track_id,)).fetchone()
+    return _track(row) if row else None
+
+
+def edit_track(track_id, **changes):
+    """Cambia a mano campos de una ficha (de TAG_FIELDS). Ningún escaneo los volverá a pisar."""
+    unknown = set(changes) - set(TAG_FIELDS)
+    if unknown:
+        raise ValueError(f"Campos que no se editan a mano: {sorted(unknown)}")
+    conn = _writable()
+    with transaction(conn):
+        row = conn.execute("SELECT manual_fields FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        if row is None:
+            raise KeyError(track_id)
+        manual = sorted(set(json.loads(row[0])) | set(changes))
+        sets = ", ".join(f"{name} = ?" for name in changes)
+        conn.execute(f"UPDATE tracks SET {sets}, manual_fields = ?, changed_at = ? WHERE id = ?",
+                     (*changes.values(), json.dumps(manual), _now(), track_id))
+
+
+# --- lo que usa el escaneo
+
+def scan_index(folder_id):
+    """{path_key: (id, size, mtime_ns, fp_version, missing)} de las fichas de una carpeta."""
+    rows = connection().execute(
+        "SELECT path_key, id, size, mtime_ns, fp_version, missing FROM tracks WHERE folder_id = ?", (folder_id,))
+    return {r[0]: (r[1], r[2], r[3], r[4], bool(r[5])) for r in rows}
+
+
+def save_scanned(folder_id, new=(), changed=(), found=()):
+    """Guarda una tanda del escaneo, todo o nada.
+
+    - new: registros de archivos sin ficha → fichas nuevas con un UUID.
+    - changed: (id, registro) de archivos que cambiaron → se actualizan, salvo los campos escritos a mano.
+    - found: ids de fichas sin cambios que estaban «no encontradas» y han vuelto a aparecer.
+
+    Un registro lleva `path`, `size`, `mtime_ns`, `fingerprint`, `fp_version` y los de TAG_FIELDS.
+    Devuelve {added, updated, found}: fichas nuevas, actualizadas de verdad y recuperadas.
+    """
+    conn = _writable()
+    now, counts = _now(), {"added": 0, "updated": 0, "found": 0}
+    with transaction(conn):
+        for rec in new:
+            values = [rec.get(f) for f in _FILE_FIELDS + TAG_FIELDS]
+            conn.execute(
+                f"INSERT INTO tracks (id, folder_id, path_key, {', '.join(_FILE_FIELDS + TAG_FIELDS)}, added_at, "
+                f"changed_at) VALUES (?, ?, ?, {', '.join('?' * len(values))}, ?, ?)",
+                (str(uuid.uuid4()), folder_id, path_key(rec["path"]), *values, now, now))
+            counts["added"] += 1
+        for track_id, rec in changed:
+            names = _FILE_FIELDS + TAG_FIELDS
+            row = conn.execute(f"SELECT {', '.join(names)}, manual_fields, missing FROM tracks WHERE id = ?",
+                               (track_id,)).fetchone()
+            if row is None:
+                continue
+            current, manual, missing = dict(zip(names, row)), set(json.loads(row[-2])), row[-1]
+            diff = {n: rec.get(n) for n in names
+                    if n not in manual and n in rec and rec.get(n) != current[n]}
+            if diff or missing:
+                sets = "".join(f"{n} = ?, " for n in diff)
+                if missing or set(diff) - set(_QUIET_FIELDS):
+                    conn.execute(f"UPDATE tracks SET {sets}missing = 0, changed_at = ? WHERE id = ?",
+                                 (*diff.values(), now, track_id))
+                    counts["updated"] += 1
+                else:   # solo la fecha o el tamaño del archivo: la ficha no cambia
+                    conn.execute(f"UPDATE tracks SET {sets.rstrip(', ')} WHERE id = ?", (*diff.values(), track_id))
+        for track_id in found:
+            counts["found"] += conn.execute(
+                "UPDATE tracks SET missing = 0, changed_at = ? WHERE id = ? AND missing = 1", (now, track_id)).rowcount
+    return counts
+
+
+def finish_folder_scan(folder_id, seen_keys, keep=lambda key: False):
+    """Cierra el escaneo **completo** de una carpeta: lo que no se ha visto queda «no encontrado».
+
+    `seen_keys`: los `path_key` encontrados. `keep(path_key)` → True para no dar por perdido un archivo
+    aunque no se haya visto (p. ej. los .webm sin el permiso de vídeo en Android). Devuelve cuántas
+    fichas han pasado a «no encontrado».
+    """
+    conn = _writable()
+    seen, now = set(seen_keys), _now()
+    with transaction(conn):
+        lost = [(now, track_id) for key, track_id in
+                conn.execute("SELECT path_key, id FROM tracks WHERE folder_id = ? AND missing = 0", (folder_id,))
+                .fetchall() if key not in seen and not keep(key)]
+        conn.executemany("UPDATE tracks SET missing = 1, changed_at = ? WHERE id = ?", lost)
+        conn.execute("UPDATE folders SET missing = 0, scanned_at = ? WHERE id = ?", (now, folder_id))
+    return len(lost)
+
+
+def mark_folder_missing(folder_id):
+    """La carpeta no está (un disco desconectado): ella y todas sus fichas quedan «no encontradas».
+
+    Devuelve cuántas fichas han pasado a «no encontrado».
+    """
+    conn = _writable()
+    now = _now()
+    with transaction(conn):
+        conn.execute("UPDATE folders SET missing = 1 WHERE id = ?", (folder_id,))
+        return conn.execute("UPDATE tracks SET missing = 1, changed_at = ? WHERE folder_id = ? AND missing = 0",
+                            (now, folder_id)).rowcount

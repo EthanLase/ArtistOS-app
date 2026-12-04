@@ -201,13 +201,24 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   [ADR 0014](../adr/0014-catalogo-en-sqlite.md). **Probada por el autor en PC el 2026-12-04**, antes de fusionar:
   exportar, importar ese mismo archivo y rechazar uno que no es un catálogo.
 
-### 8. `feat(catalog): carpetas, escaneo y huella`
+### 8. `feat(catalog): carpetas, escaneo y huella` — implementada el 2026-12-04
 
 - **Qué:** añadir y quitar carpetas, escanear en un hilo con progreso y cancelar, crear fichas con las etiquetas del
   archivo y su huella (método del ADR 0012; decidir ahí si se guarda su versión). Sin interfaz nueva.
 - **Hecho cuando:** reescanear no duplica fichas ni borra ninguna; lo que no aparece queda «no encontrado» (también una
   carpeta entera, como un disco desconectado); quitar una carpeta con datos escritos a mano avisa de lo que se pierde; no
   se modifica ningún archivo.
+- **Implementada el 2026-12-04:** `modules/fingerprint.py` (la huella del prototipo, con `METHOD_VERSION`),
+  `modules/library_scan.py` (el escaneo, sin Flet) y el esquema 2 de `modules/catalog.py` (tablas `folders` y
+  `tracks`, con migración desde el 1). Suites nuevas `test_fingerprint` (21) y `test_library_scan` (39); en
+  `test_catalog`, la migración y las tablas nuevas en la prueba de exportación. Decisiones en la anotación del
+  [ADR 0012](../adr/0012-biblioteca-como-catalogo-con-huella.md): se guarda la versión de la huella; una carpeta dentro
+  de otra se rechaza y una que contiene a otras las absorbe; quitar una carpeta borra sus fichas (la pantalla avisará
+  antes con `removal_impact`).
+- **Medido en PC, sin interfaz:** 2000 FLAC fabricados (400 MB) en 9,1 s el primer escaneo y 0,2 s el reescaneo, con
+  los archivos seguramente en caché. **Sin probar** en Android ni con un disco externo.
+- Como no tiene interfaz, **no hay nada que probar en pantalla**: la app no lo usa hasta la tarea 10. La rama
+  `spike/tarea-4` ya se puede borrar (lo decide el autor).
 
 ### 9. `feat(catalog): relocalizar archivos`
 

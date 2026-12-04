@@ -158,6 +158,38 @@ class MigrationTests(CatalogCase):
         self.assertEqual([f for f in os.listdir(empty) if f.startswith("artist_os_catalog")], [])
 
 
+class SchemaTests(CatalogCase):
+    def test_a_version_1_catalog_gets_folders_and_tracks_keeping_its_data(self):
+        """El catálogo de las tareas 6 y 7 (versión 1) pasa a la 2 con copia previa."""
+        conn = sqlite3.connect(catalog.path())
+        catalog._create_v1(conn)
+        conn.execute("INSERT INTO meta (key, value) VALUES ('nota', 'de la versión 1')")
+        conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+        conn.close()
+        conn = catalog.connection()
+        self.assertEqual(catalog._version(conn), 2)
+        self.assertEqual(conn.execute("SELECT value FROM meta WHERE key='nota'").fetchone()[0], "de la versión 1")
+        self.assertEqual(catalog.folders(), [])
+        self.assertEqual(catalog.tracks(), [])
+        backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v1.db")
+        self.assertEqual(version_of(backup), 1)
+        self.assertEqual(tables_of(backup), ["meta"])
+
+    def test_removing_a_folder_removes_its_tracks(self):
+        conn = catalog.connection()
+        _add_folder_and_tracks(conn)
+        self.assertEqual(catalog.removal_impact(7), {"tracks": 2, "manual": 1})
+        conn.execute("DELETE FROM folders WHERE id = 7")
+        self.assertEqual(conn.execute("SELECT count(*) FROM tracks").fetchone()[0], 0)
+
+    def test_two_tracks_cannot_share_a_path(self):
+        conn = catalog.connection()
+        _add_folder_and_tracks(conn)
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE tracks SET path_key = 'd:\\música «ñ»\\a.mp3'")
+
+
 class NewerCatalogTests(CatalogCase):
     def test_a_catalog_from_a_newer_app_is_not_touched(self):
         conn = sqlite3.connect(catalog.path())
@@ -307,6 +339,21 @@ def _add_tags(conn):
     conn.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, weight REAL, raw BLOB)")
 
 
+def _add_folder_and_tracks(conn):
+    """Filas de las tablas de la tarea 8, con valores de todo tipo (también NULL y textos raros)."""
+    conn.execute("INSERT INTO folders (id, path, path_key, missing, added_at, scanned_at) "
+                 "VALUES (7, 'D:\\Música «ñ»', 'd:\\música «ñ»', 1, '2026-12-04T10:00:00Z', NULL)")
+    conn.executemany(
+        "INSERT INTO tracks (id, folder_id, path, path_key, size, mtime_ns, fingerprint, fp_version, title, artist, "
+        "album, genre, bpm, musical_key, duration, manual_fields, missing, added_at, changed_at) "
+        "VALUES (?, 7, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-12-04T10:00:00Z', '2026-12-04T11:00:00Z')",
+        [("6f1c0d7e-0000-4000-8000-000000000001", "D:\\Música «ñ»\\a.mp3", "d:\\música «ñ»\\a.mp3", 2**40,
+          1_700_000_000_123_456_789, "ab" * 32, 1, "Título «ñ»", "Artista", "", "Trap", 92, "Am", 183.25,
+          '["title"]', 0),
+         ("6f1c0d7e-0000-4000-8000-000000000002", "D:\\Música «ñ»\\roto.flac", "d:\\música «ñ»\\roto.flac", 0,
+          0, None, 1, "", "", "", "", None, "", 0.0, "[]", 1)])
+
+
 class TransferCase(CatalogCase):
     def setUp(self):
         super().setUp()
@@ -391,11 +438,14 @@ class RoundTripTests(TransferCase):
             conn = catalog.connection()
             conn.executemany("INSERT INTO tags (name, weight, raw) VALUES (?, ?, ?)",
                              [("trap", 0.5, b"\x00\xff"), ("boom bap", None, None), ("lo-fi «ñ»", -1e300, b"")])
+            _add_folder_and_tracks(conn)
             exported = dump(self.export())
             conn.execute("DELETE FROM tags")
+            conn.execute("DELETE FROM folders")
             catalog.import_from(self.file("copia.db"))
             self.assertEqual(live_dump(), exported)
             self.assertEqual(len(exported["tags"][1]), 3)
+            self.assertEqual((len(exported["folders"][1]), len(exported["tracks"][1])), (1, 2))
             catalog.close_all()
 
     def test_the_previous_catalog_is_kept(self):
@@ -559,7 +609,7 @@ class OtherVersionTests(TransferCase):
             self.assertEqual(now["notes"][1], [(1, "migrada")])
             self.assertIn(("k3", "antiguo 3 · ñ á «»"), now["meta"][1])
             catalog.close_all()
-        self.assertEqual(version_of(src), 1)           # el archivo elegido sigue igual
+        self.assertEqual(version_of(src), catalog.SCHEMA_VERSION)   # el archivo elegido sigue igual
 
     def test_an_older_export_that_cannot_be_migrated_changes_nothing(self):
         src = self.export()
