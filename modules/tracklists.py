@@ -13,6 +13,7 @@ Exportación:
 """
 import csv
 import os
+from modules import catalog
 from modules import data_store as ds
 from modules.musickeys import camelot
 
@@ -201,6 +202,78 @@ def _move(cfg, found, old, new_path, info):
         else:
             entry.clear()
             entry.update(entry_from_track(dict(info, path=new_path)))
+
+
+# ----------------------------------------------------------------- en el catálogo (tarea 10)
+# Desde la tarea 10 las tracklists se guardan en el catálogo, no en el JSON. La pantalla sigue
+# trabajando con el formato de siempre ({"playlists": [...]}, entradas con ruta guardada y "key"):
+# `catalog_load` lo lee del catálogo y `catalog_save` lo guarda entero.
+
+def bpm_number(value):
+    """Un BPM guardado como texto o número → entero positivo, o None."""
+    try:
+        bpm = int(round(float(str(value).strip().replace(",", "."))))
+    except (TypeError, ValueError):
+        return None
+    return bpm if bpm > 0 else None
+
+
+def duration_number(value):
+    """Una duración guardada → segundos positivos, o 0.0."""
+    try:
+        duration = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return duration if duration > 0 else 0.0
+
+
+def _text(value):
+    return str(value).strip() if value is not None else ""
+
+
+def to_catalog_entry(raw):
+    """Una entrada del formato de siempre → la del catálogo (ruta absoluta), o None si no tiene ruta.
+
+    La ruta se resuelve con `ds.expected_path`: nunca otro archivo por llamarse igual (ADR 0020).
+    """
+    stored = raw.get("path") if isinstance(raw, dict) else None
+    if not isinstance(stored, str) or not stored.strip():
+        return None
+    return {"path": ds.expected_path(stored.strip()), "title": _text(raw.get("title")),
+            "artist": clean_meta(_text(raw.get("artist"))), "album": clean_meta(_text(raw.get("album"))),
+            "genre": _text(raw.get("genre")), "bpm": bpm_number(raw.get("bpm")),
+            "musical_key": _text(raw.get("key")), "duration": duration_number(raw.get("duration"))}
+
+
+def from_catalog_entry(entry):
+    """Una entrada del catálogo → el formato de siempre (con su `track_id` y la ruta con que se leyó)."""
+    stored = ds.to_stored_path(entry["path"])
+    return {"path": stored, "loaded_path": stored, "title": entry["title"], "artist": entry["artist"],
+            "album": entry["album"], "genre": entry["genre"], "duration": float(entry["duration"] or 0.0),
+            "bpm": str(entry["bpm"] or ""), "key": entry["musical_key"], "track_id": entry["track_id"]}
+
+
+def catalog_load():
+    """Las tracklists del catálogo en el formato de siempre: {"playlists": [{id, name, tracks}]}."""
+    return {"playlists": [{"id": p["id"], "name": p["name"],
+                           "tracks": [from_catalog_entry(e) for e in p["entries"]]}
+                          for p in catalog.playlists_full()]}
+
+
+def catalog_save(lists):
+    """Guarda en el catálogo todas las tracklists de `lists` (lanza catalog.ListsError o sqlite3.Error)."""
+    out = []
+    for playlist in get_playlists(lists):
+        entries = []
+        for raw in playlist["tracks"]:
+            entry = to_catalog_entry(raw)
+            if entry is not None:
+                # Si la pantalla no cambió la ruta, la entrada sigue con su ficha aunque esta se haya movido
+                # entre tanto (un escaneo la relocalizó); si la cambió, se busca la ficha de la ruta nueva.
+                same = raw.get("loaded_path") == raw.get("path")
+                entries.append(dict(entry, track_id=raw.get("track_id"), keep_track=same))
+        out.append({"id": playlist["id"], "name": playlist["name"], "entries": entries})
+    catalog.replace_playlists(out)
 
 
 def total_duration(entries):

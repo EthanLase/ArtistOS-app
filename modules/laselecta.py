@@ -16,6 +16,7 @@ import os
 import sqlite3
 import sys
 import threading
+import time
 import subprocess
 import importlib.util
 import flet as ft
@@ -23,6 +24,8 @@ from modules import catalog
 from modules import data_store as ds
 from modules import downloads
 from modules import gig_sync
+from modules import legacy_import
+from modules import library_scan
 from modules import relocate
 from modules import serato
 from modules import serato_ui
@@ -132,8 +135,7 @@ def get_cfg(desktop):
     cfg.setdefault("sync_lists", False)  # Gig Sync: dejar también las listas (ADR 0022)
     cfg.setdefault("quality", "320")
     cfg.setdefault("custom_genres", [])
-    cfg.setdefault("analysis", {})
-    cfg.setdefault("playlists", [])
+    # «analysis» y «playlists» ya no se crean: desde la tarea 10 viven en el catálogo (el JSON no se toca)
     cfg.setdefault("active_playlist", None)
     return cfg
 
@@ -206,6 +208,44 @@ def read_track_info(path, cfg=None):
     return info
 
 
+def track_from_catalog(rec):
+    """Una ficha del catálogo con los campos que usan la biblioteca, las tracklists y el reproductor."""
+    return {"id": rec["id"], "path": rec["path"], "file": os.path.basename(rec["path"]),
+            "title": rec["title"] or os.path.splitext(os.path.basename(rec["path"]))[0],
+            "artist": tl.clean_meta(rec["artist"]), "album": tl.clean_meta(rec["album"]), "genre": rec["genre"],
+            "duration": float(rec["duration"] or 0.0), "bpm": str(rec["bpm"] or ""), "key": rec["musical_key"]}
+
+
+def prepare_catalog(cfg):
+    """La primera vez que se abre LaSelecta con el catálogo (tarea 10): añade la carpeta de la biblioteca de
+    antes y trae del JSON las tracklists y el análisis, una sola vez. Devuelve el resumen o None.
+
+    No escanea (eso va en un hilo). Si el catálogo no se puede escribir, lo anota y sigue.
+    """
+    try:
+        if catalog.legacy_import_done() is not None:
+            return None
+        folder = cfg.get("library_dir") or ""
+        if folder and os.path.isdir(folder) and not catalog.folders():
+            try:
+                catalog.add_folder(folder)
+            except catalog.FolderError as ex:
+                _log.info("No se añadió la carpeta de la biblioteca %s al catálogo: %s", folder, ex.reason)
+        return legacy_import.run(cfg)
+    except Exception:
+        _log.warning("No se pudieron pasar los datos de LaSelecta al catálogo", exc_info=True)
+        return None
+
+
+def in_catalog(folder):
+    """True si `folder` es una carpeta del catálogo o está dentro de una."""
+    if not folder:
+        return False
+    key = catalog.path_key(folder)
+    return any(catalog.path_key(f["path"]) == key for f in catalog.folders()) \
+        or catalog.folder_for(os.path.join(folder, "_")) is not None
+
+
 def artist_label(artist):
     """El artista tal como se enseña: si no se conoce, el texto traducido (nunca se guarda)."""
     return artist or i18n.t("common.unknown_artist")
@@ -249,12 +289,10 @@ def probe_duration(path):
         return 0.0
 
 
-def write_analysis(cfg, path, bpm, key, duration=None, tag=True):
-    entry = dict(cfg["analysis"].get(_cache_key(path), {}))
-    entry.update(bpm=bpm, key=key)
-    if duration:
-        entry["duration"] = round(float(duration), 2)
-    cfg["analysis"][_cache_key(path)] = entry
+def write_analysis(track, bpm, key, duration=None, tag=True):
+    """Guarda el análisis en la ficha del catálogo y, con `tag`, en las etiquetas del MP3 (como siempre)."""
+    path = track["path"]
+    catalog.set_analysis(track["id"], int(bpm), key, round(float(duration), 2) if duration else None)
     if tag and HAVE_MUTAGEN and path.lower().endswith(".mp3"):
         try:
             try:
@@ -311,8 +349,16 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     can_pick = desktop or media_access.is_android(page)
     cfg = get_cfg(desktop)
     inject_tool_paths()
+    prepare_catalog(cfg)
+    # Las tracklists viven en el catálogo; la pantalla trabaja con el formato de siempre y las guarda enteras.
+    try:
+        lists = tl.catalog_load()
+    except Exception:
+        _log.warning("No se pudieron leer las tracklists del catálogo", exc_info=True)
+        lists = {"playlists": []}
 
-    state = {"alive": True, "scanned": False, "analyzing": False, "analysis_cancel": False}
+    state = {"alive": True, "scanned": False, "analyzing": False, "analysis_cancel": False,
+             "scan_cancel": threading.Event(), "scanning": False, "rescan": False}
     lib = {"tracks": [], "shown": [], "sort": "title", "asc": True, "filter": ""}
     player = get_player(page)
     lib_buttons, pl_buttons = {}, {}
@@ -323,6 +369,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     # se prepara otra y se sustituye (si no, Flet 0.25.0 puede dar por enviadas filas que no lo están y esa
     # lista deja de actualizarse). El cerrojo evita además que dos repintados se mezclen.
     lists_lock = threading.RLock()
+    lists_store_lock = threading.Lock()      # guardar y releer las tracklists, de uno en uno
 
     def one_at_a_time(fn):
         def run(*args):
@@ -334,8 +381,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ============================================================ DESCARGAS (en modules/downloads.py)
     def after_download(folder):
-        if state["alive"] and cfg["library_dir"] == folder:
-            scan_library()
+        if state["alive"] and in_catalog(folder):
+            scan_library(again=True)
 
     def pick_download_folder(title, on_chosen):
         pick.update(mode="download_output", on_chosen=on_chosen)
@@ -371,11 +418,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ds.save_data()
             gig.show_destination()
         else:
-            cfg["library_dir"] = e.path
-            lib_folder_text.value = e.path
-            _upd(lib_folder_text)
-            ds.save_data()
-            scan_library()
+            add_library_folder(e.path)
 
     file_picker.on_result = on_picker_result
 
@@ -386,7 +429,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if allowed == media_access.NONE:
             snack(page, i18n.t("library.no_permission_snack"))
             return
-        file_picker.get_directory_path(dialog_title="Carpeta de biblioteca principal")
+        file_picker.get_directory_path(dialog_title=i18n.t("library.add_folder_title"))
 
     def pick_sync_dest(e):
         pick["mode"] = "sync_dest"
@@ -472,8 +515,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ============================================================ BIBLIOTECA
     count_text = ft.Text("", size=12, color=theme["text_secondary"])
-    lib_folder_text = ft.Text(cfg["library_dir"], size=11, color=theme["text_secondary"], max_lines=1,
+    lib_folder_text = ft.Text("", size=11, color=theme["text_secondary"], max_lines=2,
                               overflow=ft.TextOverflow.ELLIPSIS)
+    scan_text = ft.Text("", size=12, color=theme["accent"], visible=False)
+    scan_bar = ft.ProgressBar(value=None, color=theme["accent"], bar_height=6, visible=False)
     analysis_text = ft.Text("", size=12, color=theme["accent"])
     analysis_bar = ft.ProgressBar(value=0, color=theme["accent"], bar_height=6, visible=False)
     access = {"level": media_access.ALL}
@@ -524,32 +569,182 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         refresh_play_icons()
         _upd(list_view, count_text)
 
-    def _scan(folder):
-        allowed = media_access.check(page)
-        show_access(allowed)
-        if allowed == media_access.NONE:
-            # Sin permiso la carpeta parece vacía sin ningún error: no se toca lo que ya hubiera.
-            return
+    def show_folders():
         try:
-            tracks = []
-            for root, _dirs, files in os.walk(folder):
-                for f in sorted(files):
-                    if f.lower().endswith(AUDIO_EXTS):
-                        tracks.append(read_track_info(os.path.join(root, f), cfg))
-            lib["tracks"] = tracks
+            paths = [f["path"] for f in catalog.folders()]
         except Exception:
-            _log.warning("Falló el escaneo de la biblioteca en %s", folder, exc_info=True)
+            _log.warning("No se pudieron leer las carpetas del catálogo", exc_info=True)
+            paths = []
+        lib_folder_text.value = (i18n.t("library.folders", folders=" · ".join(paths)) if paths
+                                 else i18n.t("library.no_folders"))
+        _upd(lib_folder_text)
+
+    def load_library():
+        """Lo que hay en el catálogo (sin mirar el disco): las fichas cuyo archivo está."""
+        try:
+            lib["tracks"] = [track_from_catalog(rec) for rec in catalog.tracks() if not rec["missing"]]
+        except Exception:
+            _log.warning("No se pudo leer la biblioteca del catálogo", exc_info=True)
             lib["tracks"] = []
         render_library()
 
-    def scan_library(e=None):
-        folder = cfg["library_dir"]
-        state["scanned"] = True
-        if not os.path.isdir(folder):
-            lib["tracks"] = []
-            render_library()
+    def set_scan_ui(running, text=""):
+        cancel_scan_btn.visible = scan_bar.visible = running
+        scan_text.value, scan_text.visible = text, bool(text)
+        _upd(cancel_scan_btn, scan_bar, scan_text)
+
+    progress_seen = {"at": 0.0}
+
+    def on_scan_progress(done, total, path):
+        now = datetime.datetime.now().timestamp()
+        if done < total and now - progress_seen["at"] < 0.2:     # sin inundar la pantalla
             return
-        threading.Thread(target=_scan, args=(folder,), daemon=True).start()
+        progress_seen["at"] = now
+        scan_bar.value = (done / total) if total else None
+        scan_text.value, scan_text.visible = i18n.t("library.scanning", done=done, total=total), True
+        _upd(scan_bar, scan_text)
+
+    scan_gate = threading.Lock()
+
+    def on_scan_done(summary, error):
+        """Repinta y, lo último, el resumen: cuando se lee, la biblioteca y las tracklists ya están al día."""
+        if state["alive"] and not isinstance(error, library_scan.ScanBusy):
+            load_library()
+            if summary and (summary["relocated"] or summary["linked_entries"]):
+                reload_lists()
+            else:
+                sync_tracklist_views()      # el BPM y la tonalidad de las tracklists salen de la biblioteca
+            if error is not None:
+                set_scan_ui(False)
+                snack(page, i18n.t("library.scan_failed", error=error))
+            else:
+                text = i18n.t("library.scan_cancelled") if summary["cancelled"] else i18n.t(
+                    "library.scan_done", added=summary["added"], relocated=summary["relocated"],
+                    missing=summary["missing"])
+                set_scan_ui(False, "" if summary["no_access"] else text)
+        with scan_gate:
+            state["scanning"] = False
+            again, state["rescan"] = state["rescan"], False
+        if state["alive"] and (again or isinstance(error, library_scan.ScanBusy)):
+            scan_library(again=again)       # una descarga llegó mientras tanto, u otro empezó antes que este
+
+    def scan_library(e=None, again=False):
+        """Lee el catálogo y escanea sus carpetas en un hilo (con progreso y «Cancelar»).
+
+        Si ya hay uno en marcha de esta vista, su final repinta; con `again` (una descarga que acaba de llegar,
+        y que ese escaneo pudo haber dejado atrás) se repite al terminar. Si es de otra vista (la que se acaba de
+        cerrar), se espera a que acabe y se escanea.
+        """
+        state["scanned"] = True
+        show_folders()
+        if not lib["tracks"]:
+            load_library()
+
+        def run():
+            allowed = media_access.check(page)
+            show_access(allowed)
+            if allowed == media_access.NONE or not state["alive"]:
+                return            # sin permiso la carpeta parece vacía sin error: no se toca nada
+            with scan_gate:                       # al abrir y «Refrescar» a la vez: un solo escaneo
+                if state["scanning"]:
+                    state["rescan"] = state["rescan"] or again
+                    return
+                state["scanning"] = True
+            while library_scan.is_running():
+                if not state["alive"]:
+                    state["scanning"] = False
+                    return
+                time.sleep(0.2)
+            # Primero el aviso de cancelar y luego mirar si sigue abierta: si se sale justo entre medias, la
+            # limpieza (que marca `alive` y después avisa al de `scan_cancel`) cancela este antes de leer nada.
+            cancel = state["scan_cancel"] = threading.Event()
+            if not state["alive"]:
+                state["scanning"] = False
+                return
+            set_scan_ui(True, i18n.t("library.scan_preparing"))
+            library_scan.start(access=allowed, progress=on_scan_progress, cancel=cancel, on_done=on_scan_done)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def cancel_scan(e=None):
+        state["scan_cancel"].set()
+        scan_text.value = i18n.t("library.scan_cancelling")
+        _upd(scan_text)
+
+    cancel_scan_btn = btn(theme, i18n.t("library.scan_cancel"), ft.Icons.CANCEL, cancel_scan,
+                          bgcolor=theme["danger"], visible=False)
+
+    def add_library_folder(path):
+        try:
+            catalog.add_folder(path)
+        except catalog.FolderError as ex:
+            if ex.reason == "already_added":
+                snack(page, i18n.t("library.folder_already_added"))
+                scan_library()                 # quien la vuelve a elegir quiere verla al día
+            elif ex.reason == "inside_other":
+                snack(page, i18n.t("library.folder_inside_other", folder=ex.other))
+            elif ex.reason == "read_only":
+                snack(page, i18n.t("catalog.error_read_only"))
+            else:
+                snack(page, i18n.t("library.folder_not_found"))
+            return
+        except Exception as ex:
+            _log.warning("No se pudo añadir la carpeta %s al catálogo", path, exc_info=True)
+            snack(page, i18n.t("library.scan_failed", error=ex))
+            return
+        cfg["library_dir"] = path            # la última elegida: la usan Descargas y «Buscar archivo»
+        ds.save_data()
+        scan_library()
+
+    def remove_library_folder(folder):
+        try:
+            impact = catalog.removal_impact(folder["id"])
+        except Exception:
+            _log.warning("No se pudo calcular qué se pierde al quitar %s", folder["path"], exc_info=True)
+            return
+        text = i18n.t("library.remove_folder_text", folder=folder["path"], n=impact["tracks"])
+        if impact["manual"]:
+            text += " " + i18n.t("library.remove_folder_manual", n=impact["manual"])
+
+        def do_remove():
+            try:
+                catalog.remove_folder(folder["id"])
+            except Exception as ex:
+                _log.warning("No se pudo quitar la carpeta %s del catálogo", folder["path"], exc_info=True)
+                snack(page, i18n.t("library.scan_failed", error=ex))
+                return
+            show_folders()
+            load_library()
+            reload_lists()
+
+        confirm_dialog(page, theme, i18n.t("library.remove_folder_title"), text, do_remove,
+                       ok_text=i18n.t("library.remove_folder_ok"))
+
+    def folders_dialog(e=None):
+        try:
+            folders = catalog.folders()
+        except Exception:
+            _log.warning("No se pudieron leer las carpetas del catálogo", exc_info=True)
+            folders = []
+
+        def remove(folder):
+            page.close(dlg)                 # dos diálogos a la vez no se ven bien en Flet 0.25
+            remove_library_folder(folder)
+
+        def add(ev):
+            page.close(dlg)
+            pick_library(ev)
+
+        rows = [ft.Row([
+            ft.Text(f["path"] + (" " + i18n.t("library.folder_missing") if f["missing"] else ""), size=12,
+                    color=theme["danger"] if f["missing"] else theme["text_primary"], expand=True, selectable=True),
+            ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color=theme["danger"],
+                          tooltip=i18n.t("library.remove_folder_title"), on_click=lambda ev, f=f: remove(f)),
+        ]) for f in folders] or [ft.Text(i18n.t("library.no_folders"), size=12, color=theme["text_secondary"])]
+        if can_pick:
+            rows.append(ft.TextButton(i18n.t("library.add_folder"), icon=ft.Icons.CREATE_NEW_FOLDER, on_click=add))
+        dlg = form_dialog(page, theme, i18n.t("library.folders_title"), rows, i18n.t("library.close"),
+                          lambda: None, width=560)
 
     search_field = field(theme, "Buscar...", text_size=13, width=300, prefix_icon=ft.Icons.SEARCH,
                          on_change=lambda e: (lib.update(filter=search_field.value), render_library()))
@@ -561,6 +756,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         def ok():
             g = (genre_in.value or "").strip()
             write_genre(t["path"], g)
+            catalog.edit_track(t["id"], genre=g)
             t["genre"] = g
             render_library()
         form_dialog(page, theme, f"Editar género: {t['title']}", [genre_in], "Guardar", ok)
@@ -601,16 +797,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                     if new_bpm <= 0 or not new_key:
                         raise ValueError("análisis sin resultado")
                     bpm, key = bpm or str(new_bpm), key or new_key
-                write_analysis(cfg, t["path"], int(bpm), key, duration, tag=need_tags)
+                write_analysis(t, int(bpm), key, duration, tag=need_tags)
                 t["duration"], t["bpm"], t["key"] = duration, str(bpm), key
                 done += 1
             except Exception:
                 _log.warning("Falló el análisis de %s", t.get("path"), exc_info=True)
                 failed += 1
-        try:
-            ds.save_data()
-        except OSError:
-            pass
         state.update(analyzing=False, analysis_cancel=False)
         if not state["alive"]:
             return
@@ -649,16 +841,40 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     pl_dd = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
                         color=theme["text_primary"], border_color=theme["border_color"])
 
+    def save_lists():
+        """Guarda las tracklists en el catálogo (y la elegida, que es un ajuste, en el JSON)."""
+        with lists_store_lock:
+            try:
+                tl.catalog_save(lists)
+            except Exception as ex:
+                _log.warning("No se pudieron guardar las tracklists en el catálogo", exc_info=True)
+                snack(page, i18n.t("library.lists_not_saved", error=ex))
+        ds.save_data()
+
+    def reload_lists():
+        """Vuelve a leer las tracklists: tras un escaneo pueden apuntar a archivos movidos.
+
+        Antes guarda lo que haya en pantalla, para no perder un cambio hecho mientras se escaneaba.
+        """
+        with lists_store_lock:
+            try:
+                tl.catalog_save(lists)
+                lists["playlists"] = tl.catalog_load()["playlists"]
+            except Exception:
+                _log.warning("No se pudieron releer las tracklists del catálogo", exc_info=True)
+                return
+        sync_tracklist_views()
+
     def active_playlist():
-        pls = tl.get_playlists(cfg)
-        p = tl.find_playlist(cfg, cfg.get("active_playlist"))
+        pls = tl.get_playlists(lists)
+        p = tl.find_playlist(lists, cfg.get("active_playlist"))
         if p is None and pls:
             p = pls[0]
             cfg["active_playlist"] = p["id"]
         return p
 
     def refresh_playlist_dd():
-        pls = tl.get_playlists(cfg)
+        pls = tl.get_playlists(lists)
         pl_dd.options = [ft.dropdown.Option(key=p["id"], text=f"{p['name']} ({len(p['tracks'])})") for p in pls]
         p = active_playlist()
         pl_dd.value = p["id"] if p else None
@@ -672,7 +888,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                        tooltip=i18n.t("relocate.find_all_tooltip"))
 
     def missing_count():
-        return len(tl.missing_originals(cfg))
+        return len(tl.missing_originals(lists))
 
     def runtime_tracks(playlist):
         index = {_cache_key(t["path"]): t for t in lib["tracks"]}
@@ -708,12 +924,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
         def move(delta):
             if tl.move_entry(playlist, i, delta):
-                ds.save_data()
+                save_lists()
                 render_playlist()
 
         def remove():
             tl.remove_entry(playlist, i)
-            ds.save_data()
+            save_lists()
             sync_tracklist_views()
 
         return ft.Container(
@@ -799,9 +1015,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 name_in.error_text = "Obligatorio"
                 _upd(name_in)
                 return False
-            p = tl.create_playlist(cfg, name)
+            p = tl.create_playlist(lists, name)
             cfg["active_playlist"] = p["id"]
-            ds.save_data()
+            save_lists()
             sync_tracklist_views()
 
         form_dialog(page, theme, "Nueva tracklist", [name_in], "Crear", ok)
@@ -820,7 +1036,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 _upd(name_in)
                 return False
             p["name"] = name
-            ds.save_data()
+            save_lists()
             sync_tracklist_views()
 
         form_dialog(page, theme, "Renombrar tracklist", [name_in], "Guardar", ok)
@@ -832,9 +1048,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             return
 
         def do_delete():
-            tl.get_playlists(cfg).remove(p)
+            tl.get_playlists(lists).remove(p)
             cfg["active_playlist"] = None  # active_playlist() elegirá la primera que quede
-            ds.save_data()
+            save_lists()
             sync_tracklist_views()
 
         confirm_dialog(page, theme, "Eliminar tracklist",
@@ -845,9 +1061,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if p is None:
             snack(page, "Crea primero una tracklist con «Nueva».")
             return
-        if not state["scanned"] and os.path.isdir(cfg["library_dir"]):
-            state["scanned"] = True
-            _scan(cfg["library_dir"])
+        if not lib["tracks"]:
+            load_library()
         if access["level"] == media_access.NONE:
             snack(page, i18n.t("library.no_permission_snack"))
             return
@@ -895,7 +1110,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 snack(page, "No has seleccionado ningún tema.")
                 return False
             added, skipped = tl.add_tracks(p, chosen)
-            ds.save_data()
+            save_lists()
             sync_tracklist_views()
             snack(page, f"{added} temas añadidos" + (f" ({skipped} ya estaban)" if skipped else ""))
 
@@ -973,7 +1188,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         dlg = form_dialog(page, theme, f"Exportar «{p['name']}»", [fmt_dd, note], "Exportar", ok)
 
     def pick_playlist_dialog(tracks):
-        pls = tl.get_playlists(cfg)
+        pls = tl.get_playlists(lists)
         options = [ft.dropdown.Option(key=p["id"], text=p["name"]) for p in pls]
         options.append(ft.dropdown.Option(key="__new__", text="➕ Nueva tracklist..."))
         current = active_playlist()
@@ -995,12 +1210,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                     name_in.error_text = "Obligatorio"
                     _upd(name_in)
                     return False
-                p = tl.create_playlist(cfg, name)
+                p = tl.create_playlist(lists, name)
             else:
-                p = tl.find_playlist(cfg, dd.value)
+                p = tl.find_playlist(lists, dd.value)
             added, skipped = tl.add_tracks(p, tracks)
             cfg["active_playlist"] = p["id"]
-            ds.save_data()
+            save_lists()
             sync_tracklist_views()
             snack(page, f"{added} añadido(s) a «{p['name']}»" + (" (ya estaba)" if skipped and not added else ""))
 
@@ -1012,6 +1227,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         file_picker.get_directory_path(dialog_title=i18n.t("relocate.folder_title"))
 
     def after_relocate(new_paths):
+        if new_paths:
+            save_lists()                   # el buscador cambia las rutas en `lists`; el catálogo, aquí
         def same(path):
             return os.path.normcase(os.path.normpath(path))
         new = {same(path) for path in new_paths}
@@ -1023,16 +1240,17 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         sync_tracklist_views()
 
     relocator = relocate.Relocator(
-        page, theme, cfg, folders=lambda: [ds.MUSIC_DIR, cfg["library_dir"]], extensions=AUDIO_EXTS,
+        page, theme, lists, folders=lambda: [ds.MUSIC_DIR] + [f["path"] for f in catalog.folders()],
+        extensions=AUDIO_EXTS,
         read_info=lambda path: read_track_info(path, cfg), pick_file=pick_original,
         pick_folder=pick_original_folder, on_done=after_relocate)
 
     # ============================================================ GIG SYNC (en modules/gig_sync.py)
     def sync_playlist(pid):
-        return tl.find_playlist(cfg, pid) if pid else active_playlist()
+        return tl.find_playlist(lists, pid) if pid else active_playlist()
 
     gig = gig_sync.GigSyncTab(
-        page, theme, cfg, playlists=lambda: tl.get_playlists(cfg), playlist=sync_playlist,
+        page, theme, cfg, playlists=lambda: tl.get_playlists(lists), playlist=sync_playlist,
         tracks_of=runtime_tracks, artist_label=artist_label, pill=pill, pick_destination=pick_sync_dest,
         find_original=relocator.start if desktop else None,
         find_all=relocator.start_all if desktop else None, missing_count=missing_count)
@@ -1040,9 +1258,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     # ============================================================ MONTAJE DE VISTAS
     library_tab = ft.Container(
         content=ft.Column([
-            ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=can_pick),
+            ft.Row([btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library,
+                        visible=can_pick),
+                    btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
+                        bgcolor=theme["neutral_btn"]),
                     btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
-                    analyze_btn, cancel_analysis_btn,
+                    cancel_scan_btn, analyze_btn, cancel_analysis_btn,
                     btn(theme, i18n.t("catalog.export"), ft.Icons.UPLOAD_FILE, pick_catalog_export,
                         bgcolor=theme["neutral_btn"], disabled=not desktop,
                         tooltip=i18n.t("catalog.export_tooltip") if desktop
@@ -1051,7 +1272,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                         bgcolor=theme["neutral_btn"], tooltip=i18n.t("catalog.import_tooltip"))],
                    spacing=8, run_spacing=6, wrap=True),
             ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text,
-            analysis_text, analysis_bar, access_text, list_view,
+            analysis_text, analysis_bar, access_text, scan_text, scan_bar, list_view,
         ], spacing=8), padding=15, expand=True)
 
     tracklist_tab = ft.Container(
@@ -1110,7 +1331,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     render_playlist()
     gig.refresh_playlists()
 
-    register_cleanup(page, lambda: state.update(alive=False))
+    register_cleanup(page, lambda: (state.update(alive=False), state["scan_cancel"].set()))
     register_cleanup(page, gig.close)
     register_cleanup(page, relocator.close)
     register_cleanup(page, downloader.close)

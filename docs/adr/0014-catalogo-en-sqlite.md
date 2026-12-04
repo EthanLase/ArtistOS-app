@@ -102,7 +102,7 @@ bloquear o copiar a medias la base y sus archivos auxiliares. **No se ha probado
   silencio filas de las tracklists, y el JSON tiene entradas de archivos que no están en ninguna carpeta.
 - Al relocalizar o enlazar a mano, las entradas que apuntaban a la ficha que se borra pasan a la que se conserva.
 - **Ids de las listas:** las importadas conservan el del JSON (`pl_…`), porque el registro que Gig Sync deja en el USB
-  (ADR 0022) los usa para reconocer sus listas. Las nuevas llevarán UUID.
+  (ADR 0022) los usa para reconocer sus listas. Las nuevas siguen con `ds.new_id("pl")`, como hasta ahora.
 - **Importación una sola vez:** se apunta en `meta` (`legacy_import`, con un resumen y la fecha) dentro de la misma
   transacción que lo importado: o entra todo y queda apuntado, o nada. El JSON no se escribe, ni siquiera se guarda.
   Las rutas se resuelven con `data_store.expected_path`, **sin** la búsqueda por nombre (ADR 0020).
@@ -111,3 +111,19 @@ bloquear o copiar a medias la base y sus archivos auxiliares. **No se ha probado
   recuperan reescaneando (el análisis solo escribe etiquetas en los MP3), así que un escaneo no debe borrarlos y quitar
   la carpeta debe avisar de que se pierden. **Descartado** guardarlos como datos del archivo: un reescaneo tras
   cambiar el archivo los dejaría vacíos.
+
+## Anotación (2026-12-04): la tarea 10, las pantallas (parte 2)
+
+- **La pantalla de tracklists no se reescribe:** sigue con su formato de siempre (`{"playlists": [...]}`, rutas
+  guardadas y `key`), que ahora se lee del catálogo (`tracklists.catalog_load`) y se guarda **entero** en él
+  (`catalog_save` → `catalog.replace_playlists`) tras cada cambio. Así Tracklist, Gig Sync y «Buscar archivo» siguen
+  igual. **Descartado** reescribirlas para trabajar con ids de ficha: un PR mucho mayor para la misma función; la
+  pantalla nueva de la Biblioteca llega en las tareas 11 a 14.
+- Cada entrada recuerda la ruta con que se leyó: si la pantalla no la cambió, conserva su ficha aunque esta se haya
+  movido entre tanto (un escaneo la relocalizó); si la cambió («Buscar archivo»), se busca la ficha de la ruta nueva.
+  Guardar y releer van con un cerrojo, y tras un escaneo que movió o enlazó algo se guarda lo que haya en pantalla
+  antes de releer.
+- **El análisis** (`catalog.set_analysis`) deja el BPM y la tonalidad como escritos a mano, como el importado; si la
+  ficha no tenía duración, también la duración medida, para que un reescaneo que no sabe leerla no la deje en 0.
+- **Primera apertura:** el aviso de que ya se importó es lo que marca «primera vez»; quitar después todas las carpetas
+  no vuelve a añadir la de antes.

@@ -23,6 +23,7 @@ from modules import data_store as ds  # noqa: E402
 from modules import legacy_import  # noqa: E402
 from modules import library_scan as scan  # noqa: E402
 from modules import test_fingerprint as samples  # noqa: E402
+from modules import tracklists as tl  # noqa: E402
 
 
 class ImportCase(unittest.TestCase):
@@ -293,6 +294,101 @@ class LinkTests(ImportCase):
         self.assertEqual([e["track_id"] for e in self.entries("pl_a")], [old_id, new_id])   # «no encontrada» y nueva
         catalog.relink(old_id, new_id)
         self.assertEqual([e["track_id"] for e in self.entries("pl_a")], [old_id, old_id])
+
+
+# ------------------------------------------------------------------ las tracklists de la pantalla (parte 2)
+
+class ListsStoreTests(ImportCase):
+    """tracklists.catalog_load y catalog_save: la pantalla trabaja con el formato de siempre."""
+
+    def test_round_trip_keeps_order_names_and_data(self):
+        a = self.put(self.music, "a.flac")
+        lists = {"playlists": [
+            {"id": "pl_1", "name": "Bolo «ñ»", "tracks": [entry(a, artist="Desconocido"), entry("Álbum/b.flac")]},
+            {"id": "pl_2", "name": "Vacía", "tracks": []}]}
+        tl.catalog_save(lists)
+        loaded = tl.catalog_load()["playlists"]
+        self.assertEqual([(p["id"], p["name"], len(p["tracks"])) for p in loaded],
+                         [("pl_1", "Bolo «ñ»", 2), ("pl_2", "Vacía", 0)])
+        first, second = loaded[0]["tracks"]
+        self.assertEqual((first["artist"], first["bpm"], first["key"], first["duration"]), ("", "92", "Am", 180.0))
+        self.assertEqual(second["path"], "Álbum/b.flac")                # relativa a Proyectos/, como siempre
+        self.assertEqual(os.path.normpath(ds.expected_path(first["path"])), os.path.normpath(a))
+
+    def test_saving_again_replaces_everything(self):
+        tl.catalog_save({"playlists": [{"id": "pl_1", "name": "Uno", "tracks": [entry("x.flac")]},
+                                       {"id": "pl_2", "name": "Dos", "tracks": []}]})
+        tl.catalog_save({"playlists": [{"id": "pl_2", "name": "Dos bis", "tracks": [entry("y.flac"), entry("x.flac")]}]})
+        [only] = tl.catalog_load()["playlists"]
+        self.assertEqual((only["id"], only["name"]), ("pl_2", "Dos bis"))
+        self.assertEqual([t["path"] for t in only["tracks"]], ["y.flac", "x.flac"])
+        self.assertEqual(self.count("playlist_entries"), 2)
+
+    def test_entries_link_to_their_track_and_follow_a_moved_file(self):
+        a = self.put(self.music, "a.flac")
+        self.add_and_scan(self.music)
+        tl.catalog_save({"playlists": [{"id": "pl_1", "name": "Bolo", "tracks": [entry(ds.to_stored_path(a))]}]})
+        track_id = self.track_at(a)["id"]
+        self.assertEqual(self.entries("pl_1")[0]["track_id"], track_id)
+        moved = os.path.join(self.music, "sub", "a movido.flac")
+        os.makedirs(os.path.dirname(moved))
+        os.replace(a, moved)
+        scan.scan()
+        [loaded] = tl.catalog_load()["playlists"][0]["tracks"]
+        self.assertEqual(os.path.normpath(ds.expected_path(loaded["path"])), os.path.normpath(moved))    # la pantalla ve la ruta nueva
+        self.assertEqual(loaded["track_id"], track_id)
+        tl.catalog_save(tl.catalog_load())                           # y guardarla no pierde la ficha
+        self.assertEqual(self.entries("pl_1")[0]["track_id"], track_id)
+
+    def test_an_entry_pointed_elsewhere_by_hand_changes_track(self):
+        a, b = self.put(self.music, "a.flac"), self.put(self.music, "b.flac")
+        self.add_and_scan(self.music)
+        tl.catalog_save({"playlists": [{"id": "pl_1", "name": "Bolo", "tracks": [entry(a)]}]})
+        lists = tl.catalog_load()
+        lists["playlists"][0]["tracks"][0]["path"] = ds.to_stored_path(b)   # «Buscar archivo» cambia la ruta
+        tl.catalog_save(lists)
+        self.assertEqual(self.entries("pl_1")[0]["track_id"], self.track_at(b)["id"])
+
+    def test_entries_without_path_are_not_saved(self):
+        tl.catalog_save({"playlists": [{"id": "pl_1", "name": "Bolo", "tracks": [{"title": "sin ruta"}, entry("x.flac")]}]})
+        self.assertEqual(len(self.entries("pl_1")), 1)
+
+    def test_a_catalog_from_a_newer_app_is_not_written(self):
+        catalog.connection().execute(f"PRAGMA user_version = {catalog.SCHEMA_VERSION + 1}")
+        catalog.close_all()
+        with self.assertRaises(catalog.ListsError):
+            tl.catalog_save({"playlists": []})
+
+
+class AnalysisStoreTests(ImportCase):
+    def test_the_analysis_stays_after_a_rescan_of_a_changed_file(self):
+        a = self.put(self.music, "a.flac")
+        self.add_and_scan(self.music)
+        track_id = self.track_at(a)["id"]
+        catalog.set_analysis(track_id, 124, "Fm", 200.0)
+        with open(a, "ab") as f:
+            f.write(b"\x00")
+        scan.scan()
+        track = catalog.get_track(track_id)
+        self.assertEqual((track["bpm"], track["musical_key"]), (124, "Fm"))
+        self.assertIn("bpm", track["manual_fields"])
+
+    def test_the_duration_is_only_filled_if_missing(self):
+        a = self.put(self.music, "a.flac")
+        self.add_and_scan(self.music)
+        track = self.track_at(a)
+        catalog.set_analysis(track["id"], 90, "Am", 999.0)
+        after = catalog.get_track(track["id"])
+        if track["duration"]:
+            self.assertEqual(after["duration"], track["duration"])
+            self.assertNotIn("duration", after["manual_fields"])
+        else:
+            self.assertEqual(after["duration"], 999.0)
+            self.assertIn("duration", after["manual_fields"])
+
+    def test_an_unknown_track(self):
+        with self.assertRaises(KeyError):
+            catalog.set_analysis("no-existe", 90, "Am")
 
 
 if __name__ == "__main__":

@@ -256,10 +256,20 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   vez que las pantallas pasan a leer del catálogo; si no, lo cambiado en la pantalla vieja quedaría fuera. En pantalla
   solo cambia Ajustes. **Probada por el autor en PC el 2026-12-04**, antes de fusionar: la primera vez «Abrir la
   carpeta» no abría nada y sin error (`os.startfile`); desde que las carpetas se abren con `explorer`, sí se abre.
-- **Parte 2 (pendiente):** Biblioteca, Tracklist y Gig Sync leen del catálogo; «Añadir carpeta» (varias) con progreso
-  y «Cancelar»; el permiso de Android pasa al escaneo; el análisis guarda en la ficha; «Buscar archivo» con el enlace
-  manual; la primera vez se añade la carpeta actual, se escanea y se importa. Después, la comprobación del autor con
-  una copia de sus datos.
+- **Parte 2, implementada el 2026-12-04:** la primera vez que se abre LaSelecta se añade al catálogo la carpeta de la
+  biblioteca de antes y se importan las tracklists y el análisis (`laselecta.prepare_catalog`). La Biblioteca lee las
+  fichas del catálogo y escanea sus carpetas en un hilo (`library_scan`), con progreso, «Cancelar» y un resumen
+  (nuevos, movidos, no encontrados); el permiso de Android pasa a ese escaneo. «Cargar carpeta» pasa a ser «Añadir
+  carpeta» (varias) y «Carpetas» las lista y deja quitarlas, avisando de lo que se pierde. El análisis y el género se
+  guardan en la ficha (el análisis sigue escribiendo TBPM/TKEY en los MP3, como antes). Tracklist y Gig Sync trabajan
+  con las tracklists del catálogo (`tracklists.catalog_load` y `catalog_save`); «Buscar archivo» sigue igual y lo que
+  cambia se guarda en el catálogo. Un archivo movido que el escaneo relocaliza por su huella arrastra sus entradas.
+  Pruebas: `test_legacy_import` (29) y, en `test_laselecta_analysis`, una clase nueva de la pantalla con el catálogo y
+  las de antes adaptadas (cada prueba con su catálogo). Decisiones en la anotación del ADR 0014.
+- **Queda fuera** (para la 11 o la 9): decir «son distintos» a una duda de relocalización y enseñar en la Biblioteca
+  las fichas «no encontradas»; hoy solo se ven las que están.
+- **Falta la comprobación del autor** con una copia de sus datos: abrir LaSelecta y ver sus tracklists, su BPM y su
+  tonalidad.
 
 ### 10 bis. `feat(library): elegir carpetas en Android`
 

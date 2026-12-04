@@ -25,11 +25,43 @@ ES = {
 
     # ---------------- Biblioteca: permiso de Android (ADR 0015)
     "library.no_permission": "ArtistOS no tiene permiso para leer tu música, así que no se ha leído la carpeta. "
-                             "Pulsa «Cargar carpeta» para darlo.",
-    "library.audio_only": "Sin el permiso de vídeo pueden faltar los archivos .webm de la carpeta. Pulsa «Cargar "
+                             "Pulsa «Añadir carpeta» para darlo.",
+    "library.audio_only": "Sin el permiso de vídeo pueden faltar los archivos .webm de la carpeta. Pulsa «Añadir "
                           "carpeta» para darlo.",
     "library.no_permission_snack": "Sin permiso para leer tu música no se puede usar la biblioteca. Si no sale "
                                    "la pregunta, dalo en los ajustes de la app.",
+
+    # ---------------- Biblioteca desde el catálogo (tarea 10)
+    "library.add_folder": "Añadir carpeta",
+    "library.add_folder_title": "Añadir una carpeta a la biblioteca",
+    "library.folders_button": "Carpetas",
+    "library.folders_title": "Carpetas de la biblioteca",
+    "library.folders": "Carpetas: {folders}",
+    "library.no_folders": "Todavía no hay carpetas: pulsa «Añadir carpeta».",
+    "library.folder_missing": "(no está: ¿un disco desconectado?)",
+    "library.close": "Cerrar",
+    "library.folder_already_added": "Esa carpeta ya está en la biblioteca.",
+    "library.folder_inside_other": "Esa carpeta ya se lee, porque está dentro de {folder}.",
+    "library.folder_not_found": "No se encuentra esa carpeta.",
+    "library.remove_folder_title": "Quitar carpeta",
+    "library.remove_folder_ok": "Quitar",
+    "library.remove_folder_text": {
+        "one": "Se quitará «{folder}» de la biblioteca, con su ficha. Los archivos no se borran y las tracklists "
+               "conservan sus temas.",
+        "other": "Se quitará «{folder}» de la biblioteca, con sus {n} fichas. Los archivos no se borran y las "
+                 "tracklists conservan sus temas."},
+    "library.remove_folder_manual": {
+        "one": "Una de ellas tiene BPM, tonalidad o cambios hechos a mano que no se recuperan al volver a añadirla.",
+        "other": "{n} de ellas tienen BPM, tonalidad o cambios hechos a mano que no se recuperan al volver a "
+                 "añadirla."},
+    "library.scan_preparing": "Buscando archivos en las carpetas…",
+    "library.scanning": "Leyendo la biblioteca: {done} de {total}",
+    "library.scan_done": "✔ Biblioteca al día · Nuevos: {added} · Movidos: {relocated} · No encontrados: {missing}",
+    "library.scan_cancel": "Cancelar",
+    "library.scan_cancelling": "Cancelando…",
+    "library.scan_cancelled": "Lectura cancelada: lo leído hasta ahora queda guardado.",
+    "library.scan_failed": "No se pudo leer la biblioteca: {error}",
+    "library.lists_not_saved": "No se pudieron guardar las tracklists: {error}",
 
     # ---------------- Descargas (solo lo nuevo o cambiado; el resto, cuando se toque)
     "downloads.saving_in": "Guardando en: {folder}",

@@ -99,7 +99,14 @@ class LiveListTests(unittest.TestCase):
         playlist = tl.create_playlist(self.cfg, "Directo")
         tl.add_tracks(playlist, [laselecta.read_track_info(p, self.cfg) for p in paths[:20]])
         self.cfg["active_playlist"] = playlist["id"]
+        if self._testMethodName == "test_the_last_gig_sync_playlist_wins_when_two_repaints_overlap":
+            short = tl.create_playlist(self.cfg, "Corta")
+            tl.add_tracks(short, [laselecta.read_track_info(p, self.cfg) for p in paths[:3]])
         self.paths = paths
+        # Cada prueba con su catálogo: al abrir LaSelecta se importan estas tracklists (tarea 10).
+        catalog_dir = mock.patch.object(ds, "BASE_DIR", os.path.join(self.root, "datos"))
+        catalog_dir.start()
+        self.addCleanup(catalog_dir.stop)
         ds.STATE.pop("laselecta_tab", None)
 
         self.thread_errors = []
@@ -287,8 +294,7 @@ class LiveListTests(unittest.TestCase):
         self.assertEqual(len(live_list.controls), 20)
 
     def test_the_last_gig_sync_playlist_wins_when_two_repaints_overlap(self):
-        short = tl.create_playlist(self.cfg, "Corta")
-        tl.add_tracks(short, [laselecta.read_track_info(p, self.cfg) for p in self.paths[:3]])
+        short = self.cfg["playlists"][1]                  # «Corta», creada antes de abrir (ver setUp)
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_GIG)))
         live_list = find(self.gig_tab, ft.ListView)
         dropdown = find(self.gig_tab, ft.Dropdown)
