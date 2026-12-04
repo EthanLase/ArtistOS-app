@@ -11,6 +11,7 @@ Uso desde un módulo:
     remove = player.add_listener(callback)      # avisos de cambio; llamar a remove() al salir de la vista
 """
 import os
+import threading
 import time
 import flet as ft
 from modules import data_store as ds
@@ -56,6 +57,11 @@ def get_player(page):
 
 
 class Player:
+    # Tiempo mínimo entre crear un ft.Audio y quitarlo. Al pasar temas muy deprisa, flet.exe se cerró dos veces
+    # en audioplayers_windows_plugin.dll (0xc0000005, 2026-12-04); se sospecha de quitar un audio que aún
+    # arrancaba. Dentro de ese margen solo se apunta el tema y, al acabar, suena el último pedido.
+    MIN_GAP = 0.5
+
     def __init__(self, page):
         self.page = page
         self.ctl = None            # ft.Audio activo (en page.overlay)
@@ -78,6 +84,9 @@ class Player:
         self.repeat = prefs.get("repeat") if prefs.get("repeat") in REPEAT_MODES else "off"
         self._t0 = 0.0             # instante en que arrancó el audio actual
         self._quick = 0            # fines de tema seguidos sin sonar (protección anti-bucle)
+        self._created = 0.0        # instante en que se creó el ft.Audio actual
+        self._pending = None       # tema que espera a que pase MIN_GAP para sonar
+        self._pending_lock = threading.Lock()
 
     # ------------------------------------------------------------ estado público
     @property
@@ -177,12 +186,46 @@ class Player:
         path = track.get("path")
         if not path or not os.path.isfile(path):
             return False
+        wait = self.MIN_GAP - (time.monotonic() - self._created)
+        if self.ctl is not None and wait > 0:
+            with self._pending_lock:
+                first, self._pending = self._pending is None, track
+            self.track, self._t0 = track, time.monotonic()
+            self.playing, self.duration_ms, self.position_ms = True, 0, 0
+            if first:
+                timer = threading.Timer(wait, self._start_pending)
+                timer.daemon = True
+                timer.start()
+            self._apply_ui()
+            self._notify()
+            try:
+                self.page.update()
+            except Exception:
+                _log.debug("No se pudo refrescar la página al pedir otro tema", exc_info=True)
+            return True
+        self._create_audio(track, autoplay=True)
+        return True
+
+    def _start_pending(self):
+        """Pasado MIN_GAP, suena el último tema pedido (si entre medias no se paró)."""
+        with self._pending_lock:
+            track, self._pending = self._pending, None
+        if track is None or track is not self.track:
+            return
+        self._create_audio(track, autoplay=self.playing)
+        try:
+            self.page.update()
+        except Exception:
+            _log.debug("No se pudo refrescar la página al empezar a reproducir", exc_info=True)
+
+    def _create_audio(self, track, autoplay):
         self._release_audio()
-        ctl = ft.Audio(src=path, autoplay=True, volume=self.volume, on_duration_changed=self._on_duration,
-                       on_position_changed=self._on_position, on_state_changed=self._on_state)
+        ctl = ft.Audio(src=track.get("path"), autoplay=autoplay, volume=self.volume,
+                       on_duration_changed=self._on_duration, on_position_changed=self._on_position,
+                       on_state_changed=self._on_state)
         self.ctl, self.track = ctl, track
-        self._t0 = time.monotonic()
-        self.playing, self.duration_ms, self.position_ms = True, 0, 0
+        self._created = self._t0 = time.monotonic()
+        self.playing, self.duration_ms, self.position_ms = autoplay, 0, 0
         self.page.overlay.append(ctl)
         self._apply_ui()
         self._notify()
@@ -207,6 +250,11 @@ class Player:
     def toggle_pause(self, e=None):
         if self.ctl is None:
             return
+        if self._pending is not None:   # aún no ha empezado: sonará (o no) al crearse
+            self.playing = not self.playing
+            self._apply_ui()
+            self._notify()
+            return
         try:
             if self.playing:
                 self.ctl.pause()
@@ -220,6 +268,8 @@ class Player:
 
     def stop(self, e=None):
         """Detiene, vacía la cola y oculta la barra."""
+        with self._pending_lock:
+            self._pending = None
         self._release_audio()
         self.track, self.queue, self.index, self.source = None, [], -1, ""
         self.playing, self.duration_ms, self.position_ms = False, 0, 0
@@ -278,7 +328,7 @@ class Player:
         self.seek(0)
 
     def seek(self, ms):
-        if self.ctl is not None:
+        if self.ctl is not None and self._pending is None:
             try:
                 self.ctl.seek(int(ms))
             except Exception:
@@ -286,7 +336,7 @@ class Player:
 
     # ------------------------------------------------------------ eventos del audio
     def _on_duration(self, e):
-        if e.control is not self.ctl:
+        if e.control is not self.ctl or self._pending is not None:
             return
         try:
             ms = int(float(e.data))
@@ -297,7 +347,7 @@ class Player:
             self._apply_position()
 
     def _on_position(self, e):
-        if e.control is not self.ctl or self.dragging:
+        if e.control is not self.ctl or self._pending is not None or self.dragging:
             return
         try:
             self.position_ms = int(float(e.data))
@@ -306,8 +356,8 @@ class Player:
         self._apply_position()
 
     def _on_state(self, e):
-        if e.control is not self.ctl:
-            return  # evento de un audio ya sustituido
+        if e.control is not self.ctl or self._pending is not None:
+            return  # evento de un audio ya sustituido (o que lo será al pasar MIN_GAP)
         st = str(e.data).lower()
         if st == "playing":
             self.playing = True

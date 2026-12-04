@@ -19,6 +19,9 @@ ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_
 from modules import player as player_mod  # noqa: E402
 from modules.player import Player  # noqa: E402
 
+GAP = Player.MIN_GAP
+Player.MIN_GAP = 0   # las pruebas de siempre cambian de tema al instante; las de QuickSkipTests lo reponen
+
 THEME = {k: "#abc" for k in ("text_primary", "text_secondary", "accent", "surface_bg", "border_color")}
 
 
@@ -166,6 +169,72 @@ class RepeatTests(unittest.TestCase):
         for _ in range(3):
             pl.cycle_repeat(); seq.append(pl.repeat)
         self.assertEqual(seq, ["off", "queue", "one", "off"])
+
+
+class QuickSkipTests(unittest.TestCase):
+    """Saltar temas muy deprisa no crea ni quita un ft.Audio antes de MIN_GAP: suena el último pedido."""
+
+    def setUp(self):
+        Player.MIN_GAP = 0.2
+        self.addCleanup(setattr, Player, "MIN_GAP", 0)
+        self.pl = new_player()
+        self.tracks = mk_files(5)
+
+    def test_quick_skips_create_only_the_last_audio(self):
+        pl = self.pl
+        pl.play(self.tracks[0], queue=self.tracks)
+        first = pl.ctl
+        for _ in range(3):
+            pl.next()
+        self.assertIs(pl.ctl, first)                        # el audio de antes sigue hasta MIN_GAP
+        self.assertEqual(pl.current_path, self.tracks[3]["path"])   # la barra ya enseña el nuevo
+        self.assertEqual(pl.page.overlay, [first])
+        time.sleep(0.35)
+        self.assertIsNot(pl.ctl, first)
+        self.assertEqual(pl.ctl.src, self.tracks[3]["path"])
+        self.assertEqual(pl.page.overlay, [pl.ctl])
+        self.assertTrue(pl.ctl.autoplay)
+
+    def test_events_of_the_old_audio_are_ignored_while_waiting(self):
+        pl = self.pl
+        pl.play(self.tracks[0], queue=self.tracks)
+        old = pl.ctl
+        pl.next()
+        old.on_state_changed(Ev(old, "completed"))         # no debe avanzar otra vez
+        old.on_position_changed(Ev(old, "90000"))
+        self.assertEqual(pl.index, 1)
+        self.assertEqual(pl.position_ms, 0)
+
+    def test_stop_while_waiting_creates_nothing(self):
+        pl = self.pl
+        pl.play(self.tracks[0], queue=self.tracks)
+        pl.next()
+        pl.stop()
+        time.sleep(0.35)
+        self.assertIsNone(pl.ctl)
+        self.assertEqual(pl.page.overlay, [])
+
+    def test_pause_while_waiting_starts_paused(self):
+        pl = self.pl
+        pl.play(self.tracks[0], queue=self.tracks)
+        pl.next()
+        pl.toggle_pause()
+        time.sleep(0.35)
+        self.assertEqual(pl.ctl.src, self.tracks[1]["path"])
+        self.assertFalse(pl.ctl.autoplay)
+        self.assertFalse(pl.playing)
+
+    def test_after_the_gap_a_skip_is_immediate(self):
+        pl = self.pl
+        pl.play(self.tracks[0], queue=self.tracks)
+        time.sleep(0.25)
+        first = pl.ctl
+        pl.next()
+        self.assertIsNot(pl.ctl, first)
+        self.assertEqual(pl.ctl.src, self.tracks[1]["path"])
+
+    def test_the_real_gap_is_not_zero(self):
+        self.assertGreater(GAP, 0)
 
 
 class VolumeTests(unittest.TestCase):
