@@ -19,9 +19,6 @@ ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_
 from modules import player as player_mod  # noqa: E402
 from modules.player import Player  # noqa: E402
 
-GAP = Player.MIN_GAP
-Player.MIN_GAP = 0   # las pruebas de siempre cambian de tema al instante; las de QuickSkipTests lo reponen
-
 THEME = {k: "#abc" for k in ("text_primary", "text_secondary", "accent", "surface_bg", "border_color")}
 
 
@@ -84,7 +81,8 @@ class RepeatTests(unittest.TestCase):
         finish(pl); self.assertEqual(pl.index, 1)
         finish(pl); self.assertEqual(pl.index, 2)
         finish(pl)
-        self.assertIsNone(pl.track); self.assertEqual(pl.queue, []); self.assertEqual(pl.page.overlay, [])
+        self.assertIsNone(pl.track); self.assertEqual(pl.queue, []); self.assertIsNone(pl.ctl)
+        self.assertTrue(pl.page.overlay[0].paused)   # el audio se queda en el overlay, en pausa
 
     def test_queue_wraps(self):
         pl = self.pl; pl.repeat = "queue"
@@ -99,8 +97,9 @@ class RepeatTests(unittest.TestCase):
         first = pl.ctl
         finish(pl)
         self.assertEqual(pl.index, 1); self.assertEqual(pl.track, self.q[1])
-        self.assertIsNot(pl.ctl, first)           # audio nuevo
-        self.assertEqual(len(pl.page.overlay), 1)  # y el viejo se retiró
+        self.assertIs(pl.ctl, first)              # el mismo audio, desde el principio
+        self.assertEqual(first.seeks, [0]); self.assertFalse(first.paused)
+        self.assertEqual(len(pl.page.overlay), 1)
         self.assertTrue(pl.playing)
 
     def test_manual_next_prev_same_in_all_modes(self):
@@ -171,70 +170,48 @@ class RepeatTests(unittest.TestCase):
         self.assertEqual(seq, ["off", "queue", "one", "off"])
 
 
-class QuickSkipTests(unittest.TestCase):
-    """Saltar temas muy deprisa no crea ni quita un ft.Audio antes de MIN_GAP: suena el último pedido."""
+class OneAudioTests(unittest.TestCase):
+    """Un solo ft.Audio por sesión: crear uno por tema cerraba flet.exe en Windows (2026-12-04)."""
 
     def setUp(self):
-        Player.MIN_GAP = 0.2
-        self.addCleanup(setattr, Player, "MIN_GAP", 0)
         self.pl = new_player()
-        self.tracks = mk_files(5)
+        self.q = mk_files(4)
 
-    def test_quick_skips_create_only_the_last_audio(self):
+    def test_many_skips_use_one_audio(self):
         pl = self.pl
-        pl.play(self.tracks[0], queue=self.tracks)
-        first = pl.ctl
-        for _ in range(3):
-            pl.next()
-        self.assertIs(pl.ctl, first)                        # el audio de antes sigue hasta MIN_GAP
-        self.assertEqual(pl.current_path, self.tracks[3]["path"])   # la barra ya enseña el nuevo
-        self.assertEqual(pl.page.overlay, [first])
-        time.sleep(0.35)
-        self.assertIsNot(pl.ctl, first)
-        self.assertEqual(pl.ctl.src, self.tracks[3]["path"])
+        before = len(fake_flet.Audio.created)
+        pl.play(self.q[0], self.q, "Lib", 0)
+        for _ in range(20):
+            pl.next() if pl.index < 3 else pl.play(self.q[0], self.q, "Lib", 0)
+        self.assertEqual(len(fake_flet.Audio.created) - before, 1)
         self.assertEqual(pl.page.overlay, [pl.ctl])
-        self.assertTrue(pl.ctl.autoplay)
 
-    def test_events_of_the_old_audio_are_ignored_while_waiting(self):
+    def test_changing_track_changes_src_and_keeps_playing(self):
         pl = self.pl
-        pl.play(self.tracks[0], queue=self.tracks)
-        old = pl.ctl
+        pl.play(self.q[0], self.q, "Lib", 0)
         pl.next()
-        old.on_state_changed(Ev(old, "completed"))         # no debe avanzar otra vez
-        old.on_position_changed(Ev(old, "90000"))
-        self.assertEqual(pl.index, 1)
-        self.assertEqual(pl.position_ms, 0)
+        self.assertEqual(pl.ctl.src, self.q[1]["path"])
+        self.assertEqual(pl.ctl.seeks, [])                 # otro archivo: empieza solo, sin seek
+        self.assertTrue(pl.playing); self.assertEqual(pl.position_ms, 0)
 
-    def test_stop_while_waiting_creates_nothing(self):
+    def test_after_stop_the_next_play_reuses_it(self):
         pl = self.pl
-        pl.play(self.tracks[0], queue=self.tracks)
-        pl.next()
+        pl.play(self.q[0], self.q, "Lib", 0)
+        audio = pl.ctl
         pl.stop()
-        time.sleep(0.35)
         self.assertIsNone(pl.ctl)
-        self.assertEqual(pl.page.overlay, [])
+        audio.on_state_changed(Ev(audio, "completed"))   # un aviso tardío no hace nada tras parar
+        self.assertIsNone(pl.track)
+        pl.play(self.q[2], self.q, "Lib", 2)
+        self.assertIs(pl.ctl, audio); self.assertEqual(audio.src, self.q[2]["path"])
+        self.assertEqual(pl.page.overlay, [audio])
 
-    def test_pause_while_waiting_starts_paused(self):
+    def test_playing_the_same_file_again_starts_from_zero(self):
         pl = self.pl
-        pl.play(self.tracks[0], queue=self.tracks)
-        pl.next()
-        pl.toggle_pause()
-        time.sleep(0.35)
-        self.assertEqual(pl.ctl.src, self.tracks[1]["path"])
-        self.assertFalse(pl.ctl.autoplay)
-        self.assertFalse(pl.playing)
-
-    def test_after_the_gap_a_skip_is_immediate(self):
-        pl = self.pl
-        pl.play(self.tracks[0], queue=self.tracks)
-        time.sleep(0.25)
-        first = pl.ctl
-        pl.next()
-        self.assertIsNot(pl.ctl, first)
-        self.assertEqual(pl.ctl.src, self.tracks[1]["path"])
-
-    def test_the_real_gap_is_not_zero(self):
-        self.assertGreater(GAP, 0)
+        pl.play(self.q[0], self.q, "Lib", 0)
+        pl.stop()
+        pl.play(self.q[0], self.q, "Lib", 0)
+        self.assertEqual(pl.ctl.seeks, [0]); self.assertFalse(pl.ctl.paused)
 
 
 class VolumeTests(unittest.TestCase):
@@ -249,8 +226,8 @@ class VolumeTests(unittest.TestCase):
         pl.set_volume(0.3)
         self.assertAlmostEqual(pl.ctl.volume, 0.3)
         pl.next()
-        self.assertIsNot(pl.ctl, fake_flet.Audio.created[0])
-        self.assertAlmostEqual(pl.ctl.volume, 0.3)          # pasado en el constructor del audio nuevo
+        self.assertEqual(pl.ctl.src, self.q[1]["path"])
+        self.assertAlmostEqual(pl.ctl.volume, 0.3)          # se mantiene al cambiar de tema
 
     def test_mute_remembers_previous(self):
         pl = self.pl
