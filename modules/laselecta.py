@@ -16,6 +16,7 @@ import os
 import sqlite3
 import sys
 import threading
+import time
 import subprocess
 import importlib.util
 import flet as ft
@@ -607,7 +608,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if not state["alive"]:
             return
         if isinstance(error, library_scan.ScanBusy):
-            return                                              # ya había uno: su final repinta
+            scan_library()                      # otro empezó entre la espera y el arranque: se espera de nuevo
+            return
         if error is not None:
             set_scan_ui(False)
             snack(page, i18n.t("library.scan_failed", error=error))
@@ -634,8 +636,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             show_access(allowed)
             if allowed == media_access.NONE or not state["alive"]:
                 return            # sin permiso la carpeta parece vacía sin error: no se toca nada
-            if library_scan.is_running():
-                return
+            while library_scan.is_running():     # uno en marcha pudo pasar ya por el archivo nuevo: esperar
+                if not state["alive"]:
+                    return
+                time.sleep(0.2)
             state["scan_cancel"] = threading.Event()
             set_scan_ui(True, i18n.t("library.scan_preparing"))
             library_scan.start(access=allowed, progress=on_scan_progress, cancel=state["scan_cancel"],

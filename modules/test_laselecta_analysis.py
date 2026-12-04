@@ -451,6 +451,14 @@ class DownloadWiringTests(LaSelectaCase):
         count_text = self.download(library=self.out)
         self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
 
+    def test_a_download_while_a_scan_is_running_waits_and_then_rescans(self):
+        """Si el escaneo en marcha ya pasó por la carpeta, saltarse el nuevo dejaría la descarga sin ver."""
+        real = la.library_scan.is_running
+        busy = iter([True, True, True])
+        with mock.patch.object(la.library_scan, "is_running", lambda: next(busy, None) or real()):
+            count_text = self.download(library=self.out)
+            self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
+
     def test_a_download_into_another_folder_does_not_rescan(self):
         count_text = self.download(library=tempfile.mkdtemp(dir=TMP))
         time.sleep(0.3)
