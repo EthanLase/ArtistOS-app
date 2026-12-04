@@ -254,7 +254,8 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   prueba de exportación; en `test_settings`, la sección nueva. Decisiones en la anotación del
   [ADR 0014](../adr/0014-catalogo-en-sqlite.md). **La app todavía no lanza la importación**: lo hará la parte 2, a la
   vez que las pantallas pasan a leer del catálogo; si no, lo cambiado en la pantalla vieja quedaría fuera. En pantalla
-  solo cambia Ajustes.
+  solo cambia Ajustes. **Probada por el autor en PC el 2026-12-04**, antes de fusionar: la primera vez «Abrir la
+  carpeta» no abría nada y sin error (`os.startfile`); desde que las carpetas se abren con `explorer`, sí se abre.
 - **Parte 2 (pendiente):** Biblioteca, Tracklist y Gig Sync leen del catálogo; «Añadir carpeta» (varias) con progreso
   y «Cancelar»; el permiso de Android pasa al escaneo; el análisis guarda en la ficha; «Buscar archivo» con el enlace
   manual; la primera vez se añade la carpeta actual, se escanea y se importa. Después, la comprobación del autor con
