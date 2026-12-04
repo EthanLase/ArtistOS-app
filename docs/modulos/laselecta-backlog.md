@@ -245,6 +245,20 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   que faltan, `"Desconocido"`, repetir no duplica); el JSON queda igual y `schema_version` no cambia; el autor hace una
   copia de sus datos y comprueba en PC que siguen sus tracklists y su análisis.
 - Es la tarea más grande: **si no cabe en un PR revisable, se divide** (importación primero, pantallas después).
+- **Se divide en dos PR** (decisión del autor, 2026-12-04: dos solo si es útil de verdad; lo es porque el primero no
+  cambia nada de lo que usa y el segundo, el delicado, llega más pequeño).
+- **Parte 1, implementada el 2026-12-04:** esquema 3 del catálogo (`playlists`, `playlist_entries` y
+  `legacy_analysis`), `modules/legacy_import.py` (lee el JSON; guarda `catalog.save_legacy_import`), enlace por la ruta
+  al final de cada escaneo (`catalog.link_pending`) y, en Ajustes, «Dónde están tus datos» con «Abrir la carpeta» en
+  el PC. Suite nueva `test_legacy_import` (20); en `test_catalog`, la migración desde el 2 y las tablas nuevas en la
+  prueba de exportación; en `test_settings`, la sección nueva. Decisiones en la anotación del
+  [ADR 0014](../adr/0014-catalogo-en-sqlite.md). **La app todavía no lanza la importación**: lo hará la parte 2, a la
+  vez que las pantallas pasan a leer del catálogo; si no, lo cambiado en la pantalla vieja quedaría fuera. En pantalla
+  solo cambia Ajustes.
+- **Parte 2 (pendiente):** Biblioteca, Tracklist y Gig Sync leen del catálogo; «Añadir carpeta» (varias) con progreso
+  y «Cancelar»; el permiso de Android pasa al escaneo; el análisis guarda en la ficha; «Buscar archivo» con el enlace
+  manual; la primera vez se añade la carpeta actual, se escanea y se importa. Después, la comprobación del autor con
+  una copia de sus datos.
 
 ### 10 bis. `feat(library): elegir carpetas en Android`
 

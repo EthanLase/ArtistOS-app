@@ -44,7 +44,7 @@ BACKUP_DIR_NAME = "catalog_backups"
 AUX_SUFFIXES = ("-wal", "-shm", "-journal")
 BUSY_TIMEOUT = 10
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _create_v1(conn):
@@ -95,7 +95,48 @@ def _create_v2(conn):
     conn.execute("CREATE INDEX tracks_fingerprint ON tracks (fingerprint)")
 
 
-_MIGRATIONS = {0: _create_v1, 1: _create_v2}
+def _create_v3(conn):
+    """Versión 3 (tarea 10): tracklists y lo que se trae del JSON.
+
+    - `playlists.id` es el del JSON (`pl_…`) para las importadas, así el registro que Gig Sync deja en
+      el USB las sigue reconociendo; las nuevas llevarán un UUID.
+    - Una entrada apunta a una ficha (`track_id`) y guarda además la ruta y los datos que tenía al
+      añadirse. Si la ficha desaparece (se quita su carpeta), la entrada no se pierde: queda sin ficha
+      y se vuelve a enlazar por la ruta (`path_key`) al escanear, o a mano.
+    - `legacy_analysis`: el análisis del JSON cuyo archivo aún no tenía ficha. Se aplica al escanear y
+      la fila se borra.
+    """
+    conn.execute("""CREATE TABLE playlists (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        added_at TEXT NOT NULL,
+        changed_at TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE playlist_entries (
+        playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        track_id TEXT REFERENCES tracks(id) ON DELETE SET NULL,
+        path TEXT NOT NULL,
+        path_key TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        artist TEXT NOT NULL DEFAULT '',
+        album TEXT NOT NULL DEFAULT '',
+        genre TEXT NOT NULL DEFAULT '',
+        bpm INTEGER,
+        musical_key TEXT NOT NULL DEFAULT '',
+        duration REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (playlist_id, position))""")
+    conn.execute("CREATE INDEX entries_track ON playlist_entries (track_id)")
+    conn.execute("CREATE INDEX entries_path ON playlist_entries (path_key)")
+    conn.execute("""CREATE TABLE legacy_analysis (
+        path_key TEXT PRIMARY KEY,
+        path TEXT NOT NULL,
+        bpm INTEGER,
+        musical_key TEXT NOT NULL DEFAULT '',
+        duration REAL NOT NULL DEFAULT 0)""")
+
+
+_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3}
 
 _lock = threading.Lock()
 _local = threading.local()
@@ -781,6 +822,9 @@ def _attach(conn, old_id, folder_id, rec, now):
         raise LinkError("not_missing")
     manual = set(json.loads(row[0]))
     key = path_key(rec["path"])
+    # Las entradas de tracklist que ya apuntaban a la ficha que se borra pasan a la que se queda.
+    conn.execute("UPDATE playlist_entries SET track_id = ? WHERE track_id IN "
+                 "(SELECT id FROM tracks WHERE path_key = ? AND id != ?)", (old_id, key, old_id))
     conn.execute("DELETE FROM tracks WHERE path_key = ? AND id != ?", (key, old_id))
     names = [n for n in _FILE_FIELDS + TAG_FIELDS if n in rec and n not in manual]
     sets = "".join(f"{n} = ?, " for n in names)
@@ -889,3 +933,119 @@ def attach_record(old_id, rec):
     with transaction(conn):
         _attach(conn, old_id, folder_id, rec, _now())
     _log.info("Ficha %s enlazada a mano con %s", old_id, rec["path"])
+
+
+# ------------------------------------------------------------------ tracklists y datos del JSON (tarea 10)
+#
+# Las tracklists y el análisis de `data["laselecta"]` se traen **una sola vez** (`modules/legacy_import.py`
+# lee el JSON; aquí solo se guarda). El JSON no se toca: queda como vuelta atrás.
+
+LEGACY_IMPORT_KEY = "legacy_import"
+_ENTRY_FIELDS = ("path", "title", "artist", "album", "genre", "bpm", "musical_key", "duration")
+# Del análisis, lo que no se recupera reescaneando: queda como escrito a mano para que un escaneo no lo pise.
+_ANALYSIS_KEPT = ("bpm", "musical_key")
+
+
+def legacy_import_done():
+    """El resumen de la importación del JSON si ya se hizo (con su fecha en `at`), o None."""
+    row = connection().execute("SELECT value FROM meta WHERE key = ?", (LEGACY_IMPORT_KEY,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _link_pending(conn, now):
+    """Enlaza por la ruta lo que esperaba una ficha: entradas sin ficha y análisis del JSON."""
+    entries = conn.execute(
+        "UPDATE playlist_entries SET track_id = (SELECT t.id FROM tracks t WHERE t.path_key = playlist_entries.path_key) "
+        "WHERE track_id IS NULL AND path_key IN (SELECT path_key FROM tracks)").rowcount
+    applied = 0
+    rows = conn.execute(
+        "SELECT a.path_key, a.bpm, a.musical_key, a.duration, t.id, t.bpm, t.musical_key, t.duration, t.manual_fields "
+        "FROM legacy_analysis a JOIN tracks t ON t.path_key = a.path_key").fetchall()
+    for key, bpm, mkey, duration, track_id, t_bpm, t_key, t_duration, manual in rows:
+        changes = {}
+        if bpm is not None and t_bpm is None:
+            changes["bpm"] = bpm
+        if mkey and not t_key:
+            changes["musical_key"] = mkey
+        if duration and not t_duration:
+            changes["duration"] = duration
+        if changes:
+            kept = sorted(set(json.loads(manual)) | (set(changes) & set(_ANALYSIS_KEPT)))
+            sets = "".join(f"{name} = ?, " for name in changes)
+            conn.execute(f"UPDATE tracks SET {sets}manual_fields = ?, changed_at = ? WHERE id = ?",
+                         (*changes.values(), json.dumps(kept), now, track_id))
+            applied += 1
+        conn.execute("DELETE FROM legacy_analysis WHERE path_key = ?", (key,))
+    return {"entries": entries, "analysis": applied}
+
+
+def link_pending():
+    """Enlaza por la ruta las entradas sin ficha y aplica el análisis del JSON que esperaba su ficha.
+
+    Lo llama el escaneo al terminar. Del análisis solo se rellena lo que la ficha no tiene. Devuelve
+    {entries, analysis}: entradas enlazadas y fichas que han recibido análisis.
+    """
+    if is_read_only():
+        return {"entries": 0, "analysis": 0}
+    conn = connection()
+    with transaction(conn):
+        return _link_pending(conn, _now())
+
+
+def save_legacy_import(playlists, analysis, summary):
+    """Guarda lo importado del JSON, todo o nada, y lo marca como hecho.
+
+    - playlists: [{id, name, entries: [{path, title, artist, album, genre, bpm, musical_key, duration}]}],
+      en orden y con las rutas ya absolutas.
+    - analysis: [{path, bpm, musical_key, duration}].
+    - summary: lo que se guarda en `meta` (se le añade la fecha).
+
+    Devuelve {entries, analysis} (lo enlazado ya con una ficha), o None si ya se había importado o el
+    catálogo es de una versión más nueva.
+    """
+    if is_read_only():
+        _log.warning("El catálogo es de una versión más nueva: no se importan los datos del JSON")
+        return None
+    conn = connection()
+    now = _now()
+    with transaction(conn):
+        if conn.execute("SELECT 1 FROM meta WHERE key = ?", (LEGACY_IMPORT_KEY,)).fetchone():
+            return None
+        base = conn.execute("SELECT coalesce(max(position) + 1, 0) FROM playlists").fetchone()[0]
+        for index, playlist in enumerate(playlists):
+            pid = playlist["id"]
+            if not pid or conn.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
+                pid = str(uuid.uuid4())
+            conn.execute("INSERT INTO playlists (id, name, position, added_at, changed_at) VALUES (?, ?, ?, ?, ?)",
+                         (pid, playlist["name"], base + index, now, now))
+            conn.executemany(
+                f"INSERT INTO playlist_entries (playlist_id, position, path_key, {', '.join(_ENTRY_FIELDS)}) "
+                f"VALUES (?, ?, ?, {', '.join('?' * len(_ENTRY_FIELDS))})",
+                [(pid, pos, path_key(e["path"]), *(e[f] for f in _ENTRY_FIELDS))
+                 for pos, e in enumerate(playlist["entries"])])
+        conn.executemany(
+            "INSERT OR REPLACE INTO legacy_analysis (path_key, path, bpm, musical_key, duration) VALUES (?, ?, ?, ?, ?)",
+            [(path_key(a["path"]), a["path"], a["bpm"], a["musical_key"], a["duration"]) for a in analysis])
+        linked = _link_pending(conn, now)
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, ?)",
+                     (LEGACY_IMPORT_KEY, json.dumps(dict(summary, at=now), ensure_ascii=False)))
+    return linked
+
+
+def playlists():
+    """Las tracklists, en orden: [{id, name, entries}] (`entries`: cuántas tiene)."""
+    rows = connection().execute(
+        "SELECT p.id, p.name, (SELECT count(*) FROM playlist_entries e WHERE e.playlist_id = p.id) "
+        "FROM playlists p ORDER BY p.position").fetchall()
+    return [{"id": r[0], "name": r[1], "entries": r[2]} for r in rows]
+
+
+def playlist_entries(playlist_id):
+    """Las entradas de una tracklist, en orden: [{position, track_id, path, title, …}].
+
+    Son los datos guardados en la entrada; los de la ficha, si la tiene, se leen con `get_track`.
+    """
+    cols = ("position", "track_id") + _ENTRY_FIELDS
+    rows = connection().execute(
+        f"SELECT {', '.join(cols)} FROM playlist_entries WHERE playlist_id = ? ORDER BY position", (playlist_id,))
+    return [dict(zip(cols, r)) for r in rows]

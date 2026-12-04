@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -294,6 +295,63 @@ class TemaTest(SettingsBase):
         self.choose_theme(view, "Vintage")
         self.assertEqual(ds.get_data()["theme_mode"], "Vintage")
         self.assertEqual(page.routes, ["/laselecta"])
+
+
+class DatosTest(SettingsBase):
+    """«Dónde están tus datos» (tarea 10 de LaSelecta). No prueba que el explorador se abra de verdad."""
+
+    def view(self, platform):
+        page = Page("/settings")
+        page.platform = platform
+        page.opened = []
+        page.open = page.opened.append
+        return page, settings.build_settings_view(page)
+
+    def textos(self, view):
+        return "\n".join(str(c.value) for c in walk(view.controls[0]) if type(c).__name__ == "Text")
+
+    def boton_abrir(self, view):
+        return [c for c in walk(view.controls[0])
+                if type(c).__name__ == "ElevatedButton" and c.args and c.args[0] == "Abrir la carpeta"]
+
+    def test_las_rutas_son_las_de_la_app(self):
+        places = settings.data_places()
+        self.assertEqual((places["folder"], places["json"]), (ds.BASE_DIR, ds.DATA_FILE))
+        self.assertEqual(places["catalog"], os.path.join(ds.BASE_DIR, "artist_os_catalog.db"))
+
+    def test_en_el_pc_se_ven_las_rutas_y_el_boton_abre_la_carpeta(self):
+        _page, view = self.view("WINDOWS")
+        texto = self.textos(view)
+        for parte in (ds.BASE_DIR, "artist_os_data.json", "artist_os_catalog.db"):
+            self.assertIn(parte, texto)
+        [boton] = self.boton_abrir(view)
+        with mock.patch.object(settings, "open_with_system") as abrir:
+            boton.on_click(None)
+        abrir.assert_called_once_with(ds.BASE_DIR)
+
+    def test_en_android_se_ven_las_rutas_sin_el_boton(self):
+        _page, view = self.view("ANDROID")
+        self.assertIn(ds.BASE_DIR, self.textos(view))
+        self.assertEqual(self.boton_abrir(view), [])
+
+    def test_si_no_se_puede_abrir_la_carpeta_se_dice(self):
+        page, _view = self.view("WINDOWS")
+        with mock.patch.object(settings, "open_with_system", side_effect=OSError("sin explorador")),                 self.assertLogs("artistos.settings", "WARNING"):
+            settings.open_data_folder(page)
+        [aviso] = page.opened
+        self.assertIn("sin explorador", aviso.args[0].value)
+
+    def test_una_carpeta_en_la_nube_lleva_aviso(self):
+        with mock.patch.object(settings.catalog, "cloud_service", return_value="OneDrive"):
+            _page, view = self.view("WINDOWS")
+        self.assertIn("OneDrive", self.textos(view))
+        with mock.patch.object(settings.catalog, "cloud_service", return_value=None):
+            _page, view = self.view("WINDOWS")
+        self.assertNotIn("sincroniza", self.textos(view))
+
+    def test_enseñar_donde_esta_el_catalogo_no_lo_crea(self):
+        self.view("WINDOWS")
+        self.assertFalse(os.path.exists(os.path.join(ds.BASE_DIR, "artist_os_catalog.db")))
 
 
 if __name__ == "__main__":

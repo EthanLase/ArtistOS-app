@@ -168,13 +168,48 @@ class SchemaTests(CatalogCase):
         conn.commit()
         conn.close()
         conn = catalog.connection()
-        self.assertEqual(catalog._version(conn), 2)
+        self.assertEqual(catalog._version(conn), catalog.SCHEMA_VERSION)
         self.assertEqual(conn.execute("SELECT value FROM meta WHERE key='nota'").fetchone()[0], "de la versión 1")
         self.assertEqual(catalog.folders(), [])
         self.assertEqual(catalog.tracks(), [])
         backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v1.db")
         self.assertEqual(version_of(backup), 1)
         self.assertEqual(tables_of(backup), ["meta"])
+
+    def test_a_version_2_catalog_gets_tracklists_keeping_its_tracks(self):
+        """El catálogo de las tareas 8 y 9 (versión 2) pasa a la 3 con copia previa."""
+        conn = sqlite3.connect(catalog.path())
+        catalog._create_v1(conn)
+        catalog._create_v2(conn)
+        _add_folder_and_tracks(conn)
+        conn.execute("PRAGMA user_version = 2")
+        conn.commit()
+        conn.close()
+        conn = catalog.connection()
+        self.assertEqual(catalog._version(conn), 3)
+        self.assertEqual(len(catalog.tracks()), 2)
+        self.assertEqual(catalog.playlists(), [])
+        self.assertIsNone(catalog.legacy_import_done())
+        backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v2.db")
+        self.assertEqual(version_of(backup), 2)
+        self.assertEqual(tables_of(backup), ["folders", "meta", "tracks"])
+
+    def test_removing_a_folder_keeps_the_tracklist_entries_without_their_track(self):
+        conn = catalog.connection()
+        _add_folder_and_tracks(conn)
+        _add_playlist(conn)
+        conn.execute("DELETE FROM folders WHERE id = 7")
+        [entry] = catalog.playlist_entries("pl_1")
+        self.assertIsNone(entry["track_id"])
+        self.assertEqual(entry["title"], "Guardado «ñ»")
+
+    def test_removing_a_tracklist_removes_its_entries(self):
+        conn = catalog.connection()
+        _add_folder_and_tracks(conn)
+        _add_playlist(conn)
+        conn.execute("DELETE FROM playlists WHERE id = 'pl_1'")
+        self.assertEqual(conn.execute("SELECT count(*) FROM playlist_entries").fetchone()[0], 0)
+        self.assertEqual(len(catalog.tracks()), 2)
 
     def test_removing_a_folder_removes_its_tracks(self):
         conn = catalog.connection()
@@ -354,6 +389,18 @@ def _add_folder_and_tracks(conn):
           0, None, 1, "", "", "", "", None, "", 0.0, "[]", 1)])
 
 
+def _add_playlist(conn):
+    """Filas de las tablas de la tarea 10 (necesita las de `_add_folder_and_tracks`)."""
+    conn.execute("INSERT INTO playlists (id, name, position, added_at, changed_at) "
+                 "VALUES ('pl_1', 'Bolo «ñ»', 0, '2026-12-04T10:00:00Z', '2026-12-04T10:00:00Z')")
+    conn.execute(
+        "INSERT INTO playlist_entries (playlist_id, position, track_id, path, path_key, title, artist, album, genre, "
+        "bpm, musical_key, duration) VALUES ('pl_1', 0, '6f1c0d7e-0000-4000-8000-000000000001', "
+        "'D:\\Música «ñ»\\a.mp3', 'd:\\música «ñ»\\a.mp3', 'Guardado «ñ»', '', '', '', NULL, 'Am', 183.25)")
+    conn.execute("INSERT INTO legacy_analysis (path_key, path, bpm, musical_key, duration) "
+                 "VALUES ('e:\\otro.wav', 'E:\\otro.wav', 140, '', 0)")
+
+
 class TransferCase(CatalogCase):
     def setUp(self):
         super().setUp()
@@ -439,13 +486,18 @@ class RoundTripTests(TransferCase):
             conn.executemany("INSERT INTO tags (name, weight, raw) VALUES (?, ?, ?)",
                              [("trap", 0.5, b"\x00\xff"), ("boom bap", None, None), ("lo-fi «ñ»", -1e300, b"")])
             _add_folder_and_tracks(conn)
+            _add_playlist(conn)
             exported = dump(self.export())
             conn.execute("DELETE FROM tags")
             conn.execute("DELETE FROM folders")
+            conn.execute("DELETE FROM playlists")
+            conn.execute("DELETE FROM legacy_analysis")
             catalog.import_from(self.file("copia.db"))
             self.assertEqual(live_dump(), exported)
             self.assertEqual(len(exported["tags"][1]), 3)
             self.assertEqual((len(exported["folders"][1]), len(exported["tracks"][1])), (1, 2))
+            self.assertEqual((len(exported["playlists"][1]), len(exported["playlist_entries"][1]),
+                              len(exported["legacy_analysis"][1])), (1, 1, 1))
             catalog.close_all()
 
     def test_the_previous_catalog_is_kept(self):
