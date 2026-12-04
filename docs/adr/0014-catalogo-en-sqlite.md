@@ -1,8 +1,8 @@
 # 0014. El catálogo se guarda en SQLite
 
-- **Estado:** aceptada (diseño; sin código todavía)
+- **Estado:** aceptada (código desde la tarea 6: `modules/catalog.py`)
 - **Fecha:** 2026-11-27
-- **Código relacionado:** `modules/data_store.py` (el JSON de hoy)
+- **Código relacionado:** `modules/catalog.py`, `modules/data_store.py` (el JSON)
 
 ## Contexto
 
@@ -63,3 +63,14 @@ La decisión se mantiene. Probado con una app aparte («ArtistOS Lab») compilad
 
 **Por decidir en la tarea 6:** en muchos PC, Documentos se sincroniza con un servicio en la nube. Un programa así podría
 bloquear o copiar a medias la base y sus archivos auxiliares. **No se ha probado.**
+
+## Anotación (2026-12-04): la tarea 6
+
+- **Conexiones:** una por hilo, en modo WAL y con `timeout=10`, como en la prueba. Las migraciones van todas en una
+  transacción y, si el catálogo ya tenía algo, después de copiarlo a `catalog_backups/`. Si la copia falla, no se migra.
+- **Nube (decisión del autor):** si la carpeta de datos está en OneDrive, Dropbox, Google Drive o iCloud, la app lo
+  detecta por la ruta y avisa, **sin bloquear**. Por ahora el aviso va al registro; en pantalla, cuando el catálogo
+  tenga una. **Descartado:** negarse a abrir (dejaría sin biblioteca a quien tiene Documentos en la nube) y mover los
+  datos solos a otra carpeta (cambia dónde están sin que el usuario lo decida).
+- **Empaquetado:** `flet build` 0.25.0 solo excluye rutas exactas (comprobado en el código de serious_python 0.8.2):
+  las copias del catálogo van en una carpeta propia, que se excluye entera.

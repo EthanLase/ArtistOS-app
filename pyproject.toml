@@ -26,6 +26,16 @@ exclude = [
     "docs",
     "artist_os_data.json",
     "artist_os_data.json.bak",
+    # Copias previas a migrar el JSON (hay una por versión antigua; ver data_store._migrate).
+    # Las de importar llevan la fecha en el nombre y `flet build` no admite comodines: ver CLAUDE.md.
+    "artist_os_data.json.v0.bak",
+    "artist_os_data.json.v1.bak",
+    # Catálogo de LaSelecta (ADR 0014): la base, lo que SQLite deja al lado y la carpeta de copias.
+    "artist_os_catalog.db",
+    "artist_os_catalog.db-wal",
+    "artist_os_catalog.db-shm",
+    "artist_os_catalog.db-journal",
+    "catalog_backups",
     "logs",
     "cookies.txt",
     "CLAUDE.md",
