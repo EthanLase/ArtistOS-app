@@ -875,5 +875,103 @@ class AndroidFolderTests(unittest.TestCase):
         self.assertTrue(self.access_text.visible)
 
 
+class CatalogButtonsTests(unittest.TestCase):
+    """Exportar e importar el catálogo desde la Biblioteca (tarea 7), con el catálogo en una carpeta temporal."""
+
+    def setUp(self):
+        SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        ds.get_data()["laselecta"] = {"output_dir": self.dir, "library_dir": self.dir}
+        patcher = mock.patch.object(ds, "BASE_DIR", tempfile.mkdtemp(dir=TMP))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(la.catalog.close_all)
+        la.catalog.close_all()
+        ft.FilePickerFileType = fake_flet._Names()
+        self.asked, self.dialogs = [], []
+        self.picker = fake_flet.Ctl(save_file=lambda **kw: self.asked.append(("save", kw)),
+                                    pick_files=lambda **kw: self.asked.append(("pick", kw)),
+                                    get_directory_path=lambda **kw: None)
+        dialogs = mock.patch.object(la, "confirm_dialog",
+                                    side_effect=lambda page, theme, title, text, on_ok, **kw:
+                                    self.dialogs.append((title, text, on_ok)))
+        dialogs.start()
+        self.addCleanup(dialogs.stop)
+
+    def build(self, platform="windows"):
+        page = Page()
+        page.platform = platform
+        la.build_laselecta_view(page, self.picker)
+
+    def test_export_writes_the_file_and_adds_the_extension(self):
+        self.build()
+        BUTTONS["Exportar catálogo"].on_click(None)
+        kind, kw = self.asked[-1]
+        self.assertEqual(kind, "save")
+        self.assertEqual(kw["allowed_extensions"], ["db"])
+        self.assertTrue(kw["file_name"].startswith("artistos-catalogo-") and kw["file_name"].endswith(".db"))
+        dest = os.path.join(self.dir, "mi_copia")
+        self.picker.on_result(types.SimpleNamespace(path=dest, files=None))
+        self.assertTrue(os.path.exists(dest + ".db"))
+        self.assertEqual(SNACKS[-1], f"Catálogo exportado a {dest}.db")
+
+    def test_closing_the_dialog_does_nothing(self):
+        self.build()
+        BUTTONS["Exportar catálogo"].on_click(None)
+        self.picker.on_result(types.SimpleNamespace(path=None, files=None))
+        BUTTONS["Importar catálogo"].on_click(None)
+        self.picker.on_result(types.SimpleNamespace(path=None, files=None))
+        self.assertEqual((SNACKS, self.dialogs, os.listdir(self.dir)), ([], [], []))
+
+    def test_import_asks_first_and_then_replaces(self):
+        conn = la.catalog.connection()
+        conn.execute("INSERT INTO meta (key, value) VALUES ('nota', 'exportada')")
+        src = la.catalog.export_to(os.path.join(self.dir, "copia.db"))
+        conn.execute("UPDATE meta SET value = 'cambiada' WHERE key = 'nota'")
+        self.build()
+        BUTTONS["Importar catálogo"].on_click(None)
+        self.assertEqual(self.asked[-1][0], "pick")
+        self.picker.on_result(types.SimpleNamespace(path=None, files=[types.SimpleNamespace(path=src)]))
+        self.assertEqual(len(self.dialogs), 1)
+        title, text, on_ok = self.dialogs[0]
+        self.assertIn("«copia.db»", text)
+        self.assertEqual(conn.execute("SELECT value FROM meta WHERE key='nota'").fetchone()[0], "cambiada")
+        on_ok()
+        self.assertEqual(conn.execute("SELECT value FROM meta WHERE key='nota'").fetchone()[0], "exportada")
+        self.assertTrue(SNACKS[-1].startswith("Catálogo importado. Copia del anterior: artist_os_catalog.import-"))
+
+    def test_a_bad_file_is_not_offered(self):
+        bad = os.path.join(self.dir, "mal.db")
+        with open(bad, "wb") as fh:
+            fh.write(b"no soy un catalogo")
+        self.build()
+        BUTTONS["Importar catálogo"].on_click(None)
+        self.picker.on_result(types.SimpleNamespace(path=None, files=[types.SimpleNamespace(path=bad)]))
+        self.assertEqual(self.dialogs, [])
+        self.assertEqual(SNACKS, ["El archivo no es una base de datos o está dañado. No se ha cambiado nada."])
+
+    def test_a_file_without_path_is_not_offered(self):
+        self.build()
+        BUTTONS["Importar catálogo"].on_click(None)
+        self.picker.on_result(types.SimpleNamespace(path=None, files=[types.SimpleNamespace(path=None)]))
+        self.assertEqual((self.dialogs, SNACKS), ([], ["No se ha podido leer el archivo."]))
+
+    def test_outside_the_pc_export_is_disabled_and_import_is_not(self):
+        with mock.patch.object(la, "is_desktop", lambda page: False):
+            self.build(platform="android")
+        self.assertTrue(BUTTONS["Exportar catálogo"].disabled)
+        self.assertEqual(BUTTONS["Exportar catálogo"].tooltip, "Exportar el catálogo (solo en el PC)")
+        self.assertFalse(BUTTONS["Importar catálogo"].__dict__.get("disabled", False))
+
+    def test_every_reason_has_its_own_text(self):
+        reasons = ["unreadable", "damaged", "not_catalog", "newer", "migration_failed", "read_only", "same_file"]
+        texts = [la.catalog_error_text(la.catalog.CatalogFileError(r)) for r in reasons]
+        self.assertEqual(len(set(texts)), len(reasons))
+        self.assertFalse(any(t.startswith("catalog.") for t in texts))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

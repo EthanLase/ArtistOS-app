@@ -275,5 +275,314 @@ class PackagingTests(unittest.TestCase):
         self.assertIn(catalog.BACKUP_DIR_NAME + "/", lines)
 
 
+# ------------------------------------------------------------------ copia, exportación e importación
+
+def dump(file):
+    """Todo lo que hay en una base: versión, tablas con sus columnas y todas sus filas, ordenadas."""
+    conn = sqlite3.connect(file)
+    try:
+        out = {"version": conn.execute("PRAGMA user_version").fetchone()[0]}
+        for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
+            cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{name}")')]
+            rows = sorted(conn.execute(f'SELECT * FROM "{name}"').fetchall(), key=repr)
+            out[name] = (cols, rows)
+        return out
+    finally:
+        conn.close()
+
+
+def live_dump():
+    """Lo que ve la app ahora mismo (con lo que haya en el -wal)."""
+    conn = catalog.connection()
+    out = {"version": catalog._version(conn)}
+    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall():
+        cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{name}")')]
+        rows = sorted(conn.execute(f'SELECT * FROM "{name}"').fetchall(), key=repr)
+        out[name] = (cols, rows)
+    return out
+
+
+def _add_tags(conn):
+    """Una tabla más, como las que irán añadiendo las tareas siguientes."""
+    conn.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, weight REAL, raw BLOB)")
+
+
+class TransferCase(CatalogCase):
+    def setUp(self):
+        super().setUp()
+        self.out = tempfile.mkdtemp(dir=TMP)          # donde el usuario guarda y elige archivos
+
+    def file(self, name):
+        return os.path.join(self.out, name)
+
+    def fill(self, label):
+        conn = catalog.connection()
+        with catalog.transaction(conn):
+            conn.execute("DELETE FROM meta WHERE key LIKE 'k%'")
+            conn.executemany("INSERT INTO meta (key, value) VALUES (?, ?)",
+                             [(f"k{i}", f"{label} {i} · ñ á «»") for i in range(50)])
+
+    def export(self, name="copia.db"):
+        return catalog.export_to(self.file(name))
+
+    def import_backups(self):
+        if not os.path.isdir(catalog.backup_dir()):
+            return []
+        return sorted(n for n in os.listdir(catalog.backup_dir()) if n.startswith(catalog.IMPORT_BACKUP_PREFIX))
+
+    def assert_unchanged(self, before, reason, src):
+        with self.assertRaises(catalog.CatalogFileError) as cm:
+            catalog.import_from(src)
+        self.assertEqual(cm.exception.reason, reason)
+        self.assertEqual(live_dump(), before)
+        self.assertEqual(self.import_backups(), [])
+        if os.path.isdir(catalog.backup_dir()):
+            self.assertEqual([n for n in os.listdir(catalog.backup_dir()) if n.startswith("import.tmp")], [])
+
+
+class ExportTests(TransferCase):
+    def test_the_export_is_one_self_contained_file_with_everything(self):
+        self.fill("a")
+        dest = self.export()
+        self.assertEqual(dest, self.file("copia.db"))
+        self.assertEqual(dump(dest), live_dump())
+        for suffix in catalog.AUX_SUFFIXES:
+            self.assertFalse(os.path.exists(dest + suffix))
+        conn = sqlite3.connect(dest)
+        try:
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+        finally:
+            conn.close()
+
+    def test_the_extension_is_added_if_missing(self):
+        self.assertEqual(catalog.export_to(self.file("sin_extension")), self.file("sin_extension.db"))
+        self.assertTrue(os.path.exists(self.file("sin_extension.db")))
+
+    def test_it_includes_what_has_not_reached_the_main_file(self):
+        conn = catalog.connection()
+        conn.execute("PRAGMA wal_autocheckpoint=0")       # todo se queda en el -wal
+        conn.execute("INSERT INTO meta (key, value) VALUES ('solo_en_wal', 'sí')")
+        self.assertIn(("solo_en_wal", "sí"), dump(self.export())["meta"][1])
+
+    def test_it_never_writes_over_the_catalog(self):
+        catalog.connection()
+        with self.assertRaises(catalog.CatalogFileError) as cm:
+            catalog.export_to(catalog.path())
+        self.assertEqual(cm.exception.reason, "same_file")
+        with self.assertRaises(catalog.CatalogFileError):
+            catalog.backup_to(catalog.path() + "-wal")
+
+
+class RoundTripTests(TransferCase):
+    def test_export_then_import_loses_nothing(self):
+        self.fill("original")
+        exported = dump(self.export())
+        self.fill("cambiado")
+        catalog.connection().execute("INSERT INTO meta (key, value) VALUES ('sobra', 'x')")
+        catalog.import_from(self.file("copia.db"))
+        self.assertEqual(live_dump(), exported)
+
+    def test_every_table_travels_with_every_kind_of_value(self):
+        """La regla de la tarea 7: toda tabla nueva entra en la exportación sin tocar nada."""
+        migrations = dict(catalog._MIGRATIONS)
+        migrations[catalog.SCHEMA_VERSION] = _add_tags
+        with mock.patch.multiple(catalog, SCHEMA_VERSION=catalog.SCHEMA_VERSION + 1, _MIGRATIONS=migrations):
+            catalog.close_all()
+            conn = catalog.connection()
+            conn.executemany("INSERT INTO tags (name, weight, raw) VALUES (?, ?, ?)",
+                             [("trap", 0.5, b"\x00\xff"), ("boom bap", None, None), ("lo-fi «ñ»", -1e300, b"")])
+            exported = dump(self.export())
+            conn.execute("DELETE FROM tags")
+            catalog.import_from(self.file("copia.db"))
+            self.assertEqual(live_dump(), exported)
+            self.assertEqual(len(exported["tags"][1]), 3)
+            catalog.close_all()
+
+    def test_the_previous_catalog_is_kept(self):
+        self.fill("original")
+        self.export()
+        self.fill("el de antes")
+        before = live_dump()
+        backup = catalog.import_from(self.file("copia.db"))
+        self.assertEqual(os.path.dirname(backup), catalog.backup_dir())
+        self.assertEqual(dump(backup), before)
+
+    def test_the_catalog_stays_in_wal_and_other_threads_see_the_import(self):
+        self.fill("original")
+        self.export()
+        self.fill("cambiado")
+        seen = {}
+
+        def other():
+            conn = catalog.connection()
+            seen["before"] = conn.execute("SELECT value FROM meta WHERE key='k1'").fetchone()[0]
+            ready.set()
+            imported.wait(5)
+            seen["after"] = conn.execute("SELECT value FROM meta WHERE key='k1'").fetchone()[0]
+
+        ready, imported = threading.Event(), threading.Event()
+        thread = threading.Thread(target=other)
+        thread.start()
+        ready.wait(5)
+        catalog.import_from(self.file("copia.db"))
+        imported.set()
+        thread.join(5)
+        self.assertEqual(seen, {"before": "cambiado 1 · ñ á «»", "after": "original 1 · ñ á «»"})
+        conn = catalog.connection()
+        self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_the_chosen_file_is_not_modified(self):
+        self.fill("original")
+        self.export()
+        with open(self.file("copia.db"), "rb") as fh:
+            before = fh.read()
+        catalog.import_from(self.file("copia.db"))
+        with open(self.file("copia.db"), "rb") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_only_the_last_import_backups_are_kept(self):
+        self.export()
+        for _ in range(catalog.IMPORT_BACKUPS_KEPT + 3):
+            catalog.import_from(self.file("copia.db"))
+        self.assertEqual(len(self.import_backups()), catalog.IMPORT_BACKUPS_KEPT)
+
+    def test_check_file_changes_nothing(self):
+        self.fill("original")
+        self.export()
+        self.fill("cambiado")
+        before = live_dump()
+        catalog.check_file(self.file("copia.db"))
+        self.assertEqual(live_dump(), before)
+        self.assertEqual(self.import_backups(), [])
+        with self.assertRaises(catalog.CatalogFileError):
+            catalog.check_file(self.file("no_existe.db"))
+
+
+class BadFileTests(TransferCase):
+    def setUp(self):
+        super().setUp()
+        self.fill("mío")
+        self.before = live_dump()
+
+    def write(self, name, data):
+        with open(self.file(name), "wb") as fh:
+            fh.write(data)
+        return self.file(name)
+
+    def test_a_missing_file(self):
+        self.assert_unchanged(self.before, "unreadable", self.file("no_existe.db"))
+
+    def test_a_file_that_is_not_sqlite(self):
+        self.assert_unchanged(self.before, "damaged", self.write("texto.db", "no soy una base".encode()))
+        self.assert_unchanged(self.before, "damaged", self.write("vacio.db", b""))
+
+    def test_a_cut_file(self):
+        with open(self.export(), "rb") as fh:
+            data = fh.read()
+        self.assert_unchanged(self.before, "damaged", self.write("cortado.db", data[:len(data) // 2]))
+
+    def test_a_file_with_damaged_pages(self):
+        conn = catalog.connection()
+        conn.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", [(f"z{i}", "x" * 200) for i in range(200)])
+        self.before = live_dump()
+        with open(self.export(), "rb") as fh:
+            data = bytearray(fh.read())
+        size = int.from_bytes(data[16:18], "big")
+        data[size + 8:size * 3] = b"\xa5" * (size * 2 - 8)      # pisa casi todo de las páginas 2 y 3
+        self.assert_unchanged(self.before, "damaged", self.write("danado.db", bytes(data)))
+
+    def test_a_sqlite_file_from_another_program(self):
+        conn = sqlite3.connect(self.file("otra.db"))
+        conn.execute("CREATE TABLE contactos (nombre TEXT)")
+        conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+        conn.close()
+        self.assert_unchanged(self.before, "not_catalog", self.file("otra.db"))
+
+    def test_a_catalog_with_extra_tables_is_not_accepted(self):
+        dest = self.export()
+        conn = sqlite3.connect(dest)
+        conn.execute("CREATE TABLE intrusa (x)")
+        conn.commit()
+        conn.close()
+        self.assert_unchanged(self.before, "not_catalog", dest)
+
+    def test_a_file_without_version(self):
+        dest = self.export()
+        conn = sqlite3.connect(dest)
+        conn.execute("PRAGMA user_version = 0")
+        conn.close()
+        self.assert_unchanged(self.before, "not_catalog", dest)
+
+    def test_a_catalog_from_a_newer_app(self):
+        dest = self.export()
+        conn = sqlite3.connect(dest)
+        conn.execute(f"PRAGMA user_version = {catalog.SCHEMA_VERSION + 1}")
+        conn.close()
+        self.assert_unchanged(self.before, "newer", dest)
+
+    def test_the_catalog_itself(self):
+        self.assert_unchanged(self.before, "same_file", catalog.path())
+
+    def test_if_the_backup_fails_nothing_changes(self):
+        src = self.export()
+        self.fill("otro")
+        before = live_dump()
+        real = catalog._copy_db
+
+        def fail_on_backup(conn, target):
+            if os.path.basename(target).startswith(catalog.IMPORT_BACKUP_PREFIX):
+                raise OSError("disco lleno")
+            return real(conn, target)
+
+        with mock.patch.object(catalog, "_copy_db", side_effect=fail_on_backup), self.assertRaises(OSError):
+            catalog.import_from(src)
+        self.assertEqual(live_dump(), before)
+
+
+class OtherVersionTests(TransferCase):
+    def upgrade(self, migration):
+        migrations = dict(catalog._MIGRATIONS)
+        migrations[catalog.SCHEMA_VERSION] = migration
+        return mock.patch.multiple(catalog, SCHEMA_VERSION=catalog.SCHEMA_VERSION + 1, _MIGRATIONS=migrations)
+
+    def test_an_older_export_is_brought_up_to_date(self):
+        self.fill("antiguo")
+        src = self.export()
+        catalog.close_all()
+        with self.upgrade(_add_notes):
+            catalog.connection().execute("DELETE FROM notes")
+            catalog.import_from(src)
+            now = live_dump()
+            self.assertEqual(now["version"], catalog.SCHEMA_VERSION)
+            self.assertEqual(now["notes"][1], [(1, "migrada")])
+            self.assertIn(("k3", "antiguo 3 · ñ á «»"), now["meta"][1])
+            catalog.close_all()
+        self.assertEqual(version_of(src), 1)           # el archivo elegido sigue igual
+
+    def test_an_older_export_that_cannot_be_migrated_changes_nothing(self):
+        src = self.export()
+        catalog.close_all()
+        with self.upgrade(_add_notes):
+            catalog.connection()                      # el catálogo ya está en la versión nueva
+            catalog.close_all()
+        with self.upgrade(_fails_halfway):
+            before = live_dump()
+            with self.assertLogs("artistos.catalog", "WARNING"):
+                self.assert_unchanged(before, "migration_failed", src)
+            catalog.close_all()
+
+    def test_nothing_is_imported_over_a_catalog_from_a_newer_app(self):
+        src = self.export()
+        conn = catalog.connection()
+        conn.execute(f"PRAGMA user_version = {catalog.SCHEMA_VERSION + 3}")
+        catalog.close_all()
+        with self.assertRaises(catalog.CatalogFileError) as cm:
+            catalog.import_from(src)
+        self.assertEqual(cm.exception.reason, "read_only")
+        self.assertEqual(version_of(catalog.path()), catalog.SCHEMA_VERSION + 3)
+
+
 if __name__ == "__main__":
     unittest.main()

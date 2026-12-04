@@ -11,12 +11,15 @@ Pestañas:
 El reproductor (con cola, anterior/siguiente) es común a las pestañas.
 Escritorio: todo disponible. Android: biblioteca, reproductor, tracklists y sincronización.
 """
+import datetime
 import os
+import sqlite3
 import sys
 import threading
 import subprocess
 import importlib.util
 import flet as ft
+from modules import catalog
 from modules import data_store as ds
 from modules import downloads
 from modules import gig_sync
@@ -36,6 +39,20 @@ from modules.ui_helpers import (
 )
 
 _log = applog.get_logger("laselecta")
+
+
+def catalog_error_text(error):
+    """El texto en pantalla de un catalog.CatalogFileError."""
+    texts = {
+        "unreadable": lambda: i18n.t("catalog.error_unreadable"),
+        "damaged": lambda: i18n.t("catalog.error_damaged"),
+        "not_catalog": lambda: i18n.t("catalog.error_not_catalog"),
+        "newer": lambda: i18n.t("catalog.error_newer"),
+        "migration_failed": lambda: i18n.t("catalog.error_migration_failed"),
+        "read_only": lambda: i18n.t("catalog.error_read_only"),
+        "same_file": lambda: i18n.t("catalog.error_same_file"),
+    }
+    return texts.get(error.reason, texts["unreadable"])()
 
 try:
     import mutagen
@@ -333,6 +350,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             if e.files:
                 relocator.picked(e.files[0].path)
             return
+        if pick["mode"] == "catalog_import":
+            if e.files:
+                catalog_import_picked(e.files[0].path)
+            return
         if not e.path:
             return
         if pick["mode"] == "relocate_folder":
@@ -341,6 +362,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ext = export_ctx["ext"]
             dest = e.path if e.path.lower().endswith("." + ext) else f"{e.path}.{ext}"
             do_export(export_ctx["fmt"], dest, export_ctx["tracks"])
+        elif pick["mode"] == "catalog_export":
+            catalog_export_to(e.path)
         elif pick["mode"] == "download_output":
             pick["on_chosen"](e.path)
         elif pick["mode"] == "sync_dest":
@@ -375,6 +398,60 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         file_picker.pick_files(dialog_title=i18n.t("relocate.picker_title"), initial_directory=folder or None,
                                file_type=ft.FilePickerFileType.CUSTOM,
                                allowed_extensions=[ext.lstrip(".") for ext in AUDIO_EXTS])
+
+    # ============================================================ CATÁLOGO: EXPORTAR E IMPORTAR (tarea 7)
+    def pick_catalog_export(e):
+        # En Android, FilePicker.save_file de Flet 0.25 no puede escribir (como en el Hub): solo en escritorio
+        pick["mode"] = "catalog_export"
+        file_picker.save_file(dialog_title=i18n.t("catalog.export_title"),
+                              file_name=f"artistos-catalogo-{datetime.date.today():%Y-%m-%d}.{catalog.EXPORT_EXT}",
+                              allowed_extensions=[catalog.EXPORT_EXT])
+
+    def catalog_export_to(dest):
+        try:
+            written = catalog.export_to(dest)
+        except catalog.CatalogFileError as ex:
+            snack(page, catalog_error_text(ex))
+            return
+        except (OSError, sqlite3.Error) as ex:
+            _log.warning("No se pudo exportar el catálogo a %s", dest, exc_info=True)
+            snack(page, i18n.t("catalog.export_failed", error=ex))
+            return
+        snack(page, i18n.t("catalog.exported", path=written))
+
+    def pick_catalog_import(e):
+        pick["mode"] = "catalog_import"
+        file_picker.pick_files(dialog_title=i18n.t("catalog.import_title"), file_type=ft.FilePickerFileType.ANY,
+                               allow_multiple=False)
+
+    def catalog_import_picked(src):
+        if not src:
+            snack(page, i18n.t("catalog.error_unreadable"))
+            return
+        try:
+            catalog.check_file(src)               # antes de preguntar: un archivo que no sirve ni se ofrece
+        except catalog.CatalogFileError as ex:
+            snack(page, catalog_error_text(ex))
+            return
+        except (OSError, sqlite3.Error) as ex:
+            _log.warning("No se pudo comprobar el catálogo %s", src, exc_info=True)
+            snack(page, i18n.t("catalog.import_failed", error=ex))
+            return
+        confirm_dialog(page, theme, i18n.t("catalog.confirm_title"),
+                       i18n.t("catalog.confirm_text", name=os.path.basename(src)),
+                       lambda: catalog_import_apply(src), ok_text=i18n.t("catalog.confirm_ok"))
+
+    def catalog_import_apply(src):
+        try:
+            backup = catalog.import_from(src)
+        except catalog.CatalogFileError as ex:
+            snack(page, catalog_error_text(ex))
+            return
+        except (OSError, sqlite3.Error) as ex:
+            _log.warning("No se pudo importar el catálogo %s", src, exc_info=True)
+            snack(page, i18n.t("catalog.import_failed", error=ex))
+            return
+        snack(page, i18n.t("catalog.imported", name=os.path.basename(backup)))
 
     # ============================================================ REPRODUCTOR GLOBAL
     list_view = ft.ListView(expand=True, spacing=6, padding=4)
@@ -965,7 +1042,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         content=ft.Column([
             ft.Row([btn(theme, "Cargar carpeta", ft.Icons.FOLDER_OPEN, pick_library, visible=can_pick),
                     btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
-                    analyze_btn, cancel_analysis_btn], spacing=8, run_spacing=6, wrap=True),
+                    analyze_btn, cancel_analysis_btn,
+                    btn(theme, i18n.t("catalog.export"), ft.Icons.UPLOAD_FILE, pick_catalog_export,
+                        bgcolor=theme["neutral_btn"], disabled=not desktop,
+                        tooltip=i18n.t("catalog.export_tooltip") if desktop
+                        else i18n.t("catalog.export_desktop_only")),
+                    btn(theme, i18n.t("catalog.import"), ft.Icons.DOWNLOAD, pick_catalog_import,
+                        bgcolor=theme["neutral_btn"], tooltip=i18n.t("catalog.import_tooltip"))],
+                   spacing=8, run_spacing=6, wrap=True),
             ft.Row([search_field, sort_dd], spacing=8), lib_folder_text, count_text,
             analysis_text, analysis_bar, access_text, list_view,
         ], spacing=8), padding=15, expand=True)
