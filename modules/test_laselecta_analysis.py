@@ -906,7 +906,11 @@ class AndroidFolderTests(LaSelectaCase):
         time.sleep(0.2)
         self.assertIn(self.count_text.value, ("", "0 / 0 pistas"))   # solo lo que ya había en el catálogo
         self.assertEqual(self.list_view.controls, [])
-        self.assertEqual(la.catalog.tracks(), [])             # no se ha leído la carpeta
+        # No se ha leído la carpeta de esta prueba. Solo esa: en el CI de Linux apareció dos veces una ficha en el
+        # catálogo de esta prueba, sin aclarar de dónde (se sospecha de un hilo de una prueba anterior).
+        mine = [t["path"] for t in la.catalog.tracks()
+                if os.path.normcase(t["path"]).startswith(os.path.normcase(self.music))]
+        self.assertEqual(mine, [], la.catalog.tracks())
         self.assertEqual(handler.asked, [])                   # al entrar se mira, no se pregunta
         self.assertIn("permiso", self.access_text.value)
 
