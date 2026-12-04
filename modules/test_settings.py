@@ -334,9 +334,23 @@ class DatosTest(SettingsBase):
         self.assertIn(ds.BASE_DIR, self.textos(view))
         self.assertEqual(self.boton_abrir(view), [])
 
+    def test_en_windows_una_carpeta_se_abre_con_el_explorador(self):
+        """os.startfile con una carpeta no abrió nada en el PC del autor: las carpetas van por explorer."""
+        carpeta = tempfile.mkdtemp(dir=TMP)
+        archivo = os.path.join(carpeta, "nota.txt")
+        open(archivo, "w").close()
+        with mock.patch.object(ui.sys, "platform", "win32"), mock.patch.object(ui.subprocess, "Popen") as popen, \
+                mock.patch.object(ui.os, "startfile", create=True) as startfile:
+            ui.open_with_system(carpeta)
+            popen.assert_called_once_with(["explorer", os.path.normpath(carpeta)])
+            startfile.assert_not_called()
+            ui.open_with_system(archivo)                                  # un archivo, con su programa
+            startfile.assert_called_once_with(archivo)
+
     def test_si_no_se_puede_abrir_la_carpeta_se_dice(self):
         page, _view = self.view("WINDOWS")
-        with mock.patch.object(settings, "open_with_system", side_effect=OSError("sin explorador")),                 self.assertLogs("artistos.settings", "WARNING"):
+        with mock.patch.object(settings, "open_with_system", side_effect=OSError("sin explorador")), \
+                self.assertLogs("artistos.settings", "WARNING"):
             settings.open_data_folder(page)
         [aviso] = page.opened
         self.assertIn("sin explorador", aviso.args[0].value)

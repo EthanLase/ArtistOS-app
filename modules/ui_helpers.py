@@ -12,9 +12,16 @@ def is_desktop(page: ft.Page):
 
 
 def open_with_system(path):
-    """Abre un archivo o carpeta con la app por defecto del SO (solo escritorio)."""
+    """Abre un archivo o carpeta con la app por defecto del SO (solo escritorio).
+
+    En Windows, una carpeta se abre con el Explorador: `os.startfile` con una carpeta no abrió nada al
+    pulsar «Abrir la carpeta» de Ajustes (2026-12-04), sin dar ningún error.
+    """
     if sys.platform == "win32":
-        os.startfile(path)  # noqa: S606
+        if os.path.isdir(path):
+            subprocess.Popen(["explorer", os.path.normpath(path)])  # noqa: S603, S607
+        else:
+            os.startfile(path)  # noqa: S606
     elif sys.platform == "darwin":
         subprocess.Popen(["open", path])
     else:
