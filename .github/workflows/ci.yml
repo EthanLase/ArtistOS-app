@@ -117,3 +117,5 @@ jobs:
         run: python -m unittest -v modules.test_downloads
       - name: Pruebas del permiso de Android para la música
         run: python -m unittest -v modules.test_media_access
+      - name: Pruebas del catálogo (SQLite)
+        run: python -m unittest -v modules.test_catalog

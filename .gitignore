@@ -4,6 +4,9 @@ cookies.txt
 artist_os_data.json
 artist_os_data.json.bak
 artist_os_data.json.*.bak
+# Catálogo de LaSelecta (ADR 0014): base, archivos auxiliares de SQLite y copias
+artist_os_catalog.db*
+catalog_backups/
 # Registro de errores de la app (puede contener rutas del disco del usuario)
 logs/
 # Binarios locales (modo portable): ffmpeg se coloca junto al proyecto o en ./bin
