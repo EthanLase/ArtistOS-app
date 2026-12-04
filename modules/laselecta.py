@@ -358,7 +358,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         lists = {"playlists": []}
 
     state = {"alive": True, "scanned": False, "analyzing": False, "analysis_cancel": False,
-             "scan_cancel": threading.Event()}
+             "scan_cancel": threading.Event(), "scanning": False, "rescan": False}
     lib = {"tracks": [], "shown": [], "sort": "title", "asc": True, "filter": ""}
     player = get_player(page)
     lib_buttons, pl_buttons = {}, {}
@@ -382,7 +382,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     # ============================================================ DESCARGAS (en modules/downloads.py)
     def after_download(folder):
         if state["alive"] and in_catalog(folder):
-            scan_library()
+            scan_library(again=True)
 
     def pick_download_folder(title, on_chosen):
         pick.update(mode="download_output", on_chosen=on_chosen)
@@ -604,28 +604,37 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         scan_text.value, scan_text.visible = i18n.t("library.scanning", done=done, total=total), True
         _upd(scan_bar, scan_text)
 
-    def on_scan_done(summary, error):
-        if not state["alive"]:
-            return
-        if isinstance(error, library_scan.ScanBusy):
-            scan_library()                      # otro empezó entre la espera y el arranque: se espera de nuevo
-            return
-        if error is not None:
-            set_scan_ui(False)
-            snack(page, i18n.t("library.scan_failed", error=error))
-        else:
-            text = i18n.t("library.scan_cancelled") if summary["cancelled"] else i18n.t(
-                "library.scan_done", added=summary["added"], relocated=summary["relocated"],
-                missing=summary["missing"])
-            set_scan_ui(False, "" if summary["no_access"] else text)
-        load_library()
-        if summary and (summary["relocated"] or summary["linked_entries"]):
-            reload_lists()
-        else:
-            sync_tracklist_views()          # el BPM y la tonalidad de las tracklists salen de la biblioteca
+    scan_gate = threading.Lock()
 
-    def scan_library(e=None):
-        """Lee el catálogo y escanea sus carpetas en un hilo (con progreso y «Cancelar»)."""
+    def on_scan_done(summary, error):
+        """Repinta y, lo último, el resumen: cuando se lee, la biblioteca y las tracklists ya están al día."""
+        if state["alive"] and not isinstance(error, library_scan.ScanBusy):
+            load_library()
+            if summary and (summary["relocated"] or summary["linked_entries"]):
+                reload_lists()
+            else:
+                sync_tracklist_views()      # el BPM y la tonalidad de las tracklists salen de la biblioteca
+            if error is not None:
+                set_scan_ui(False)
+                snack(page, i18n.t("library.scan_failed", error=error))
+            else:
+                text = i18n.t("library.scan_cancelled") if summary["cancelled"] else i18n.t(
+                    "library.scan_done", added=summary["added"], relocated=summary["relocated"],
+                    missing=summary["missing"])
+                set_scan_ui(False, "" if summary["no_access"] else text)
+        with scan_gate:
+            state["scanning"] = False
+            again, state["rescan"] = state["rescan"], False
+        if state["alive"] and (again or isinstance(error, library_scan.ScanBusy)):
+            scan_library(again=again)       # una descarga llegó mientras tanto, u otro empezó antes que este
+
+    def scan_library(e=None, again=False):
+        """Lee el catálogo y escanea sus carpetas en un hilo (con progreso y «Cancelar»).
+
+        Si ya hay uno en marcha de esta vista, su final repinta; con `again` (una descarga que acaba de llegar,
+        y que ese escaneo pudo haber dejado atrás) se repite al terminar. Si es de otra vista (la que se acaba de
+        cerrar), se espera a que acabe y se escanea.
+        """
         state["scanned"] = True
         show_folders()
         if not lib["tracks"]:
@@ -636,8 +645,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             show_access(allowed)
             if allowed == media_access.NONE or not state["alive"]:
                 return            # sin permiso la carpeta parece vacía sin error: no se toca nada
-            while library_scan.is_running():     # uno en marcha pudo pasar ya por el archivo nuevo: esperar
+            with scan_gate:                       # al abrir y «Refrescar» a la vez: un solo escaneo
+                if state["scanning"]:
+                    state["rescan"] = state["rescan"] or again
+                    return
+                state["scanning"] = True
+            while library_scan.is_running():
                 if not state["alive"]:
+                    state["scanning"] = False
                     return
                 time.sleep(0.2)
             state["scan_cancel"] = threading.Event()
