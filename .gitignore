@@ -19,3 +19,6 @@ __pycache__/
 venv/
 .venv/
 *.pyc
+
+# Permisos locales de Claude Code (de cada máquina, no se versionan)
+.claude/settings.local.json
