@@ -31,22 +31,6 @@ _log = applog.get_logger("legacy_import")
 DEFAULT_NAME = "Tracklist"     # el mismo nombre que da tracklists.create_playlist a una lista sin nombre
 
 
-def _bpm(value):
-    try:
-        bpm = int(round(float(str(value).strip().replace(",", "."))))
-    except (TypeError, ValueError):
-        return None
-    return bpm if bpm > 0 else None
-
-
-def _duration(value):
-    try:
-        duration = float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
-    return duration if duration > 0 else 0.0
-
-
 def _text(value):
     return str(value).strip() if value is not None else ""
 
@@ -56,16 +40,6 @@ def _resolve(stored):
     if not isinstance(stored, str) or not stored.strip():
         return ""
     return ds.expected_path(stored.strip())
-
-
-def _entry(raw):
-    path = _resolve(raw.get("path")) if isinstance(raw, dict) else ""
-    if not path:
-        return None
-    return {"path": path, "title": _text(raw.get("title")),
-            "artist": tl.clean_meta(_text(raw.get("artist"))), "album": tl.clean_meta(_text(raw.get("album"))),
-            "genre": _text(raw.get("genre")), "bpm": _bpm(raw.get("bpm")),
-            "musical_key": _text(raw.get("key")), "duration": _duration(raw.get("duration"))}
 
 
 def read(cfg):
@@ -83,7 +57,7 @@ def read(cfg):
         entries = []
         raw_entries = raw.get("tracks")
         for raw_entry in raw_entries if isinstance(raw_entries, list) else []:
-            entry = _entry(raw_entry)
+            entry = tl.to_catalog_entry(raw_entry)
             if entry is None:
                 summary["skipped"] += 1
                 continue
@@ -101,8 +75,8 @@ def read(cfg):
         if not path or not isinstance(values, dict):
             summary["skipped"] += 1
             continue
-        item = {"path": path, "bpm": _bpm(values.get("bpm")), "musical_key": _text(values.get("key")),
-                "duration": _duration(values.get("duration"))}
+        item = {"path": path, "bpm": tl.bpm_number(values.get("bpm")), "musical_key": _text(values.get("key")),
+                "duration": tl.duration_number(values.get("duration"))}
         if item["bpm"] is None and not item["musical_key"] and not item["duration"]:
             summary["skipped"] += 1
             continue

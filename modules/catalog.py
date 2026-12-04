@@ -1049,3 +1049,93 @@ def playlist_entries(playlist_id):
     rows = connection().execute(
         f"SELECT {', '.join(cols)} FROM playlist_entries WHERE playlist_id = ? ORDER BY position", (playlist_id,))
     return [dict(zip(cols, r)) for r in rows]
+
+
+def playlists_full():
+    """Todas las tracklists con sus entradas, en orden: [{id, name, entries: [entrada]}].
+
+    La ruta de una entrada enlazada es la **actual** de su ficha (si se relocalizó, la nueva).
+    """
+    conn = connection()
+    cols = ("track_id",) + _ENTRY_FIELDS
+    out = []
+    for pid, name in conn.execute("SELECT id, name FROM playlists ORDER BY position").fetchall():
+        rows = conn.execute(
+            "SELECT e.track_id, coalesce(t.path, e.path), e.title, e.artist, e.album, e.genre, e.bpm, "
+            "e.musical_key, e.duration FROM playlist_entries e LEFT JOIN tracks t ON t.id = e.track_id "
+            "WHERE e.playlist_id = ? ORDER BY e.position", (pid,)).fetchall()
+        out.append({"id": pid, "name": name, "entries": [dict(zip(cols, r)) for r in rows]})
+    return out
+
+
+class ListsError(ValueError):
+    """Las tracklists no se pueden guardar: el catálogo es de una versión más nueva (`reason` = read_only)."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def replace_playlists(playlists):
+    """Guarda las tracklists **enteras**, todo o nada: las que no vienen se borran.
+
+    playlists: [{id, name, entries: [{path, title, …, track_id?, keep_track?}]}] con rutas absolutas. Una
+    entrada conserva su ficha si `keep_track` (la ruta no cambió desde que se leyó) o si su ruta sigue
+    siendo la de esa ficha; si no, se busca la ficha de su ruta.
+    """
+    if is_read_only():
+        raise ListsError("read_only")
+    conn = connection()
+    now = _now()
+    with transaction(conn):
+        before = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM playlists")}
+        keep = [p["id"] for p in playlists]
+        for pid in set(before) - set(keep):
+            conn.execute("DELETE FROM playlists WHERE id = ?", (pid,))
+        for position, playlist in enumerate(playlists):
+            pid = playlist["id"]
+            if pid in before:
+                changed = ", changed_at = ?" if before[pid] != playlist["name"] else ""
+                conn.execute(f"UPDATE playlists SET name = ?, position = ?{changed} WHERE id = ?",
+                             (playlist["name"], position, *((now,) if changed else ()), pid))
+            else:
+                conn.execute("INSERT INTO playlists (id, name, position, added_at, changed_at) VALUES (?, ?, ?, ?, ?)",
+                             (pid, playlist["name"], position, now, now))
+            conn.execute("DELETE FROM playlist_entries WHERE playlist_id = ?", (pid,))
+            for pos, entry in enumerate(playlist["entries"]):
+                key = path_key(entry["path"])
+                track_id = entry.get("track_id")
+                if track_id:
+                    sql, args = "SELECT 1 FROM tracks WHERE id = ?", (track_id,)
+                    if not entry.get("keep_track"):
+                        sql, args = sql + " AND path_key = ?", (track_id, key)
+                    if not conn.execute(sql, args).fetchone():
+                        track_id = None
+                if not track_id:
+                    row = conn.execute("SELECT id FROM tracks WHERE path_key = ?", (key,)).fetchone()
+                    track_id = row[0] if row else None
+                conn.execute(
+                    f"INSERT INTO playlist_entries (playlist_id, position, track_id, path_key, {', '.join(_ENTRY_FIELDS)}) "
+                    f"VALUES (?, ?, ?, ?, {', '.join('?' * len(_ENTRY_FIELDS))})",
+                    (pid, pos, track_id, key, *(entry[f] for f in _ENTRY_FIELDS)))
+
+
+def set_analysis(track_id, bpm, musical_key, duration=None):
+    """Guarda en la ficha el resultado del análisis de BPM y tonalidad.
+
+    El BPM y la tonalidad quedan como escritos a mano (no se recuperan reescaneando, como el análisis
+    importado del JSON); la duración solo se rellena si la ficha no la tenía, y entonces también queda así.
+    """
+    conn = _writable()
+    with transaction(conn):
+        row = conn.execute("SELECT manual_fields, duration FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        if row is None:
+            raise KeyError(track_id)
+        manual = set(json.loads(row[0])) | set(_ANALYSIS_KEPT)
+        new_duration = row[1]
+        if duration and not row[1]:            # el escaneo no supo leerla: que no la vuelva a dejar en 0
+            new_duration = duration
+            manual.add("duration")
+        manual = sorted(manual)
+        conn.execute("UPDATE tracks SET bpm = ?, musical_key = ?, duration = ?, manual_fields = ?, changed_at = ? "
+                     "WHERE id = ?", (bpm, musical_key, new_duration, json.dumps(manual), _now(), track_id))

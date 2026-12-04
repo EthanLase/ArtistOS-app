@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import os
 import shutil
@@ -85,6 +86,18 @@ class Page:
     def update(self):
         pass
 
+    def close(self, ctl):
+        pass
+
+
+def walk_all(ctl):
+    yield ctl
+    for name in ("content", "controls"):
+        child = ctl.__dict__.get(name) if isinstance(ctl, fake_flet.Ctl) else None
+        for c in (child if isinstance(child, list) else [child]):
+            if isinstance(c, fake_flet.Ctl):
+                yield from walk_all(c)
+
 
 def wait(cond, timeout=5.0):
     end = time.time() + timeout
@@ -95,8 +108,32 @@ def wait(cond, timeout=5.0):
     return False
 
 
-class AnalysisTests(unittest.TestCase):
+class LaSelectaCase(unittest.TestCase):
+    """Cada prueba con su propio catálogo (tarea 10: la biblioteca y las tracklists viven en él)."""
+
     def setUp(self):
+        # Sin close_all: cerraría conexiones que aún usan los hilos de la prueba anterior (descargas,
+        # escaneos). Al cambiar de carpeta, catalog.connection() abre otras.
+        wait(lambda: not la.library_scan.is_running())      # el escaneo de la prueba anterior
+        patcher = mock.patch.object(ds, "BASE_DIR", tempfile.mkdtemp(dir=TMP))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(wait, lambda: not la.library_scan.is_running())
+        self.addCleanup(leave_views)
+
+
+def leave_views():
+    """Como salir de la vista: lo que siga en marcha de esta prueba ya no toca la pantalla."""
+    for fn in list(CLEANUPS):
+        try:
+            fn()
+        except Exception:
+            pass
+
+
+class AnalysisTests(LaSelectaCase):
+    def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -119,6 +156,9 @@ class AnalysisTests(unittest.TestCase):
 
     def tearDown(self):
         la.analyze_file, la.probe_duration, importlib.util.find_spec = self._orig
+
+    def analysed(self):
+        return [t for t in la.catalog.tracks() if t["bpm"]]
 
     def set_librosa(self, present):
         real = self._orig[2]
@@ -152,17 +192,16 @@ class AnalysisTests(unittest.TestCase):
         self.run_analysis()
         self.assertEqual(len(self.calls), 4)
         self.assertTrue(self.analysis_text.value.startswith("✔ Análisis completado: 4 de 4"))
-        cache = ds.get_data()["laselecta"]["analysis"]
-        self.assertEqual(len(cache), 4)
-        for entry in cache.values():
-            self.assertEqual(entry["key"], "Am"); self.assertEqual(entry["duration"], 200.0)
-            self.assertGreater(entry["bpm"], 100)
+        analysed = self.analysed()
+        self.assertEqual(len(analysed), 4)
+        for track in analysed:                                     # en la ficha del catálogo (tarea 10)
+            self.assertEqual(track["musical_key"], "Am"); self.assertEqual(track["duration"], 200.0)
+            self.assertGreater(track["bpm"], 100)
+            self.assertEqual(set(track["manual_fields"]), {"bpm", "musical_key", "duration"})   # un escaneo no lo pisa
         self.assertFalse(BUTTONS["Cancelar"].visible); self.assertFalse(BUTTONS["Analizar BPM y tonalidad"].disabled)
         self.assertFalse(self.analysis_bar.visible)
-        # persistido en el JSON
-        import json
-        self.assertEqual(len(json.load(open(ds.DATA_FILE))["laselecta"]["analysis"]), 4)
-        # Nuevo escaneo: bpm/tonalidad/duración salen de la caché y ya no hay nada pendiente
+        self.assertNotIn("analysis", ds.get_data()["laselecta"])   # el JSON ya no se toca ni se amplía
+        # Nuevo escaneo: bpm/tonalidad/duración siguen en la ficha y ya no hay nada pendiente
         BUTTONS["Refrescar"].on_click(None)
         time.sleep(0.2)
         SNACKS.clear()
@@ -187,7 +226,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertTrue(wait(lambda: not BUTTONS["Cancelar"].visible))
         self.assertTrue(self.analysis_text.value.startswith("Análisis cancelado"))
         self.assertLess(len(self.calls), 4)
-        self.assertEqual(len(ds.get_data()["laselecta"]["analysis"]), len(self.calls))
+        self.assertTrue(wait(lambda: len(self.analysed()) == len(self.calls)))
         self.assertFalse(BUTTONS["Analizar BPM y tonalidad"].disabled)
 
     def test_errors_do_not_stop_the_batch(self):
@@ -200,14 +239,14 @@ class AnalysisTests(unittest.TestCase):
         la.analyze_file = flaky
         self.run_analysis()
         self.assertIn("3 de 4", self.analysis_text.value); self.assertIn("1 con error", self.analysis_text.value)
-        self.assertEqual(len(ds.get_data()["laselecta"]["analysis"]), 3)
+        self.assertEqual(len(self.analysed()), 3)
 
     def test_zero_bpm_counts_as_error(self):
         self.build()
         la.analyze_file = lambda p, h=0.0: (0, "Am")
         self.run_analysis()
         self.assertIn("0 de 4", self.analysis_text.value)
-        self.assertEqual(ds.get_data()["laselecta"]["analysis"], {})
+        self.assertEqual(self.analysed(), [])
 
     def test_without_librosa_button_disabled(self):
         self.set_librosa(False)
@@ -243,31 +282,31 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(len(player.listeners), base)
 
     def test_existing_tags_not_overwritten(self):
-        view = self.build()
-        # simula pistas que ya traen BPM pero no tonalidad (p. ej. leído de etiquetas ID3)
-        orig = la.read_track_info
+        self.build()
+        # pistas que ya traen BPM pero no tonalidad (p. ej. leído de etiquetas ID3 al escanear)
+        for track in la.catalog.tracks():
+            la.catalog.save_scanned(track["folder_id"], changed=[(track["id"], dict(track, bpm=90))])
+        BUTTONS["Refrescar"].on_click(None)
+        self.assertTrue(wait(lambda: all(t["bpm"] == "90" for t in self.view_tracks())))
+        self.run_analysis()
+        self.assertEqual(len(self.calls), 4)                       # solo faltaba la tonalidad
+        for track in la.catalog.tracks():
+            self.assertEqual((track["bpm"], track["musical_key"]), (90, "Am"))
 
-        def with_bpm(path, cfg=None):
-            info = orig(path, cfg)
-            info["bpm"] = info["bpm"] or "90"
-            return info
-        la.read_track_info = with_bpm
-        try:
-            BUTTONS["Refrescar"].on_click(None); time.sleep(0.2)
-            self.run_analysis()
-        finally:
-            la.read_track_info = orig
-        for entry in ds.get_data()["laselecta"]["analysis"].values():
-            self.assertEqual(entry["bpm"], 90)
+    def view_tracks(self):
+        rows = self.col[-1].controls
+        return [{"bpm": "90"} if any("90 BPM" in str(getattr(c, "value", "")) for c in walk_all(r)) else {"bpm": ""}
+                for r in rows]
 
 
-class SpotifyDownloadTests(unittest.TestCase):
+class SpotifyDownloadTests(LaSelectaCase):
     """Un enlace de Spotify no se descarga: se enseñan candidatos de YouTube y el usuario elige."""
     INFO = {"title": "Tema", "artist": "Ana", "album": "", "duration": 200}
     ENTRIES = [{"id": "malo", "title": "Ana - Tema (Live)", "duration": 260, "channel": "Fan"},
                {"id": "bueno", "title": "Ana - Tema", "duration": 200, "channel": "Ana - Topic"}]
 
     def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -361,10 +400,11 @@ class SpotifyDownloadTests(unittest.TestCase):
         self.assertFalse(self.cand_box.visible)
 
 
-class DownloadWiringTests(unittest.TestCase):
+class DownloadWiringTests(LaSelectaCase):
     """La biblioteca se reescanea al terminar una descarga solo si cae en su carpeta."""
 
     def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -455,10 +495,11 @@ class DownloadWiringTests(unittest.TestCase):
             self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
 
 
-class TabOrderTests(unittest.TestCase):
+class TabOrderTests(LaSelectaCase):
     """Descargas va la última, para poder quitarla sin mover las demás, y LaSelecta abre en Biblioteca."""
 
     def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -517,10 +558,11 @@ def texts_of_pills(list_view):
     return [row.content.controls[1].content.value for row in list_view.controls]
 
 
-class UnknownMetaTests(unittest.TestCase):
+class UnknownMetaTests(LaSelectaCase):
     """Artista o álbum desconocidos: vacíos en los datos; la palabra solo se ve en pantalla."""
 
     def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear(); DIALOGS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -637,10 +679,11 @@ class UnknownMetaTests(unittest.TestCase):
         self.assertIn("Desconocido", texts(self.tracklist[-1]))
 
 
-class MissingOriginalTests(unittest.TestCase):
+class MissingOriginalTests(LaSelectaCase):
     """Un original que falta, en la pantalla entera: se dice que falta y se puede buscar."""
 
     def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); GIG_BUTTONS.clear(); CLEANUPS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -671,11 +714,19 @@ class MissingOriginalTests(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        view = la.build_laselecta_view(page, self.picker)
+        self.page = page
+        self.build_view()
+
+    def build_view(self):
+        view = la.build_laselecta_view(self.page, self.picker)
         tabs = self.tabs = view.controls[0].content
         self.tracklist = tabs.tabs[la.TAB_TRACKLIST].content.content.controls
         self.sync = tabs.tabs[la.TAB_GIG].content.content.controls
         tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_GIG)))
+
+    def saved(self, index=0):
+        """La entrada tal como está guardada en el catálogo (tarea 10: el JSON ya no cambia)."""
+        return la.tl.catalog_load()["playlists"][0]["tracks"][index]
 
     def find_button(self, row_column):
         return next((c for c in row_column.controls if c.text == "Buscar archivo"), None)
@@ -701,16 +752,15 @@ class MissingOriginalTests(unittest.TestCase):
         candidate = self.dialogs[-1].content.controls[3].controls[0]
         self.assertEqual(candidate.content.value, self.other)
         candidate.on_click(None)
-        self.assertEqual(self.entry["path"], "Album/tema.mp3")     # aún sin confirmar
+        self.assertEqual(self.saved()["path"], "Album/tema.mp3")     # aún sin confirmar
         self.press("Usar este archivo")
-        self.assertEqual(self.entry["path"], "OtraCarpeta/tema.mp3")
-        self.assertEqual(self.entry["bpm"], "95")
+        self.assertEqual(self.saved()["path"], "OtraCarpeta/tema.mp3")
+        self.assertEqual(self.saved()["bpm"], "95")
         self.assertNotIn("⚠️ Archivo no encontrado", texts(self.tracklist[-1]))
         self.assertEqual(texts_of_pills(self.sync[-1]), ["Falta en el destino"])
         self.assertIsNone(self.tracklist_button())
         self.assertIsNone(self.gig_button())
-        with open(ds.DATA_FILE, encoding="utf-8") as fh:
-            self.assertIn("OtraCarpeta/tema.mp3", fh.read())
+        self.assertEqual(ds.get_data()["laselecta"]["playlists"][0]["tracks"][0]["path"], "Album/tema.mp3")
 
     def test_desde_tracklist_con_el_selector(self):
         new = os.path.join(self.library, "otro nombre.flac")
@@ -724,8 +774,8 @@ class MissingOriginalTests(unittest.TestCase):
         self.assertEqual(len(self.dialogs), 1)
         self.picker.on_result(types.SimpleNamespace(path=None, files=[types.SimpleNamespace(path=new)]))
         self.press("Usar este archivo")
-        self.assertEqual(self.entry["path"], ds.to_stored_path(new))
-        self.assertEqual((self.entry["title"], self.entry["bpm"]), ("otro nombre", ""))
+        self.assertEqual(self.saved()["path"], ds.to_stored_path(new))
+        self.assertEqual((self.saved()["title"], self.saved()["bpm"]), ("otro nombre", ""))
         self.assertIsNone(self.tracklist_button())
 
     def test_buscar_todos_desde_tracklist_y_con_otra_carpeta(self):
@@ -735,6 +785,12 @@ class MissingOriginalTests(unittest.TestCase):
             fh.write(b"x")
         tracks = ds.get_data()["laselecta"]["playlists"][0]["tracks"]
         tracks.append(dict(self.entry, path="Album/lejos.mp3"))
+        # Con dos entradas desde el principio: un catálogo nuevo, que las importa al abrir.
+        patcher = mock.patch.object(ds, "BASE_DIR", tempfile.mkdtemp(dir=TMP))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        BUTTONS.clear(); GIG_BUTTONS.clear()
+        self.build_view()
         self.picker.get_directory_path = lambda **kw: self.asked.append(kw)
         button = BUTTONS["Buscar todos los que faltan (0)"]
         gig_button = GIG_BUTTONS["Buscar todos los que faltan (0)"]
@@ -751,7 +807,7 @@ class MissingOriginalTests(unittest.TestCase):
         self.assertEqual(apply.text, "Aplicar (2)")
         self.assertEqual(ds.get_data()["laselecta"]["library_dir"], self.library)   # no se cambia
         apply.on_click(None)
-        self.assertEqual([e["path"] for e in tracks], ["OtraCarpeta/tema.mp3", ds.to_stored_path(far)])
+        self.assertEqual([self.saved(i)["path"] for i in (0, 1)], ["OtraCarpeta/tema.mp3", ds.to_stored_path(far)])
         self.assertFalse(button.visible or gig_button.visible)
         self.assertEqual(texts_of_pills(self.sync[-1]), ["Falta en el destino"] * 2)
 
@@ -766,10 +822,10 @@ class MissingOriginalTests(unittest.TestCase):
         self.assertEqual(self.asked[-1]["file_type"], "CUSTOM")      # el selector que enseña archivos
         self.picker.on_result(types.SimpleNamespace(path=None,
                                                     files=[types.SimpleNamespace(path=renamed)]))
-        self.assertEqual(self.entry["path"], "Album/tema.mp3")        # aún sin aplicar
+        self.assertEqual(self.saved()["path"], "Album/tema.mp3")        # aún sin aplicar
         dialog.actions[2].on_click(None)
-        self.assertEqual(self.entry["path"], ds.to_stored_path(renamed))
-        self.assertEqual((self.entry["title"], self.entry["bpm"]), ("con otro nombre", ""))
+        self.assertEqual(self.saved()["path"], ds.to_stored_path(renamed))
+        self.assertEqual((self.saved()["title"], self.saved()["bpm"]), ("con otro nombre", ""))
         self.assertIsNone(self.tracklist_button())
 
     def test_salir_de_la_vista_cierra_el_buscador(self):
@@ -781,10 +837,11 @@ def la_state_running(test):
     return bool(b.disabled or BUTTONS["Cancelar"].visible)
 
 
-class AndroidFolderTests(unittest.TestCase):
-    """«Cargar carpeta» en Android: se pide el permiso y sin él no se lee nada (ADR 0015, tarea 10 bis)."""
+class AndroidFolderTests(LaSelectaCase):
+    """«Añadir carpeta» en Android: se pide el permiso y sin él no se lee nada (ADR 0015, tarea 10 bis)."""
 
     def setUp(self):
+        super().setUp()
         SNACKS.clear(); BUTTONS.clear(); CLEANUPS.clear()
         ds._cache = None
         if os.path.exists(ds.DATA_FILE):
@@ -814,14 +871,14 @@ class AndroidFolderTests(unittest.TestCase):
         self.col = col.controls
         self.count_text = self.col[3]
         self.access_text = self.col[6]
-        self.list_view = self.col[7]
+        self.list_view = self.col[-1]
 
     def test_the_button_is_shown_on_android_and_hidden_elsewhere(self):
         self.build(Handler(audio="granted", video="granted"))
-        self.assertTrue(BUTTONS["Cargar carpeta"].visible)
+        self.assertTrue(BUTTONS["Añadir carpeta"].visible)
         BUTTONS.clear()
         self.build(None, platform="ios")
-        self.assertFalse(BUTTONS["Cargar carpeta"].visible)
+        self.assertFalse(BUTTONS["Añadir carpeta"].visible)
 
     def test_with_both_permissions_everything_is_read_without_a_warning(self):
         self.build(Handler(audio="granted", video="granted"))
@@ -839,8 +896,9 @@ class AndroidFolderTests(unittest.TestCase):
         self.build(handler)
         self.assertTrue(wait(lambda: self.access_text.visible))
         time.sleep(0.2)
-        self.assertEqual(self.count_text.value, "")           # ni «0 / 0 pistas»: no se ha leído
+        self.assertIn(self.count_text.value, ("", "0 / 0 pistas"))   # solo lo que ya había en el catálogo
         self.assertEqual(self.list_view.controls, [])
+        self.assertEqual(la.catalog.tracks(), [])             # no se ha leído la carpeta
         self.assertEqual(handler.asked, [])                   # al entrar se mira, no se pregunta
         self.assertIn("permiso", self.access_text.value)
 
@@ -859,7 +917,7 @@ class AndroidFolderTests(unittest.TestCase):
         handler = Handler(answer={"AUDIO": "granted", "VIDEOS": "granted"})
         self.build(handler)
         self.assertTrue(wait(lambda: self.access_text.visible))
-        BUTTONS["Cargar carpeta"].on_click(None)
+        BUTTONS["Añadir carpeta"].on_click(None)
         self.assertEqual(handler.asked, ["AUDIO", "VIDEOS"])
         self.assertEqual(len(self.asked), 1)
         self.assertFalse(self.access_text.visible)
@@ -869,7 +927,7 @@ class AndroidFolderTests(unittest.TestCase):
     def test_choosing_a_folder_without_permission_does_not_open_the_picker(self):
         handler = Handler(answer={"AUDIO": "denied"})
         self.build(handler)
-        BUTTONS["Cargar carpeta"].on_click(None)
+        BUTTONS["Añadir carpeta"].on_click(None)
         self.assertEqual(self.asked, [])
         self.assertTrue(SNACKS and "permiso" in SNACKS[-1])
         self.assertTrue(self.access_text.visible)
@@ -888,7 +946,9 @@ class CatalogButtonsTests(unittest.TestCase):
         patcher = mock.patch.object(ds, "BASE_DIR", tempfile.mkdtemp(dir=TMP))
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.addCleanup(la.catalog.close_all)
+        self.addCleanup(lambda: (wait(lambda: not la.library_scan.is_running()), la.catalog.close_all()))
+        self.addCleanup(leave_views)
+        wait(lambda: not la.library_scan.is_running())
         la.catalog.close_all()
         ft.FilePickerFileType = fake_flet._Names()
         self.asked, self.dialogs = [], []
@@ -971,6 +1031,136 @@ class CatalogButtonsTests(unittest.TestCase):
         texts = [la.catalog_error_text(la.catalog.CatalogFileError(r)) for r in reasons]
         self.assertEqual(len(set(texts)), len(reasons))
         self.assertFalse(any(t.startswith("catalog.") for t in texts))
+
+
+class CatalogLibraryTests(LaSelectaCase):
+    """Tarea 10: la Biblioteca, la Tracklist y Gig Sync leen del catálogo; el JSON no se toca."""
+
+    def setUp(self):
+        super().setUp()
+        SNACKS.clear(); BUTTONS.clear(); GIG_BUTTONS.clear(); CLEANUPS.clear(); DIALOGS.clear()
+        ds._cache = None
+        if os.path.exists(ds.DATA_FILE):
+            os.remove(ds.DATA_FILE)
+        self.music = tempfile.mkdtemp(dir=TMP)
+        self.seed = 900
+        self.a = self.put(self.music, "Ana - uno.flac")
+        self.b = self.put(self.music, "Ana - dos.flac")
+        self.cfg = {"output_dir": self.music, "library_dir": self.music, "active_playlist": "pl_set",
+                    "playlists": [{"id": "pl_set", "name": "Set", "tracks": [
+                        {"path": self.a, "title": "uno", "artist": "Desconocido", "album": "", "genre": "",
+                         "duration": 0.0, "bpm": "", "key": ""},
+                        {"path": self.b, "title": "dos", "artist": "Ana", "album": "", "genre": "",
+                         "duration": 0.0, "bpm": "", "key": ""}]}],
+                    "analysis": {ds.to_stored_path(self.a): {"bpm": 93, "key": "Gm", "duration": 61.0}}}
+        ds.get_data()["laselecta"] = copy.deepcopy(self.cfg)
+        self.confirms = []
+        patcher = mock.patch.object(la, "confirm_dialog", side_effect=lambda page, theme, title, text, on_ok, **kw:
+                                    self.confirms.append((title, text, on_ok)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.asked = []
+        self.picker = fake_flet.Ctl(get_directory_path=lambda **kw: self.asked.append(kw))
+
+    def put(self, folder, name):
+        from modules import test_fingerprint as samples
+        path = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.seed += 1
+        with open(path, "wb") as fh:
+            fh.write(samples.flac(samples.noise(self.seed), "uno"))
+        return path
+
+    def build(self):
+        view = la.build_laselecta_view(Page(), self.picker)
+        self.tabs = view.controls[0].content
+        self.lib = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls
+        self.count_text, self.list_view = self.lib[3], self.lib[-1]
+        self.scan_text = next(c for c in self.lib if getattr(c, "value", None) is not None
+                              and c is not self.count_text and c in self.lib[7:9])
+        self.tracklist = self.tabs.tabs[la.TAB_TRACKLIST].content.content.controls
+        self.assertTrue(wait(lambda: not la.library_scan.is_running() and "Biblioteca al día" in
+                             (self.scan_text.value or "")), self.scan_text.value)
+        return view
+
+    def lists(self):
+        return la.tl.catalog_load()["playlists"]
+
+    def test_the_first_time_the_folder_and_the_json_data_come_in(self):
+        self.build()
+        self.assertEqual([os.path.normcase(f["path"]) for f in la.catalog.folders()],
+                         [os.path.normcase(os.path.normpath(self.music))])
+        self.assertEqual(self.count_text.value, "2 / 2 pistas")
+        [playlist] = self.lists()
+        self.assertEqual((playlist["id"], playlist["name"]), ("pl_set", "Set"))
+        self.assertEqual([t["artist"] for t in playlist["tracks"]], ["", "Ana"])
+        self.assertTrue(all(t["track_id"] for t in playlist["tracks"]))      # enlazadas al escanear
+        uno = next(t for t in la.catalog.tracks() if t["path"] == os.path.normpath(self.a))
+        self.assertEqual((uno["bpm"], uno["musical_key"]), (93, "Gm"))        # el análisis del JSON
+        saved = ds.get_data()["laselecta"]
+        self.assertEqual((saved["playlists"], saved["analysis"]), (self.cfg["playlists"], self.cfg["analysis"]))
+
+    def test_opening_again_does_not_import_again(self):
+        self.build()
+        leave_views()
+        BUTTONS.clear()
+        self.build()
+        self.assertEqual(len(self.lists()), 1)
+        self.assertEqual(len(self.lists()[0]["tracks"]), 2)
+
+    def test_tracklist_changes_go_to_the_catalog_and_not_to_the_json(self):
+        self.build()
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_TRACKLIST)))
+        rows = self.tracklist[-1].controls
+        rows[0].content.controls[-1].on_click(None)                          # quitar la primera
+        self.assertEqual([t["title"] for t in self.lists()[0]["tracks"]], ["dos"])
+        self.assertEqual(ds.get_data()["laselecta"]["playlists"], self.cfg["playlists"])
+
+    def test_a_second_folder_adds_its_files(self):
+        self.build()
+        other = tempfile.mkdtemp(dir=TMP)
+        self.put(other, "Bea - tres.flac")
+        BUTTONS["Añadir carpeta"].on_click(None)
+        self.assertEqual(len(self.asked), 1)
+        self.picker.on_result(types.SimpleNamespace(path=other, files=None))
+        self.assertTrue(wait(lambda: self.count_text.value == "3 / 3 pistas"), self.count_text.value)
+        self.assertEqual(len(la.catalog.folders()), 2)
+        self.assertEqual(ds.get_data()["laselecta"]["library_dir"], other)  # la usan Descargas y «Buscar archivo»
+
+    def test_a_folder_inside_another_is_refused_with_a_reason(self):
+        self.build()
+        inner = os.path.join(self.music, "dentro")
+        os.makedirs(inner)
+        self.picker.on_result(types.SimpleNamespace(path=inner, files=None))
+        self.assertIn("ya se lee", SNACKS[-1])
+        self.assertEqual(len(la.catalog.folders()), 1)
+
+    def test_removing_a_folder_asks_and_keeps_the_tracklist(self):
+        self.build()
+        BUTTONS["Carpetas"].on_click(None)
+        title, controls = DIALOGS[-1]
+        self.assertEqual(title, "Carpetas de la biblioteca")
+        controls[0].controls[1].on_click(None)                               # la papelera de la carpeta
+        title, text, on_ok = self.confirms[-1]
+        self.assertIn("2 fichas", text)
+        self.assertIn("BPM, tonalidad", text)                                # «uno» tiene el análisis importado
+        on_ok()
+        self.assertTrue(wait(lambda: self.count_text.value == "0 / 0 pistas"), self.count_text.value)
+        self.assertEqual(la.catalog.folders(), [])
+        self.assertEqual(len(self.lists()[0]["tracks"]), 2)                  # las tracklists conservan sus temas
+        self.assertTrue(os.path.exists(self.a))                              # y los archivos siguen ahí
+
+    def test_a_moved_file_is_found_again_and_the_tracklist_follows_it(self):
+        self.build()
+        moved = os.path.join(self.music, "sub", "renombrado.flac")
+        os.makedirs(os.path.dirname(moved))
+        os.replace(self.a, moved)
+        BUTTONS["Refrescar"].on_click(None)
+        self.assertTrue(wait(lambda: "Movidos: 1" in (self.scan_text.value or "")), self.scan_text.value)
+        first = self.lists()[0]["tracks"][0]
+        self.assertEqual(os.path.normpath(ds.expected_path(first["path"])), os.path.normpath(moved))
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_TRACKLIST)))
+        self.assertNotIn("⚠️ Archivo no encontrado", texts(self.tracklist[-1]))
 
 
 if __name__ == "__main__":
