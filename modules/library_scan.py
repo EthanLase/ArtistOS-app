@@ -42,6 +42,8 @@ ALL, AUDIO_ONLY, NONE = "all", "audio", "none"
 BATCH = 100
 
 _busy = threading.Lock()
+_threads = 0                 # hilos de `start` vivos, aviso final incluido (ver is_running)
+_threads_lock = threading.Lock()
 
 
 class ScanBusy(RuntimeError):
@@ -49,7 +51,9 @@ class ScanBusy(RuntimeError):
 
 
 def is_running():
-    return _busy.locked()
+    """Hay un escaneo en marcha, o uno de `start` que aún está dando su aviso final (`on_done`): ese aviso
+    puede guardar en el catálogo, y quien espera a que acabe el escaneo no debe adelantarse."""
+    return _busy.locked() or _threads > 0
 
 
 # ------------------------------------------------------------------ etiquetas
@@ -291,20 +295,29 @@ def link_file(track_id, file):
 
 def start(folder_ids=None, access=ALL, progress=None, cancel=None, on_done=None):
     """Lanza `scan` en un hilo. Al terminar llama a `on_done(resumen, error)` (uno de los dos es None)."""
+    global _threads
+
     def run():
+        global _threads
         summary, error = None, None
         try:
-            summary = scan(folder_ids, access, progress, cancel)
-        except Exception as ex:
-            if not isinstance(ex, ScanBusy):
-                _log.warning("Falló el escaneo del catálogo", exc_info=True)
-            error = ex
-        if on_done is not None:
             try:
-                on_done(summary, error)
-            except Exception:
-                _log.warning("Falló el aviso de fin del escaneo", exc_info=True)
+                summary = scan(folder_ids, access, progress, cancel)
+            except Exception as ex:
+                if not isinstance(ex, ScanBusy):
+                    _log.warning("Falló el escaneo del catálogo", exc_info=True)
+                error = ex
+            if on_done is not None:
+                try:
+                    on_done(summary, error)
+                except Exception:
+                    _log.warning("Falló el aviso de fin del escaneo", exc_info=True)
+        finally:
+            with _threads_lock:
+                _threads -= 1
 
+    with _threads_lock:
+        _threads += 1
     thread = threading.Thread(target=run, daemon=True, name="library-scan")
     thread.start()
     return thread
