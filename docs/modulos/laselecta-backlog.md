@@ -186,7 +186,7 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   (decisión del autor). `flet build` 0.25.0 no admite comodines: las copias van en `catalog_backups/`. Las copias
   `.import-*.bak` del JSON siguen sin poder excluirse (ver CLAUDE.md).
 
-### 7. `feat(catalog): copia de seguridad, exportación e importación`
+### 7. `feat(catalog): copia de seguridad, exportación e importación` — hecha el 2026-12-04
 
 - **Qué:** copia coherente de la base, exportar a un archivo e importar validando antes de tocar nada y guardando lo
   anterior. El botón va en LaSelecta.
@@ -198,7 +198,8 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   `test_every_table_travels_with_every_kind_of_value` de `modules/test_catalog.py`. Un archivo más nuevo se rechaza; uno
   más antiguo se pone al día en una copia temporal. Importar sustituye el catálogo entero y guarda antes el actual en
   `catalog_backups/` (las 5 últimas). En Android solo se importa, como en el Hub. Decisiones en la anotación del
-  [ADR 0014](../adr/0014-catalogo-en-sqlite.md). **Pendiente:** la prueba del autor en PC.
+  [ADR 0014](../adr/0014-catalogo-en-sqlite.md). **Probada por el autor en PC el 2026-12-04**, antes de fusionar:
+  exportar, importar ese mismo archivo y rechazar uno que no es un catálogo.
 
 ### 8. `feat(catalog): carpetas, escaneo y huella`
 
