@@ -3,6 +3,68 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.8.0 - 2026-12-04
+
+### Funciones nuevas
+
+- **laselecta:** la app pasa a usar el catálogo (344535c)
+- **catalog:** tracklists en el catálogo e importación única del JSON (a6d8284)
+- **catalog:** relocalizar archivos movidos o renombrados por su huella (ee0e2a4)
+- **catalog:** carpetas, escaneo y huella (68e4997)
+- **catalog:** copia de seguridad, exportación e importación (e04ff7c)
+- **catalog:** base SQLite con esquema versionado (8d33a4d)
+- **laselecta:** elegir la carpeta de la biblioteca en Android (5e11702)
+- **laselecta:** Descargas, la última pestaña; se abre en Biblioteca (b8c7f2f)
+- **gigsync:** listas para Serato y M3U8 en el USB (58be18a)
+
+### Correcciones
+
+- **catalog:** el escaneo cuenta como en marcha hasta acabar su aviso final (441ff6a)
+- **player:** la duración de la barra se pregunta al audio tras cambiar de tema (71d78a5)
+- **player:** un tema que se queda en 0:00 tras saltar vuelve a sonar (c37be0a)
+- **player:** un solo audio por sesión; cada tema cambia su src (7b1d1de)
+- **player:** saltar temas muy deprisa ya no crea un audio por salto (55322d2)
+- **laselecta:** salir de la vista justo al arrancar un escaneo lo cancela (1a720b3)
+- **laselecta:** un escaneo por vista, sin perder el de una descarga (cf0a7db)
+- **laselecta:** una descarga durante un escaneo se ve al terminar (24c0e6c)
+- **ui:** en Windows, las carpetas se abren con el Explorador (209a329)
+- **downloads:** una canción que falla ya no corta la lista (cf0a67e)
+- **downloads:** volver a enseñar cómo va la descarga (36f40ba)
+- **downloads:** no dar por completa una lista que se queda en un vídeo (bf61668)
+- **downloads:** «Cancelar» funciona y vuelve «Carpeta de salida» (aa4b15f)
+- **serato:** exportar sin pisar listas, una parte por disco (43ffab0)
+- **laselecta:** las listas aguantan repintados a la vez (c2f289f)
+- **sync:** leer el mensaje antes de contestar un rechazo (71ed162)
+
+### Pruebas
+
+- **laselecta:** sin permiso, se mira solo la carpeta de la prueba (b5aac5e)
+- **catalog:** la ruta de un archivo que falta se compara tal cual, también en Linux (12fab19)
+- **catalog:** la prueba de etiquetas editadas no depende de mutagen (7dda594)
+- **laselecta:** quitar una carrera con el escaneo al abrir (c4266bd)
+
+### Documentación
+
+- **catalog:** el autor prueba Ajustes en el PC (153cf43)
+- **catalog:** el autor confirma la regla de las subcarpetas (f63108b)
+- **laselecta:** la tarea 7, probada por el autor en PC (0785788)
+- **laselecta:** anota la prueba en el móvil de elegir carpeta en Android (f93b03d)
+- **claude:** CLAUDE.md corto, skills y hooks del proyecto (1c1f0a1)
+- **downloads:** anota la prueba en PC de la lista que sigue tras un fallo (0d7a6d8)
+- **downloads:** anota la prueba en PC del avance de la descarga (0a31b83)
+- **downloads:** anota la prueba en PC de la lista que se queda en un vídeo (5e7a330)
+- **downloads:** anota la prueba en PC de «Cancelar» y la carpeta (8a554df)
+- **downloads:** anota la prueba en PC de la tarea 5 (ce8e11f)
+- **gigsync:** anota la prueba con USB y en otro ordenador (55fab93)
+- **serato:** anota la prueba en PC del reemplazo con copia (81b2e1b)
+- **laselecta:** resultados de la tarea 4 y fallo del buscador (46d5422)
+- 0.7.0 publicada y prueba de carpeta en Android en la tarea 4 (5089f01)
+
+### Mantenimiento
+
+- **git:** no versionar los permisos locales de Claude Code (12a9901)
+- **downloads:** el descargador, en su propio módulo (f03637e)
+
 ## 0.7.0 - 2026-11-28
 
 ### Funciones nuevas
