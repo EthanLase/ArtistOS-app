@@ -105,3 +105,22 @@ módulo con sus pruebas, así que la rama no debe borrarse antes.
   desconectado) marca todas sus fichas, y vuelven al conectarlo.
 - **Un archivo movido o renombrado es, de momento, una ficha nueva** y la antigua queda «no encontrada». Emparejarlos es
   la tarea 9 (hay un índice por huella para ello).
+
+## Anotación (2026-12-04): la tarea 9, relocalizar
+
+- **Relocalizar es que la ficha antigua pase al archivo** y la recién creada se borre: se conservan el id (al que
+  apuntarán las tracklists), la fecha de alta y lo escrito a mano; las etiquetas no escritas a mano se toman del
+  archivo. **Descartado** lo contrario (quedarse con la nueva y copiar los datos): habría que rehacer cada referencia.
+- **Solo se empareja sin dudas**, al final de cada escaneo: la ficha creada en ese escaneo tiene huella y la única otra
+  con esa huella y la misma versión del método está «no encontrada». Dos copias, dos fichas perdidas con el mismo audio o
+  una copia que ya estaba son **dudas** (`relocation_doubts()`), que se calculan de la base cada vez y no se pierden al
+  cerrar la app. El usuario las resuelve con `relink`.
+- **Una ficha de una carpeta que no está (disco desconectado) no se empareja sola:** el archivo nuevo puede ser una
+  copia del disco, y al volver a conectarlo habría dos archivos para una ficha. Queda como duda.
+- **Un escaneo cancelado** no da nada por perdido, así que no empareja; en el siguiente, la ficha nueva ya no es nueva
+  y el caso queda como duda. **Descartado** guardar qué fichas son «nuevas» entre escaneos: más estado para un caso raro.
+- **Enlace manual** (`library_scan.link_file`): el usuario elige el archivo, sin mirar la huella (sirve para un archivo
+  convertido, que tiene otra). Tiene que estar en una carpeta del catálogo; si ya tenía ficha, esa se borra.
+- **Nunca por el nombre:** no se usa la búsqueda de `ds.resolve_path`. Un archivo con el mismo nombre y otro audio no se
+  empareja (probado).
+- Queda para la pantalla poder decir «son distintos» a una duda; hoy sigue saliendo hasta que se enlaza.

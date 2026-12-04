@@ -217,8 +217,8 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   antes con `removal_impact`).
 - **Medido en PC, sin interfaz:** 2000 FLAC fabricados (400 MB) en 9,1 s el primer escaneo y 0,2 s el reescaneo, con
   los archivos seguramente en caché. **Sin probar** en Android ni con un disco externo.
-- Como no tiene interfaz, **no hay nada que probar en pantalla**: la app no lo usa hasta la tarea 10. La rama
-  `spike/tarea-4` ya se puede borrar (lo decide el autor).
+- Como no tiene interfaz, **no hay nada que probar en pantalla**: la app no lo usa hasta la tarea 10. El autor decidió
+  borrar la rama `spike/tarea-4` el 2026-12-04.
 
 ### 9. `feat(catalog): relocalizar archivos`
 
@@ -226,6 +226,15 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   manual.
 - **Hecho cuando:** pruebas de movido, renombrado, etiquetas editadas, copias duplicadas (pregunta, no elige) y archivo
   convertido (no empareja). No se usa la búsqueda por nombre de `ds.resolve_path`.
+- **Implementada el 2026-12-04** (`catalog.relocate`, `relocation_doubts`, `relink` y `attach_record`;
+  `library_scan.link_file`). Al final de cada escaneo, una ficha nueva cuya huella coincide **solo** con la de una
+  «no encontrada» recupera esa ficha (su id y lo escrito a mano); lo demás queda como duda. Decisiones en la anotación
+  del [ADR 0012](../adr/0012-biblioteca-como-catalogo-con-huella.md). 17 pruebas nuevas en `test_library_scan` (55 en total)
+  (movido, renombrado, a otra carpeta, etiquetas editadas, dos copias, dos perdidas, copia que ya estaba, convertido,
+  mismo nombre con otro audio, sin huella, otra versión del método, disco desconectado, escaneo cancelado, enlace
+  manual, errores y que no se toca ningún archivo). Sin interfaz: **no hay nada que probar en pantalla** hasta la 10.
+- **Queda para la pantalla (10 u 11):** decir «son distintos» a una duda. Hoy la duda sigue saliendo hasta que se
+  enlaza o se quita la carpeta.
 
 ### 10. `feat(laselecta): la app pasa a usar el catálogo`
 

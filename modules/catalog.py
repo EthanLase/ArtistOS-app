@@ -672,18 +672,21 @@ def save_scanned(folder_id, new=(), changed=(), found=()):
     - found: ids de fichas sin cambios que estaban «no encontradas» y han vuelto a aparecer.
 
     Un registro lleva `path`, `size`, `mtime_ns`, `fingerprint`, `fp_version` y los de TAG_FIELDS.
-    Devuelve {added, updated, found}: fichas nuevas, actualizadas de verdad y recuperadas.
+    Devuelve {added, updated, found, new_ids}: fichas nuevas, actualizadas de verdad y recuperadas, y
+    los ids de las nuevas (para `relocate`).
     """
     conn = _writable()
-    now, counts = _now(), {"added": 0, "updated": 0, "found": 0}
+    now, counts = _now(), {"added": 0, "updated": 0, "found": 0, "new_ids": []}
     with transaction(conn):
         for rec in new:
             values = [rec.get(f) for f in _FILE_FIELDS + TAG_FIELDS]
+            new_id = str(uuid.uuid4())
             conn.execute(
                 f"INSERT INTO tracks (id, folder_id, path_key, {', '.join(_FILE_FIELDS + TAG_FIELDS)}, added_at, "
                 f"changed_at) VALUES (?, ?, ?, {', '.join('?' * len(values))}, ?, ?)",
-                (str(uuid.uuid4()), folder_id, path_key(rec["path"]), *values, now, now))
+                (new_id, folder_id, path_key(rec["path"]), *values, now, now))
             counts["added"] += 1
+            counts["new_ids"].append(new_id)
         for track_id, rec in changed:
             names = _FILE_FIELDS + TAG_FIELDS
             row = conn.execute(f"SELECT {', '.join(names)}, manual_fields, missing FROM tracks WHERE id = ?",
@@ -736,3 +739,153 @@ def mark_folder_missing(folder_id):
         conn.execute("UPDATE folders SET missing = 1 WHERE id = ?", (folder_id,))
         return conn.execute("UPDATE tracks SET missing = 1, changed_at = ? WHERE folder_id = ? AND missing = 0",
                             (now, folder_id)).rowcount
+
+
+def missing_ids():
+    """Los ids de las fichas que ahora mismo están «no encontradas»."""
+    return {r[0] for r in connection().execute("SELECT id FROM tracks WHERE missing = 1")}
+
+
+# ------------------------------------------------------------------ relocalizar (tarea 9)
+#
+# Un archivo movido o renombrado aparece en el escaneo como ficha nueva y la antigua queda «no
+# encontrada». Relocalizar es que la **antigua** pase a apuntar al archivo y la nueva desaparezca: así
+# se conservan su id (al que apuntarán las tracklists) y lo escrito a mano. Solo se compara la huella
+# (con la misma versión del método): nunca el nombre del archivo, como hace `ds.resolve_path`.
+
+class LinkError(ValueError):
+    """Un enlace que no se puede hacer. `reason`:
+
+    - unknown: no hay ninguna ficha con ese id.
+    - not_missing: la ficha no está «no encontrada» (o la nueva sí lo está): no hay nada que relocalizar.
+    - same: es la misma ficha.
+    - not_found: el archivo no existe.
+    - outside_folders: el archivo no está en ninguna carpeta del catálogo (hay que añadirla antes).
+    - read_only: el catálogo es de una versión más nueva que la app.
+    """
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _attach(conn, old_id, folder_id, rec, now):
+    """La ficha `old_id` pasa al archivo de `rec`; otra ficha que ya tuviera ese archivo se borra.
+
+    Los datos del archivo se copian todos; de las etiquetas, solo las que no se escribieron a mano.
+    """
+    row = conn.execute("SELECT manual_fields, missing FROM tracks WHERE id = ?", (old_id,)).fetchone()
+    if row is None:
+        raise LinkError("unknown")
+    if not row[1]:
+        raise LinkError("not_missing")
+    manual = set(json.loads(row[0]))
+    key = path_key(rec["path"])
+    conn.execute("DELETE FROM tracks WHERE path_key = ? AND id != ?", (key, old_id))
+    names = [n for n in _FILE_FIELDS + TAG_FIELDS if n in rec and n not in manual]
+    sets = "".join(f"{n} = ?, " for n in names)
+    conn.execute(f"UPDATE tracks SET folder_id = ?, path_key = ?, {sets}missing = 0, changed_at = ? WHERE id = ?",
+                 (folder_id, key, *(rec[n] for n in names), now, old_id))
+
+
+def _row_record(conn, track_id):
+    """(folder_id, registro, missing) de una ficha, con los campos que usa `_attach`."""
+    names = _FILE_FIELDS + TAG_FIELDS
+    row = conn.execute(f"SELECT folder_id, missing, {', '.join(names)} FROM tracks WHERE id = ?",
+                       (track_id,)).fetchone()
+    if row is None:
+        return None
+    return row[0], dict(zip(names, row[2:])), bool(row[1])
+
+
+def relocate(new_ids):
+    """Empareja por la huella las fichas recién creadas (`new_ids`) con las «no encontradas».
+
+    Solo cuando no hay dudas: la ficha nueva tiene huella, y la **única** otra ficha con esa huella (y
+    la misma versión del método) está «no encontrada» en una carpeta que sí está. Si la carpeta no está
+    (un disco desconectado), el archivo puede ser una copia y no se empareja. Lo demás queda para
+    `relocation_doubts`. Devuelve [(id_antiguo, id_nuevo_borrado)].
+    """
+    if not new_ids:
+        return []
+    conn = _writable()
+    now, pairs = _now(), []
+    with transaction(conn):
+        for new_id in new_ids:
+            row = conn.execute("SELECT fingerprint, fp_version, missing FROM tracks WHERE id = ?",
+                               (new_id,)).fetchone()
+            if row is None or row[0] is None or row[2]:
+                continue
+            same = conn.execute(
+                "SELECT t.id, t.missing, f.missing FROM tracks t JOIN folders f ON f.id = t.folder_id "
+                "WHERE t.fingerprint = ? AND t.fp_version = ? AND t.id != ?", (row[0], row[1], new_id)).fetchall()
+            if len(same) != 1 or not same[0][1] or same[0][2]:
+                continue
+            folder_id, rec, _missing = _row_record(conn, new_id)
+            _attach(conn, same[0][0], folder_id, rec, now)
+            pairs.append((same[0][0], new_id))
+    for old_id, _new in pairs:
+        _log.info("Ficha %s relocalizada por su huella", old_id)
+    return pairs
+
+
+def relocation_doubts():
+    """Las fichas «no encontradas» con huella que coincide con la de otras que sí están, para que decida
+    el usuario: [{fingerprint, missing: [fichas], present: [fichas]}], una entrada por huella."""
+    conn = connection()
+    cols = ", ".join(f"t.{c}" for c in _TRACK_COLUMNS)
+    groups = {}
+    rows = conn.execute(
+        f"SELECT {cols} FROM tracks t JOIN tracks o ON o.fingerprint = t.fingerprint "
+        "AND o.fp_version = t.fp_version AND o.missing != t.missing "
+        "WHERE t.fingerprint IS NOT NULL GROUP BY t.id ORDER BY t.path_key").fetchall()
+    for row in rows:
+        track = _track(row)
+        group = groups.setdefault((track["fingerprint"], track["fp_version"]),
+                                  {"fingerprint": track["fingerprint"], "missing": [], "present": []})
+        group["missing" if track["missing"] else "present"].append(track)
+    return list(groups.values())
+
+
+def relink(old_id, new_id):
+    """El usuario decide que la ficha «no encontrada» `old_id` es el archivo de la ficha `new_id`.
+
+    La antigua pasa a ese archivo y conserva lo escrito a mano; `new_id` se borra (con lo que tuviera
+    escrito a mano). No se exige que coincida la huella: decide el usuario.
+    """
+    if old_id == new_id:
+        raise LinkError("same")
+    if is_read_only():
+        raise LinkError("read_only")
+    conn = connection()
+    with transaction(conn):
+        found = _row_record(conn, new_id)
+        if found is None:
+            raise LinkError("unknown")
+        folder_id, rec, missing = found
+        if missing:
+            raise LinkError("not_missing")
+        _attach(conn, old_id, folder_id, rec, _now())
+    _log.info("Ficha %s enlazada a mano con el archivo de %s", old_id, new_id)
+
+
+def folder_for(file):
+    """El id de la carpeta del catálogo que contiene `file`, o None."""
+    key = path_key(file)
+    for folder_id, folder_key in connection().execute("SELECT id, path_key FROM folders"):
+        if _inside(key, folder_key):
+            return folder_id
+    return None
+
+
+def attach_record(old_id, rec):
+    """Enlace manual con un archivo elegido (lo usa `library_scan.link_file`, que lee el archivo)."""
+    if is_read_only():
+        raise LinkError("read_only")
+    folder_id = folder_for(rec["path"])
+    if folder_id is None:
+        raise LinkError("outside_folders")
+    conn = connection()
+    with transaction(conn):
+        _attach(conn, old_id, folder_id, rec, _now())
+    _log.info("Ficha %s enlazada a mano con %s", old_id, rec["path"])
