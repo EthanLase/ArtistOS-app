@@ -297,16 +297,6 @@ class RescanTests(ScanCase):
         self.assertFalse(back["missing"])
         self.assertEqual(back["id"], self.first["t0.flac"]["id"])
 
-    def test_a_renamed_file_is_a_new_track_for_now(self):
-        """Emparejarlo por la huella con la antigua es la tarea 9."""
-        old = self.first["t3.flac"]
-        os.rename(old["path"], os.path.join(self.music, "renombrado.flac"))
-        result = scan.scan()
-        self.assertEqual((result["added"], result["missing"]), (1, 1))
-        tracks = self.by_name()
-        self.assertTrue(tracks["t3.flac"]["missing"])
-        self.assertEqual(tracks["renombrado.flac"]["fingerprint"], old["fingerprint"])
-
     def test_a_whole_folder_that_is_not_there(self):
         """Como un disco desconectado: todo queda «no encontrado», nada se borra, y vuelve al conectarlo."""
         away = self.music + "-desconectado"
@@ -362,6 +352,223 @@ class RescanTests(ScanCase):
             catalog.edit_track(self.first["t0.flac"]["id"], path="C:/otra")
         with self.assertRaises(KeyError):
             catalog.edit_track("no-existe", title="x")
+
+
+class RelocateTests(ScanCase):
+    """Tarea 9: los archivos movidos o renombrados recuperan su ficha por la huella, nunca por el nombre."""
+
+    def setUp(self):
+        super().setUp()
+        for i in range(4):
+            self.put(f"t{i}.flac")                        # semillas 101 a 104
+        self.folder_id = self.folder()
+        scan.scan()
+        self.first = self.by_name()
+
+    def assertRelocated(self, result, old, new_name):
+        self.assertEqual((result["relocated"], result["added"], result["missing"], result["doubts"]), (1, 0, 0, 0))
+        tracks = self.by_name()
+        self.assertEqual(len(tracks), 4)
+        if os.path.basename(old["path"]) != new_name:
+            self.assertNotIn(os.path.basename(old["path"]), tracks)
+        now = tracks[new_name]
+        self.assertEqual(now["id"], old["id"])
+        self.assertFalse(now["missing"])
+        self.assertEqual(now["added_at"], old["added_at"])
+        return now
+
+    def test_a_renamed_file_keeps_its_track(self):
+        old = self.first["t3.flac"]
+        os.rename(old["path"], os.path.join(self.music, "renombrado.flac"))
+        now = self.assertRelocated(scan.scan(), old, "renombrado.flac")
+        self.assertEqual(now["path"], os.path.join(self.music, "renombrado.flac"))
+        self.assertEqual(scan.scan()["relocated"], 0)    # el siguiente escaneo no ve nada raro
+
+    def test_a_file_moved_to_a_subfolder(self):
+        old = self.first["t1.flac"]
+        os.makedirs(os.path.join(self.music, "sub"))
+        shutil.move(old["path"], os.path.join(self.music, "sub", "t1.flac"))
+        now = self.assertRelocated(scan.scan(), old, "t1.flac")
+        self.assertEqual(now["path"], os.path.join(self.music, "sub", "t1.flac"))
+
+    def test_a_file_moved_to_another_folder_of_the_catalog(self):
+        other = tempfile.mkdtemp(dir=TMP)
+        other_id = catalog.add_folder(other)["id"]
+        old = self.first["t0.flac"]
+        shutil.move(old["path"], os.path.join(other, "t0.flac"))
+        now = self.assertRelocated(scan.scan(), old, "t0.flac")
+        self.assertEqual(now["folder_id"], other_id)
+        self.assertEqual(len(catalog.tracks(self.folder_id)), 3)
+
+    def test_moved_with_edited_tags_takes_the_new_tags_but_keeps_what_was_written_by_hand(self):
+        old = self.first["t2.flac"]
+        catalog.edit_track(old["id"], genre="Boom bap")
+        os.remove(old["path"])
+        path = self.put("otro sitio.flac", flac(103, title="dos"))   # el mismo audio con otra etiqueta
+        now = self.assertRelocated(scan.scan(), old, "otro sitio.flac")
+        # Sin mutagen (como en el CI) el título sale del nombre del archivo: en los dos casos, del archivo nuevo.
+        self.assertEqual(now["title"], "dos" if HAVE_MUTAGEN else "otro sitio")
+        self.assertEqual(now["title"], scan.read_tags(path)["title"])
+        self.assertEqual(now["genre"], "Boom bap")
+        self.assertEqual(now["manual_fields"], ["genre"])
+        self.assertEqual(now["fingerprint"], old["fingerprint"])
+
+    def test_two_copies_are_a_doubt_and_nothing_is_chosen(self):
+        old = self.first["t0.flac"]
+        shutil.copy(old["path"], os.path.join(self.music, "copia 1.flac"))
+        shutil.move(old["path"], os.path.join(self.music, "copia 2.flac"))
+        result = scan.scan()
+        self.assertEqual((result["relocated"], result["added"], result["missing"], result["doubts"]), (0, 2, 1, 1))
+        [doubt] = catalog.relocation_doubts()
+        self.assertEqual(doubt["fingerprint"], old["fingerprint"])
+        self.assertEqual([t["id"] for t in doubt["missing"]], [old["id"]])
+        self.assertEqual(sorted(os.path.basename(t["path"]) for t in doubt["present"]), ["copia 1.flac", "copia 2.flac"])
+        self.assertEqual(scan.scan()["doubts"], 1)        # la duda sigue hasta que se decida
+        chosen = self.by_name()["copia 2.flac"]
+        catalog.relink(old["id"], chosen["id"])
+        tracks = self.by_name()
+        self.assertEqual(tracks["copia 2.flac"]["id"], old["id"])
+        self.assertIn("copia 1.flac", tracks)
+        self.assertIsNone(catalog.get_track(chosen["id"]))
+        self.assertEqual(catalog.relocation_doubts(), [])
+
+    def test_two_lost_tracks_with_the_same_audio_are_a_doubt(self):
+        a = self.put("a.flac", flac(500))
+        b = self.put("b.flac", flac(500))
+        scan.scan()
+        os.remove(a)
+        os.rename(b, os.path.join(self.music, "c.flac"))
+        result = scan.scan()
+        self.assertEqual((result["relocated"], result["doubts"]), (0, 1))
+        [doubt] = catalog.relocation_doubts()
+        self.assertEqual((len(doubt["missing"]), len(doubt["present"])), (2, 1))
+
+    def test_a_lost_track_with_an_old_copy_still_present_is_a_doubt(self):
+        a = self.put("a.flac", flac(500))
+        self.put("b.flac", flac(500))
+        scan.scan()
+        os.remove(a)
+        result = scan.scan()
+        self.assertEqual((result["relocated"], result["missing"], result["doubts"]), (0, 1, 1))
+        self.assertIn("b.flac", self.by_name())          # la otra ficha no se toca
+
+    def test_a_converted_file_is_not_matched(self):
+        old = self.first["t0.flac"]
+        os.remove(old["path"])
+        self.put("t0.wav", samples.wav(samples.noise(101)))
+        result = scan.scan()
+        self.assertEqual((result["relocated"], result["added"], result["missing"], result["doubts"]), (0, 1, 1, 0))
+        self.assertTrue(self.by_name()["t0.flac"]["missing"])
+
+    def test_the_same_name_with_other_audio_is_not_matched(self):
+        """No se busca por el nombre, como hace ds.resolve_path."""
+        old = self.first["t1.flac"]
+        os.makedirs(os.path.join(self.music, "sub"))
+        os.remove(old["path"])
+        self.put(os.path.join("sub", "t1.flac"), flac(777))
+        result = scan.scan()
+        self.assertEqual((result["relocated"], result["added"], result["missing"]), (0, 1, 1))
+
+    def test_without_fingerprint_there_is_no_match(self):
+        old = self.first["t1.flac"]
+        os.rename(old["path"], os.path.join(self.music, "renombrado.flac"))
+        with mock.patch.object(fp, "fingerprint", side_effect=fp.FingerprintError("x")):
+            result = scan.scan()
+        self.assertEqual((result["relocated"], result["added"], result["missing"], result["doubts"]), (0, 1, 1, 0))
+
+    def test_another_method_version_is_not_matched(self):
+        old = self.first["t1.flac"]
+        os.rename(old["path"], os.path.join(self.music, "renombrado.flac"))
+        with mock.patch.object(fp, "METHOD_VERSION", fp.METHOD_VERSION + 1):
+            result = scan.scan()
+        self.assertEqual(result["relocated"], 0)
+
+    def test_a_copy_from_a_disconnected_disk_is_not_a_move(self):
+        disk = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(disk, "del disco.flac"), "wb") as f:
+            f.write(flac(600))
+        catalog.add_folder(disk)
+        scan.scan()
+        shutil.copy(os.path.join(disk, "del disco.flac"), os.path.join(self.music, "copiado.flac"))
+        away = disk + "-desconectado"
+        os.rename(disk, away)
+        try:
+            result = scan.scan()
+            self.assertEqual((result["relocated"], result["added"], result["doubts"]), (0, 1, 1))
+        finally:
+            os.rename(away, disk)
+        result = scan.scan()                             # al volver el disco, las dos fichas siguen
+        self.assertEqual((result["found"], result["doubts"]), (1, 0))
+        self.assertEqual({"del disco.flac", "copiado.flac"} <= set(self.by_name()), True)
+
+    def test_after_a_cancelled_scan_it_is_a_doubt_not_a_loss(self):
+        """Cancelado, la antigua no se da por perdida; en el siguiente escaneo la nueva ya no es nueva."""
+        old = self.first["t3.flac"]
+        os.rename(old["path"], os.path.join(self.music, "renombrado.flac"))   # se escanea la primera
+        cancel = threading.Event()
+
+        def progress(done, total, path):
+            if done >= 1:
+                cancel.set()
+        result = scan.scan(progress=progress, cancel=cancel)
+        self.assertEqual((result["cancelled"], result["relocated"], result["missing"]), (True, 0, 0))
+        result = scan.scan()
+        self.assertEqual((result["relocated"], result["missing"], result["doubts"]), (0, 1, 1))
+        catalog.relink(old["id"], self.by_name()["renombrado.flac"]["id"])
+        self.assertEqual(self.by_name()["renombrado.flac"]["id"], old["id"])
+
+    def test_link_file_by_hand_with_a_converted_file(self):
+        old = self.first["t0.flac"]
+        catalog.edit_track(old["id"], title="A mano")
+        os.remove(old["path"])
+        wav = self.put("t0.wav", samples.wav(samples.noise(101)))
+        scan.scan()
+        scan.link_file(old["id"], wav)
+        tracks = self.by_name()
+        self.assertEqual(len(tracks), 4)
+        now = tracks["t0.wav"]
+        self.assertEqual((now["id"], now["title"], now["missing"]), (old["id"], "A mano", False))
+        self.assertNotEqual(now["fingerprint"], old["fingerprint"])
+        self.assertEqual(scan.scan()["relocated"], 0)
+
+    def test_link_file_with_a_file_that_has_no_track_yet(self):
+        old = self.first["t0.flac"]
+        os.remove(old["path"])
+        scan.scan()
+        wav = self.put("nuevo.wav", samples.wav(samples.noise(101)))
+        scan.link_file(old["id"], wav)
+        self.assertEqual(self.by_name()["nuevo.wav"]["id"], old["id"])
+        self.assertEqual(scan.scan()["added"], 0)
+
+    def test_link_errors(self):
+        old = self.first["t0.flac"]
+        present = self.first["t1.flac"]
+        os.remove(old["path"])
+        scan.scan()
+        outside = os.path.join(TMP, f"fuera-{uuid.uuid4()}.flac")
+        with open(outside, "wb") as f:
+            f.write(flac(101))
+        cases = [(lambda: scan.link_file(old["id"], outside + "x"), "not_found"),
+                 (lambda: scan.link_file(old["id"], self.music), "not_found"),
+                 (lambda: scan.link_file(old["id"], outside), "outside_folders"),
+                 (lambda: scan.link_file(present["id"], present["path"]), "not_missing"),
+                 (lambda: scan.link_file("no existe", present["path"]), "unknown"),
+                 (lambda: catalog.relink(old["id"], old["id"]), "same"),
+                 (lambda: catalog.relink(present["id"], old["id"]), "not_missing"),
+                 (lambda: catalog.relink(old["id"], "no existe"), "unknown")]
+        before = self.by_name()
+        for call, reason in cases:
+            with self.subTest(reason=reason), self.assertRaises(catalog.LinkError) as err:
+                call()
+            self.assertEqual(err.exception.reason, reason)
+        self.assertEqual(self.by_name(), before)          # ningún error deja nada a medias
+
+    def test_no_music_file_is_modified(self):
+        catalog.edit_track(self.first["t2.flac"]["id"], title="A mano")
+        os.rename(self.first["t2.flac"]["path"], os.path.join(self.music, "renombrado.flac"))
+        before = self.snapshot()
+        scan.scan()
+        self.assertEqual(self.snapshot(), before)
 
 
 class CancelTests(ScanCase):

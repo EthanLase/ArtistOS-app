@@ -12,8 +12,10 @@ Escaneo de las carpetas del catálogo (tarea 8 de LaSelecta, ADR 0012). Sin inte
 - **Permisos de Android** (`access`, los valores de `media_access`): sin permiso no se escanea nada,
   porque la carpeta parece vacía sin dar error; con solo el de audio, los .webm que no se ven no se dan
   por perdidos.
-- Un archivo movido o renombrado aparece como ficha nueva y la antigua queda «no encontrada»:
-  emparejarlos por la huella es la tarea 9.
+- **Relocalizar** (tarea 9): un archivo movido o renombrado aparece como ficha nueva y la antigua queda
+  «no encontrada». Al final del escaneo, `catalog.relocate` las empareja por la huella cuando no hay
+  dudas (la antigua pasa al archivo y la nueva se borra); las dudas quedan en
+  `catalog.relocation_doubts()` y el usuario las resuelve con `catalog.relink` o `link_file`.
 - Un solo escaneo a la vez (`ScanBusy`). `start()` lo lanza en un hilo; el progreso llega con
   `progress(hechos, total, ruta)` desde ese hilo.
 """
@@ -154,15 +156,18 @@ def _notify(progress, done, total, path):
 
 def _new_result():
     return {"total": 0, "added": 0, "updated": 0, "found": 0, "unchanged": 0, "missing": 0,
-            "no_fingerprint": 0, "missing_folders": 0, "incomplete_folders": 0, "cancelled": False,
+            "relocated": 0, "doubts": 0, "no_fingerprint": 0, "missing_folders": 0, "incomplete_folders": 0, "cancelled": False,
             "no_access": False}
 
 
 def scan(folder_ids=None, access=ALL, progress=None, cancel=None):
     """Escanea las carpetas del catálogo (todas, o las de `folder_ids`) y devuelve un resumen:
 
-    {total, added, updated, found, unchanged, missing, no_fingerprint, missing_folders,
-    incomplete_folders, cancelled, no_access}
+    {total, added, updated, found, unchanged, missing, relocated, doubts, no_fingerprint,
+    missing_folders, incomplete_folders, cancelled, no_access}
+
+    `relocated`: archivos movidos o renombrados que han recuperado su ficha (no cuentan en `added` ni en
+    `missing`). `doubts`: cuántas huellas quedan por decidir (`catalog.relocation_doubts`).
 
     `cancel` es un threading.Event: se mira entre archivo y archivo. Lanza ScanBusy si ya hay otro.
     """
@@ -176,6 +181,8 @@ def scan(folder_ids=None, access=ALL, progress=None, cancel=None):
     cancel = cancel or threading.Event()
     keep = (lambda key: key.lower().endswith(".webm")) if access == AUDIO_ONLY else (lambda key: False)
     try:
+        missing_before = catalog.missing_ids()
+        new_ids = []
         plan = []
         for folder in catalog.folders():
             if folder_ids is not None and folder["id"] not in folder_ids:
@@ -196,22 +203,33 @@ def scan(folder_ids=None, access=ALL, progress=None, cancel=None):
         _notify(progress, 0, result["total"], None)
         done = 0
         for folder, files, complete in plan:
-            done = _scan_folder(folder, files, complete, keep, cancel, progress, done, result)
+            done = _scan_folder(folder, files, complete, keep, cancel, progress, done, result, new_ids)
             if result["cancelled"]:
                 break
+        _relocate(new_ids, missing_before, result)
         _log.info("Escaneo del catálogo: %s", result)
         return result
     finally:
         _busy.release()
 
 
-def _scan_folder(folder, files, complete, keep, cancel, progress, done, result):
+def _relocate(new_ids, missing_before, result):
+    """Empareja lo nuevo con lo perdido y corrige las cuentas: un archivo movido no es nuevo ni perdido."""
+    pairs = catalog.relocate(new_ids)
+    result["relocated"] = len(pairs)
+    result["added"] -= len(pairs)
+    result["missing"] -= sum(1 for old_id, _new in pairs if old_id not in missing_before)
+    result["doubts"] = len(catalog.relocation_doubts())
+
+
+def _scan_folder(folder, files, complete, keep, cancel, progress, done, result, new_ids):
     index = catalog.scan_index(folder["id"])
     seen, batch = set(), {"new": [], "changed": [], "found": []}
 
     def flush():
         if any(batch.values()):
             counts = catalog.save_scanned(folder["id"], batch["new"], batch["changed"], batch["found"])
+            new_ids.extend(counts.pop("new_ids"))
             for name, value in counts.items():
                 result[name] += value
             for items in batch.values():
@@ -249,6 +267,22 @@ def _scan_folder(folder, files, complete, keep, cancel, progress, done, result):
     else:
         result["incomplete_folders"] += 1
     return done
+
+
+def link_file(track_id, file):
+    """Enlace manual: la ficha «no encontrada» `track_id` pasa a ser el archivo `file`, que el usuario ha
+    elegido (vale un archivo convertido, que tiene otra huella). Se leen su huella y sus etiquetas; lo
+    escrito a mano en la ficha se conserva. Si el archivo ya tenía ficha, esa se borra.
+
+    Lanza catalog.LinkError (not_found, outside_folders, unknown, not_missing, read_only).
+    """
+    try:
+        st = os.stat(file)
+    except OSError:
+        raise catalog.LinkError("not_found") from None
+    if not os.path.isfile(file):
+        raise catalog.LinkError("not_found")
+    catalog.attach_record(track_id, _record(file, st, {"no_fingerprint": 0}))
 
 
 def start(folder_ids=None, access=ALL, progress=None, cancel=None, on_done=None):
