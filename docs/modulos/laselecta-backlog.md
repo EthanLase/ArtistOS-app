@@ -219,6 +219,10 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
 
 Se añadió el 2026-11-29, con el resultado de la tarea 4; no se renumeran las demás.
 
+**Adelantada el 2026-12-04** (el autor echaba en falta el botón en el móvil), sobre la Biblioteca actual: al hacer la
+10 habrá que llevar la comprobación del permiso al escaneo del catálogo. Código y pruebas hechos
+(`modules/media_access.py`); **falta que el autor lo pruebe con un APK**.
+
 - **Qué:** «Añadir carpeta» también en Android, pidiendo los permisos de audio y vídeo, sin el de todos los archivos
   (anotación del ADR 0015). Añade `flet_permission_handler` y los permisos a `pyproject.toml`.
 - **Hecho cuando:** pruebas de los estados sin permiso, con solo audio y con los dos; sin permiso, un reescaneo **no**

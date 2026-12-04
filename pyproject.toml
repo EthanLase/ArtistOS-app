@@ -32,15 +32,22 @@ exclude = [
     "CHANGELOG.md",
 ]
 
-# ft.Audio (el reproductor) necesita su paquete Flutter en el build.
+# ft.Audio (el reproductor) y ft.PermissionHandler (leer la música en Android, ADR 0015)
+# necesitan su paquete Flutter en el build.
 [tool.flet.flutter]
-dependencies = ["flet_audio"]
+dependencies = ["flet_audio", "flet_permission_handler"]
 
 # Identidad visual (logo «Clips», ver docs/branding/). Los PNG viven en assets/
 # (icon.png, icon_android.png, splash.png) y se generan con docs/branding/make_icons.py.
 # `flet build` los busca por nombre en assets/; si no hay splash.png usaría el icono.
 [tool.flet.android]
 adaptive_icon_background = "#0E1013"
+
+# Solo lo necesario para leer los audios de la biblioteca (ADR 0015): los .webm cuentan como vídeo.
+# Nunca MANAGE_EXTERNAL_STORAGE. Declararlos no los concede: la app los pide (modules/media_access.py).
+[tool.flet.android.permission]
+"android.permission.READ_MEDIA_AUDIO" = true
+"android.permission.READ_MEDIA_VIDEO" = true
 
 [tool.flet.splash]
 color = "#0E1013"

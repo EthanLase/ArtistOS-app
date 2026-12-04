@@ -4,6 +4,7 @@ from modules import data_store
 from modules.theme_manager import LIGHT_MODES, available_fonts, get_theme_colors, get_theme_mode, get_player_colors
 from modules.player import get_player
 from modules import applog
+from modules import media_access
 from modules.hub import build_hub_view
 from modules.controlroom import build_controlroom_view
 from modules.laselecta import build_laselecta_view
@@ -49,6 +50,7 @@ def main(page: ft.Page):
 
     file_picker = ft.FilePicker()
     page.overlay.append(file_picker)
+    media_access.install(page)  # permisos de audio en Android (solo allí crea algo)
 
     def run_cleanups():
         for fn in reversed(page.data["cleanups"]):
