@@ -258,6 +258,17 @@ class StallTests(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual(audio.calls, [])
 
+    def test_the_duration_is_asked_to_the_audio_after_a_change(self):
+        pl = self.pl
+        pl.play(self.q[0], self.q, "Lib", 0)
+        audio = pl.ctl
+        audio.get_duration = lambda wait_timeout=None: 239000
+        audio.on_duration_changed(Ev(audio, "3600000"))     # aviso tardío del tema anterior
+        audio.on_position_changed(Ev(audio, "1000"))
+        self.assertEqual(pl.duration_ms, 3600000)
+        time.sleep(0.2)
+        self.assertEqual(pl.duration_ms, 239000)
+
     def test_skips_from_many_threads_end_on_a_consistent_track(self):
         pl = self.pl
         q = mk_files(30)

@@ -233,9 +233,28 @@ class Player:
         return True
 
     def _check_later(self, gen, retries):
-        timer = threading.Timer(self.STALL_CHECK, self._check_started, args=(gen, retries))
+        timer = threading.Timer(self.STALL_CHECK, self._after_start, args=(gen, retries))
         timer.daemon = True
         timer.start()
+
+    def _after_start(self, gen, retries):
+        """Al poco de cambiar de tema: la duración, preguntada al audio, y si arrancó.
+
+        Con saltos muy seguidos llegaba a veces el aviso de duración del tema anterior y la barra se quedaba
+        con esa (visto con Flet real el 2026-12-04; el audio sí era el correcto). Se pregunta sin el cerrojo:
+        la respuesta puede tardar y no debe frenar los clics.
+        """
+        ctl = self.ctl
+        if retries == self.STALL_RETRIES and gen == self._gen and ctl is not None:
+            try:
+                ms = ctl.get_duration(wait_timeout=2)
+            except Exception:
+                _log.debug("No se pudo preguntar la duración al audio", exc_info=True)
+                ms = None
+            if ms and gen == self._gen and ms != self.duration_ms:
+                self.duration_ms = ms
+                self._apply_position()
+        self._check_started(gen, retries)
 
     @_one_at_a_time
     def _check_started(self, gen, retries):
