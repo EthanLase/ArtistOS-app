@@ -119,3 +119,7 @@ jobs:
         run: python -m unittest -v modules.test_media_access
       - name: Pruebas del catálogo (SQLite)
         run: python -m unittest -v modules.test_catalog
+      - name: Pruebas de la huella del audio
+        run: python -m unittest -v modules.test_fingerprint
+      - name: Pruebas de las carpetas y el escaneo del catálogo
+        run: python -m unittest -v modules.test_library_scan
