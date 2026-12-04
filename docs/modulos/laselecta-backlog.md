@@ -182,6 +182,9 @@ Aprobado por el autor. Adelanta parte de lo que el diseño dejaba en «Después�
   exclusiones, tampoco puedan empaquetarse.
 - **Hecho cuando:** `modules/test_catalog.py` cubre base nueva, migración con copia, migración que falla (no deja nada a
   medias) y archivo de una versión más nueva; comprobado cómo trata las exclusiones `flet build` (si admite comodines).
+- **Hecha el 2026-12-04** (`modules/catalog.py`). Nube: se detecta por la ruta y se avisa en el registro, sin bloquear
+  (decisión del autor). `flet build` 0.25.0 no admite comodines: las copias van en `catalog_backups/`. Las copias
+  `.import-*.bak` del JSON siguen sin poder excluirse (ver CLAUDE.md).
 
 ### 7. `feat(catalog): copia de seguridad, exportación e importación`
 
