@@ -91,3 +91,23 @@ bloquear o copiar a medias la base y sus archivos auxiliares. **No se ha probado
 - Si el catálogo actual es de una versión más nueva que la app (solo lectura), **no se importa** encima.
 - **En Android solo se importa:** `FilePicker.save_file` de Flet 0.25 no escribe allí, como en el Hub.
 - Sin copias automáticas periódicas por ahora.
+
+## Anotación (2026-12-04): la tarea 10, tracklists e importación del JSON (parte 1)
+
+- **Esquema 3:** `playlists` (id, nombre, posición) y `playlist_entries` (lista, posición, ficha y una copia de la
+  ruta y los datos de cuando se añadió). La entrada apunta a la ficha, así que relocalizar una vez arregla todas las
+  listas. **La ficha es opcional en la entrada** (`ON DELETE SET NULL`): un archivo que no está en el catálogo, o cuya
+  carpeta se quita, deja la entrada «sin ficha» en vez de borrarla, y al escanear se vuelve a enlazar por la ruta
+  (`catalog.link_pending`). **Descartado** que la entrada guarde solo el id de la ficha: quitar una carpeta borraría en
+  silencio filas de las tracklists, y el JSON tiene entradas de archivos que no están en ninguna carpeta.
+- Al relocalizar o enlazar a mano, las entradas que apuntaban a la ficha que se borra pasan a la que se conserva.
+- **Ids de las listas:** las importadas conservan el del JSON (`pl_…`), porque el registro que Gig Sync deja en el USB
+  (ADR 0022) los usa para reconocer sus listas. Las nuevas llevarán UUID.
+- **Importación una sola vez:** se apunta en `meta` (`legacy_import`, con un resumen y la fecha) dentro de la misma
+  transacción que lo importado: o entra todo y queda apuntado, o nada. El JSON no se escribe, ni siquiera se guarda.
+  Las rutas se resuelven con `data_store.expected_path`, **sin** la búsqueda por nombre (ADR 0020).
+- **El análisis del JSON** cuyo archivo aún no tiene ficha espera en `legacy_analysis` y se aplica al escanear. Solo
+  rellena lo que la ficha no tiene, y el BPM y la tonalidad quedan **como escritos a mano** (`manual_fields`): no se
+  recuperan reescaneando (el análisis solo escribe etiquetas en los MP3), así que un escaneo no debe borrarlos y quitar
+  la carpeta debe avisar de que se pierden. **Descartado** guardarlos como datos del archivo: un reescaneo tras
+  cambiar el archivo los dejaría vacíos.

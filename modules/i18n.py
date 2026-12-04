@@ -238,6 +238,16 @@ ES = {
     "gig.count_pending": {"one": "{n} sin copiar", "other": "{n} sin copiar"},
 
     # ---------------- Catálogo: exportar e importar (tarea 7)
+    # ---------------- Ajustes: dónde están los datos (tarea 10 de LaSelecta)
+    "settings.data_title": "Dónde están tus datos",
+    "settings.data_folder": "Carpeta de datos: {folder}",
+    "settings.data_json": "Proyectos, contactos, bolos y ajustes: {file}",
+    "settings.data_catalog": "Catálogo de LaSelecta (biblioteca y tracklists): {file}",
+    "settings.data_cloud": "Esta carpeta está en {service}. Si se sincroniza con ArtistOS abierto, el catálogo "
+                           "puede quedar copiado a medias: cierra la app antes de que sincronice.",
+    "settings.open_folder": "Abrir la carpeta",
+    "settings.open_folder_failed": "No se pudo abrir la carpeta: {error}",
+
     "catalog.export": "Exportar catálogo",
     "catalog.export_tooltip": "Guardar una copia del catálogo en un archivo",
     "catalog.export_desktop_only": "Exportar el catálogo (solo en el PC)",

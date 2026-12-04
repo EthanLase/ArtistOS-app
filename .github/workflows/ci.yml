@@ -123,3 +123,5 @@ jobs:
         run: python -m unittest -v modules.test_fingerprint
       - name: Pruebas de las carpetas y el escaneo del catálogo
         run: python -m unittest -v modules.test_library_scan
+      - name: Pruebas de la importación de LaSelecta al catálogo
+        run: python -m unittest -v modules.test_legacy_import

@@ -157,17 +157,19 @@ def _notify(progress, done, total, path):
 def _new_result():
     return {"total": 0, "added": 0, "updated": 0, "found": 0, "unchanged": 0, "missing": 0,
             "relocated": 0, "doubts": 0, "no_fingerprint": 0, "missing_folders": 0, "incomplete_folders": 0, "cancelled": False,
-            "no_access": False}
+            "no_access": False, "linked_entries": 0, "legacy_analysis": 0}
 
 
 def scan(folder_ids=None, access=ALL, progress=None, cancel=None):
     """Escanea las carpetas del catálogo (todas, o las de `folder_ids`) y devuelve un resumen:
 
     {total, added, updated, found, unchanged, missing, relocated, doubts, no_fingerprint,
-    missing_folders, incomplete_folders, cancelled, no_access}
+    missing_folders, incomplete_folders, cancelled, no_access, linked_entries, legacy_analysis}
 
     `relocated`: archivos movidos o renombrados que han recuperado su ficha (no cuentan en `added` ni en
     `missing`). `doubts`: cuántas huellas quedan por decidir (`catalog.relocation_doubts`).
+    `linked_entries` y `legacy_analysis`: entradas de tracklist y análisis del JSON que estaban esperando
+    la ficha de su ruta (`catalog.link_pending`).
 
     `cancel` es un threading.Event: se mira entre archivo y archivo. Lanza ScanBusy si ya hay otro.
     """
@@ -207,6 +209,8 @@ def scan(folder_ids=None, access=ALL, progress=None, cancel=None):
             if result["cancelled"]:
                 break
         _relocate(new_ids, missing_before, result)
+        linked = catalog.link_pending()
+        result["linked_entries"], result["legacy_analysis"] = linked["entries"], linked["analysis"]
         _log.info("Escaneo del catálogo: %s", result)
         return result
     finally:
