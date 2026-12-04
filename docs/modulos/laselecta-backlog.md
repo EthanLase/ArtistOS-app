@@ -221,7 +221,8 @@ Se añadió el 2026-11-29, con el resultado de la tarea 4; no se renumeran las d
 
 **Adelantada el 2026-12-04** (el autor echaba en falta el botón en el móvil), sobre la Biblioteca actual: al hacer la
 10 habrá que llevar la comprobación del permiso al escaneo del catálogo. Código y pruebas hechos
-(`modules/media_access.py`); **falta que el autor lo pruebe con un APK**.
+(`modules/media_access.py`). **Probada por el autor con un APK en su móvil el 2026-12-04** (PR #70): funciona, y con la
+biblioteca cargada también pudo crear tracklists.
 
 - **Qué:** «Añadir carpeta» también en Android, pidiendo los permisos de audio y vídeo, sin el de todos los archivos
   (anotación del ADR 0015). Añade `flet_permission_handler` y los permisos a `pyproject.toml`.
