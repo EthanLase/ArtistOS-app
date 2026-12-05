@@ -1,0 +1,329 @@
+"""
+La lista de la Biblioteca en pantalla (tarea 11 de LaSelecta): búsqueda, orden, filtros y carga por tandas.
+
+La lógica (qué fichas se ven y en qué orden) está en `library_list.py`, sin Flet. Aquí solo se pinta.
+LaSelecta le pasa lo que es suyo: el cerrojo de sus listas, los botones de reproducir y el menú de cada fila.
+
+    view = LibraryList(page, theme, lock, chips=track_chips, play_button=..., menu_items=..., on_reset=...,
+                       width=page.width)
+    view.set_data(fichas, carpetas)      # al cargar el catálogo; después, view.render()
+    view.set_width(page.width)           # en cada cambio de tamaño (al construir va en `width`)
+
+Regla de las listas (CLAUDE.md §5): la lista de la pantalla nunca cambia en el sitio. Repintar y añadir una
+tanda montan una lista nueva y la sustituyen, siempre dentro de `lock`.
+"""
+import flet as ft
+
+from modules import applog
+from modules import i18n
+from modules import library_list as ll
+from modules.musickeys import camelot
+from modules.ui_helpers import field, fmt_time
+
+_log = applog.get_logger("library_view")
+
+PLAY_W, MENU_W = 48, 48                      # lo que ocupan el botón de reproducir y el menú de cada fila
+COLUMNS = (                                  # (clave de orden, ancho) de las columnas fijas, por orden
+    ("bpm", 52), ("key", 92), ("duration", 56), ("genre", 120), ("folder", 150),
+)
+WIDE_ONLY = ("genre", "folder")             # en «medium» no caben
+LOAD_MORE_MARGIN = 400                       # px antes del final a los que se pide la siguiente tanda
+
+
+def _upd(*controls):
+    for c in controls:
+        try:
+            c.update()
+        except Exception:
+            _log.debug("No se pudo refrescar un control", exc_info=True)
+
+
+def sort_labels():
+    return {
+        "title": i18n.t("library.sort_title"), "artist": i18n.t("library.sort_artist"),
+        "bpm": i18n.t("library.sort_bpm"), "key": i18n.t("library.sort_key"),
+        "duration": i18n.t("library.sort_duration"), "genre": i18n.t("library.sort_genre"),
+        "album": i18n.t("library.sort_album"), "added": i18n.t("library.sort_added"),
+        "folder": i18n.t("library.sort_folder"),
+    }
+
+
+def key_label(track):
+    """«Am · 8A», o solo lo que haya."""
+    key = track.get("key") or ""
+    code = camelot(key)
+    return f"{key} · {code}" if key and code else key
+
+
+class LibraryList:
+    def __init__(self, page, theme, lock, chips, play_button, menu_items, on_reset=lambda: None,
+                 artist_label=lambda a: a, width=None):
+        self.page, self.theme, self.lock = page, theme, lock
+        self.chips, self.play_button, self.menu_items = chips, play_button, menu_items
+        self.on_reset, self.artist_label = on_reset, artist_label
+        self.query = ll.Query()
+        self.tracks, self.index, self.folders, self.folder_names = [], ll.SearchIndex(), [], {}
+        self.shown, self.loaded = [], 0
+        self.layout = ll.layout_for(width)
+        self.panel_open = None                   # None: lo decide el ancho (abierto en PC, cerrado en móvil)
+
+        labels = sort_labels()
+        self.search_field = field(theme, i18n.t("library.search_hint"), text_size=13, width=300,
+                                  prefix_icon=ft.Icons.SEARCH, on_change=self._on_search)
+        self.sort_dd = ft.Dropdown(options=[ft.dropdown.Option(k, labels[k]) for k in ll.SORT_KEYS],
+                                   value=self.query.sort, width=200, on_change=self._on_sort_dd)
+        self.order_btn = ft.IconButton(on_click=self._toggle_order, icon_color=theme["text_secondary"])
+        self.filters_btn = ft.TextButton(icon=ft.Icons.FILTER_LIST, on_click=self._toggle_panel)
+        self.toolbar = ft.Row([self.search_field, self.sort_dd, self.order_btn, self.filters_btn],
+                              spacing=8, run_spacing=6, wrap=True,
+                              vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
+        self.folder_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
+        self.unanalyzed_sw = ft.Switch(label=i18n.t("library.only_unanalyzed"), value=False,
+                                       active_color=theme["accent"], on_change=self._on_unanalyzed)
+        self.missing_sw = ft.Switch(label=i18n.t("library.show_missing", n=0), value=False,
+                                    active_color=theme["accent"], on_change=self._on_missing)
+        self.clear_btn = ft.TextButton(i18n.t("library.clear_filters"), icon=ft.Icons.FILTER_ALT_OFF,
+                                       on_click=self.clear_filters)
+        self.panel = ft.Container(
+            content=ft.Column([
+                ft.Text(i18n.t("library.filter_folders"), size=12, weight=ft.FontWeight.BOLD,
+                        color=theme["text_secondary"]),
+                self.folder_boxes,
+                ft.Row([self.unanalyzed_sw, self.missing_sw], wrap=True, spacing=16, run_spacing=4),
+                self.clear_btn,
+            ], spacing=6),
+            padding=10, border_radius=8, bgcolor=theme["card_bg"], border=ft.border.all(1, theme["border_color"]))
+        self.top = ft.Column([self.toolbar, self.panel], spacing=8)
+
+        self.count_text = ft.Text("", size=12, color=theme["text_secondary"])
+        self.header = ft.Container(padding=ft.padding.symmetric(horizontal=6))
+        self.list_view = ft.ListView(expand=True, spacing=6, padding=4, on_scroll_interval=100,
+                                     on_scroll=self._on_scroll)
+        self._refresh_toolbar()
+        self._refresh_panel()
+        self._build_header()
+
+    # ------------------------------------------------------------ datos
+    def set_data(self, tracks, folders):
+        """Las fichas (también las no encontradas, con `missing`) y las carpetas del catálogo. No repinta."""
+        with self.lock:
+            self.tracks = list(tracks)
+            self.index = ll.SearchIndex(self.tracks)
+            self.folders = list(folders)
+            self.folder_names = {f["id"]: f["path"] for f in self.folders}
+            self.query.folders &= set(self.folder_names)          # una carpeta quitada deja de filtrar
+            self._refresh_panel()
+
+    def forget(self, track):
+        """Tras editar a mano una ficha, para que la búsqueda use el valor nuevo."""
+        self.index.forget(track)
+
+    def playable(self):
+        """Lo que se ve y se puede reproducir o analizar (sin las no encontradas), en su orden."""
+        return [t for t in self.shown if not t.get("missing")]
+
+    def total(self):
+        return sum(1 for t in self.tracks if self.query.show_missing or not t.get("missing"))
+
+    # ------------------------------------------------------------ pintar
+    def render(self):
+        """Recalcula lo que se ve y pinta la primera tanda (sustituyendo la lista entera)."""
+        with self.lock:
+            self.shown = ll.apply(self.tracks, self.query, self.index, self.folder_names)
+            self.on_reset()
+            first = ll.next_batch(self.shown, 0)
+            self.loaded = len(first)
+            rows = [self._row(t) for t in first]
+            if not self.shown and self.total():
+                rows = [self._no_matches()]
+            self.list_view.controls = rows + self._more_row()
+            self.count_text.value = i18n.t("library.count", shown=len(self.shown), total=self.total())
+            self._refresh_toolbar()
+            _upd(self.list_view, self.count_text, self.top)
+
+    def load_more(self, e=None):
+        """Añade la siguiente tanda al final (otra lista, nunca `append`)."""
+        with self.lock:
+            batch = ll.next_batch(self.shown, self.loaded)
+            if not batch:
+                return False
+            self.loaded += len(batch)
+            current = [c for c in self.list_view.controls if c.data != "more"]
+            self.list_view.controls = current + [self._row(t) for t in batch] + self._more_row()
+            _upd(self.list_view)
+            return True
+
+    def set_width(self, width):
+        """Cambia entre filas con columnas y filas sencillas. Devuelve True si cambió (y repintó)."""
+        layout = ll.layout_for(width)
+        if layout == self.layout and self.list_view.controls:
+            return False
+        with self.lock:
+            self.layout = layout
+            self._build_header()
+            self._refresh_panel()
+        self.render()
+        return True
+
+    def _on_scroll(self, e):
+        try:
+            near_end = e.pixels is not None and e.max_scroll_extent is not None \
+                and e.pixels >= e.max_scroll_extent - LOAD_MORE_MARGIN
+        except Exception:
+            near_end = False
+        if near_end and self.loaded < len(self.shown):
+            self.load_more()
+
+    # ------------------------------------------------------------ filas
+    def _cell(self, text, width, color=None, bold=False):
+        return ft.Container(ft.Text(text, size=13, color=color or self.theme["text_primary"], max_lines=1,
+                                    overflow=ft.TextOverflow.ELLIPSIS,
+                                    weight=ft.FontWeight.BOLD if bold else None), width=width)
+
+    def _columns(self):
+        return [(k, w) for k, w in COLUMNS if self.layout == "wide" or k not in WIDE_ONLY]
+
+    def _row(self, t):
+        theme, missing = self.theme, bool(t.get("missing"))
+        if missing:
+            lead = ft.Container(ft.Icon(ft.Icons.ERROR_OUTLINE, color=theme["danger"]), width=PLAY_W,
+                                tooltip=i18n.t("library.missing_tooltip"))
+            menu = ft.Container(width=MENU_W)
+        else:
+            lead = self.play_button(t)
+            menu = ft.PopupMenuButton(items=self.menu_items(t), icon=ft.Icons.MORE_VERT)
+        title = [ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
+                         max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                 ft.Text(self.artist_label(t.get("artist", "")), size=12, color=theme["text_secondary"],
+                         max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)]
+        if missing:
+            title.append(ft.Text(i18n.t("library.missing_badge"), size=11, color=theme["danger"]))
+        if self.layout == "narrow":
+            chips = self.chips(theme, t)
+            if chips:
+                title.append(ft.Row(chips, wrap=True, spacing=6))
+            cells = []
+        else:
+            values = {"bpm": str(t.get("bpm") or "—"), "key": key_label(t) or "—",
+                      "duration": fmt_time(t["duration"]) if t.get("duration") else "—",
+                      "genre": t.get("genre") or "", "folder": self._folder_label(t)}
+            cells = [self._cell(values[k], w, theme["text_secondary"] if k == "folder" else None)
+                     for k, w in self._columns()]
+        return ft.Container(
+            content=ft.Row([lead, ft.Column(title, spacing=2, expand=True), *cells, menu],
+                           vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+            padding=6, bgcolor=theme["card_bg"], border_radius=8, opacity=0.6 if missing else None,
+            border=ft.border.all(1, theme["border_color"]), data=t.get("id"))
+
+    def _folder_label(self, t):
+        path = self.folder_names.get(t.get("folder_id"), "")
+        return path.rstrip("\\/").replace("\\", "/").rsplit("/", 1)[-1] or path
+
+    def _no_matches(self):
+        return ft.Container(ft.Column([
+            ft.Text(i18n.t("library.no_matches"), size=13, color=self.theme["text_secondary"]),
+            ft.TextButton(i18n.t("library.clear_filters"), icon=ft.Icons.FILTER_ALT_OFF,
+                          on_click=self.clear_filters),
+        ], spacing=4), padding=12, data="empty")
+
+    def _more_row(self):
+        left = len(self.shown) - self.loaded
+        if left <= 0:
+            return []
+        text = i18n.t("library.load_more", count=min(ll.BATCH, left), left=left)
+        return [ft.Container(ft.TextButton(text, icon=ft.Icons.EXPAND_MORE, on_click=self.load_more),
+                             alignment=ft.alignment.center, data="more")]
+
+    def _build_header(self):
+        theme, labels = self.theme, sort_labels()
+        short = {"key": i18n.t("library.col_key"), "duration": i18n.t("library.col_time")}
+
+        def sort_btn(key, text, width=None, expand=False):
+            arrow = (ft.Icons.ARROW_UPWARD if self.query.ascending else ft.Icons.ARROW_DOWNWARD) \
+                if self.query.sort == key else None
+            b = ft.TextButton(text, icon=arrow, on_click=lambda e: self.sort_by(key),
+                              style=ft.ButtonStyle(color=theme["accent"] if arrow else theme["text_secondary"],
+                                                   padding=ft.padding.symmetric(horizontal=4)))
+            return ft.Container(b, width=width, expand=expand)
+
+        cells = [sort_btn(k, short.get(k, labels[k]), w) for k, w in self._columns()]
+        self.header.content = ft.Row([ft.Container(width=PLAY_W), sort_btn("title", labels["title"], expand=True),
+                                      *cells, ft.Container(width=MENU_W)], spacing=8)
+        self.header.visible = self.layout != "narrow"
+
+    # ------------------------------------------------------------ búsqueda, orden y filtros
+    def _on_search(self, e=None):
+        self.query.text = self.search_field.value or ""
+        self.render()
+
+    def _on_sort_dd(self, e=None):
+        self.sort_by(self.sort_dd.value, toggle=False)
+
+    def sort_by(self, key, toggle=True):
+        """Ordena por `key`; pulsar otra vez la misma columna invierte el sentido."""
+        if key not in ll.SORT_KEYS:
+            return
+        with self.lock:
+            if key == self.query.sort and toggle:
+                self.query.ascending = not self.query.ascending
+            else:
+                self.query.sort, self.query.ascending = key, True
+            self._build_header()
+        _upd(self.header)
+        self.render()
+
+    def _toggle_order(self, e=None):
+        self.sort_by(self.query.sort)
+
+    def _toggle_panel(self, e=None):
+        self.panel_open = not self.panel.visible
+        self._refresh_panel()
+        _upd(self.top)
+
+    def _on_unanalyzed(self, e=None):
+        self.query.only_unanalyzed = bool(self.unanalyzed_sw.value)
+        self.render()
+
+    def _on_missing(self, e=None):
+        self.query.show_missing = bool(self.missing_sw.value)
+        self.render()
+
+    def toggle_folder(self, folder_id, on):
+        with self.lock:
+            if on:
+                self.query.folders.add(folder_id)
+            else:
+                self.query.folders.discard(folder_id)
+        self.render()
+
+    def clear_filters(self, e=None):
+        with self.lock:
+            self.query.folders.clear()
+            self.query.only_unanalyzed = self.query.show_missing = False
+            self._refresh_panel()
+        self.render()
+
+    def _refresh_toolbar(self):
+        self.sort_dd.value = self.query.sort
+        self.order_btn.icon = ft.Icons.ARROW_UPWARD if self.query.ascending else ft.Icons.ARROW_DOWNWARD
+        self.order_btn.tooltip = i18n.t("library.order_asc") if self.query.ascending else i18n.t("library.order_desc")
+        active = ll.active_filters(self.query)
+        self.filters_btn.text = i18n.t("library.filters_count", count=active) if active else i18n.t("library.filters")
+        self.clear_btn.visible = bool(active)
+
+    def _refresh_panel(self):
+        theme = self.theme
+        self.folder_boxes.controls = [
+            ft.Checkbox(label=self._folder_label({"folder_id": f["id"]})
+                        + (" " + i18n.t("library.folder_missing") if f.get("missing") else ""),
+                        value=f["id"] in self.query.folders, active_color=theme["accent"], tooltip=f["path"],
+                        on_change=lambda e, fid=f["id"]: self.toggle_folder(fid, bool(e.control.value)))
+            for f in self.folders]
+        missing = sum(1 for t in self.tracks if t.get("missing"))
+        self.missing_sw.label = i18n.t("library.show_missing", n=missing)
+        self.missing_sw.value, self.unanalyzed_sw.value = self.query.show_missing, self.query.only_unanalyzed
+        self.missing_sw.visible = bool(missing) or self.query.show_missing
+        opened = self.panel_open if self.panel_open is not None else self.layout != "narrow"
+        self.panel.visible = opened
+        self._refresh_toolbar()

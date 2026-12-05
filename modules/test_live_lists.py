@@ -34,6 +34,7 @@ from modules import downloads  # noqa: E402
 from modules import gig_sync  # noqa: E402
 from modules import i18n  # noqa: E402
 from modules import laselecta  # noqa: E402
+from modules import library_view  # noqa: E402
 from modules import relocate  # noqa: E402
 from modules import tracklists as tl  # noqa: E402
 from modules.player import get_player  # noqa: E402
@@ -187,17 +188,17 @@ class LiveListTests(unittest.TestCase):
 
     def during_next_library_render(self, action):
         """Ejecuta `action` en otro hilo cuando el siguiente repintado va por su primera fila."""
-        real, threads = laselecta.track_chips, []
+        real, threads = library_view.LibraryList._row, []
 
-        def chips(theme, track):
+        def row(view, track):
             if not threads:
                 threads.append(threading.Thread(target=action))
                 threads[0].start()
                 threads[0].join(0.5)
                 threads.append(threads[0].is_alive())     # ¿seguía esperando?
-            return real(theme, track)
+            return real(view, track)
 
-        patcher = mock.patch.object(laselecta, "track_chips", chips)
+        patcher = mock.patch.object(library_view.LibraryList, "_row", row)
         patcher.start()
         self.addCleanup(patcher.stop)
         return threads
@@ -244,15 +245,15 @@ class LiveListTests(unittest.TestCase):
         self.assertEqual(len(library.controls), TRACKS)
 
     def test_the_scan_on_opening_can_repaint_while_the_view_is_being_added(self):
-        real, release, held = laselecta.track_chips, threading.Event(), []
+        real, release, held = library_view.LibraryList._row, threading.Event(), []
 
-        def chips(theme, track):
+        def row(view, track):
             if not held and threading.current_thread() is not threading.main_thread():
                 held.append(threading.current_thread())  # el hilo del escaneo, a mitad de pintar
                 release.wait(10)
-            return real(theme, track)
+            return real(view, track)
 
-        with mock.patch.object(laselecta, "track_chips", chips):
+        with mock.patch.object(library_view.LibraryList, "_row", row):
             page, library = self.new_view()
             wait_for(lambda: held, "el escaneo no llegó a pintar")
             original, during = library.before_update, []
@@ -405,6 +406,85 @@ class LiveListTests(unittest.TestCase):
         self.assert_replaced_not_mutated(rows, lambda: self.picker.on_result(chosen))
         self.assert_healthy(rows)
 
+
+
+class LibraryBatchTests(unittest.TestCase):
+    """La lista de la Biblioteca por tandas (tarea 11), con 250 fichas inventadas y sin archivos."""
+
+    def setUp(self):
+        self.thread_errors = []
+        patcher = mock.patch.object(threading, "excepthook",
+                                    lambda args: self.thread_errors.append(repr(args.exc_value)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        self.page = ft.Page(Connection(), "tandas", loop)
+        self.page._set_attr("platform", "windows", dirty=False)
+        theme = laselecta.get_theme_colors("LaSelecta")
+        self.view = library_view.LibraryList(
+            self.page, theme, threading.RLock(), chips=laselecta.track_chips,
+            play_button=lambda t: ft.IconButton(ft.Icons.PLAY_CIRCLE), menu_items=lambda t: [], width=1280)
+        tracks = [{"id": f"id{i}", "path": f"/m/beat {i:03d}.mp3", "file": f"beat {i:03d}.mp3",
+                   "title": f"beat {i:03d}", "artist": "", "album": "", "genre": "", "bpm": str(80 + i % 60),
+                   "key": "Am", "duration": 120.0, "folder_id": 1, "added_at": "", "missing": False}
+                  for i in range(250)]
+        self.view.set_data(tracks, [{"id": 1, "path": "/m", "missing": False}])
+        self.page.add(ft.Column([self.view.top, self.view.header, self.view.list_view], expand=True))
+        self.view.render()
+        self.page.update()
+        self.list = self.view.list_view
+
+    def assert_healthy(self):
+        for _ in range(2):
+            self.page.update()
+        self.assertEqual([row for row in self.list.controls if row.uid is None], [], "filas sin enviar")
+        self.assertEqual(self.thread_errors, [])
+
+    def interrupt_update_with(self, action):
+        row = self.list.controls[0]
+        original, threads = row.before_update, []
+
+        def hooked():
+            original()
+            if not threads:
+                threads.append(threading.Thread(target=action))
+                threads[0].start()
+                threads[0].join(0.5)
+
+        row.before_update = hooked
+        self.page.update()
+        row.before_update = original
+        threads[0].join(10)
+        self.assertFalse(threads[0].is_alive(), "el segundo hilo no terminó")
+
+    def test_a_batch_arriving_during_an_update_does_not_break_the_list(self):
+        self.interrupt_update_with(self.view.load_more)
+        self.assert_healthy()
+        self.assertEqual(len([c for c in self.list.controls if c.data != "more"]), 200)
+
+    def test_a_batch_does_not_change_the_list_on_screen_in_place(self):
+        before = self.list.controls
+        snapshot = list(before)
+        self.view.load_more()
+        self.assertEqual(before, snapshot)
+        self.assertIsNot(self.list.controls, before)
+        self.assert_healthy()
+
+    def test_a_search_and_a_batch_at_the_same_time(self):
+        def search():
+            self.view.search_field.value = "beat 1"
+            self.view._on_search()
+
+        threads = [threading.Thread(target=self.view.load_more), threading.Thread(target=search)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(10)
+        self.assert_healthy()
+        self.view.load_more()
+        self.assertEqual(len([c for c in self.list.controls if c.data != "more"]), len(self.view.shown))
+        self.assert_healthy()
 
 if __name__ == "__main__":
     unittest.main()

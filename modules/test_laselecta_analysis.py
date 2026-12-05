@@ -295,7 +295,9 @@ class AnalysisTests(LaSelectaCase):
 
     def view_tracks(self):
         rows = self.col[-1].controls
-        return [{"bpm": "90"} if any("90 BPM" in str(getattr(c, "value", "")) for c in walk_all(r)) else {"bpm": ""}
+        # En PC el BPM va en su columna («90»); en móvil, en una etiqueta («90 BPM»)
+        return [{"bpm": "90"} if any(str(getattr(c, "value", "")) in ("90", "90 BPM") for c in walk_all(r))
+                else {"bpm": ""}
                 for r in rows]
 
 
