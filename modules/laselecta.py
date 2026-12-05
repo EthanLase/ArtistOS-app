@@ -25,6 +25,7 @@ from modules import data_store as ds
 from modules import downloads
 from modules import gig_sync
 from modules import legacy_import
+from modules import library_labels
 from modules import library_list
 from modules import library_view
 from modules import library_scan
@@ -186,7 +187,8 @@ def track_from_catalog(rec):
             "title": rec["title"] or os.path.splitext(os.path.basename(rec["path"]))[0],
             "artist": tl.clean_meta(rec["artist"]), "album": tl.clean_meta(rec["album"]), "genre": rec["genre"],
             "duration": float(rec["duration"] or 0.0), "bpm": str(rec["bpm"] or ""), "key": rec["musical_key"],
-            "folder_id": rec["folder_id"], "added_at": rec["added_at"], "missing": bool(rec["missing"])}
+            "folder_id": rec["folder_id"], "added_at": rec["added_at"], "missing": bool(rec["missing"]),
+            "type": rec.get("type"), "tags": set()}
 
 
 def prepare_catalog(cfg):
@@ -477,6 +479,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         play_button=lambda t: library_play_button(t), menu_items=lambda t: library_menu(t),
         on_reset=lib_buttons.clear, artist_label=artist_label, width=page.width)
     list_view = lib_view.list_view
+    labels = library_labels.LabelDialogs(page, theme, on_changed=lambda: load_library())
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
 
     @one_at_a_time
@@ -530,6 +533,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         return [
             ft.PopupMenuItem(text="Añadir a tracklist", icon=ft.Icons.PLAYLIST_ADD,
                              on_click=lambda e: pick_playlist_dialog([t])),
+            ft.PopupMenuItem(text=i18n.t("library.menu_type"), icon=ft.Icons.CATEGORY,
+                             on_click=lambda e: labels.choose_type(t)),
+            ft.PopupMenuItem(text=i18n.t("library.menu_tags"), icon=ft.Icons.LABEL_OUTLINE,
+                             on_click=lambda e: labels.choose_tags(t)),
             ft.PopupMenuItem(text="Editar género", icon=ft.Icons.EDIT, on_click=lambda e: edit_genre(t)),
         ]
 
@@ -553,11 +560,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         try:
             every = [track_from_catalog(rec) for rec in catalog.tracks()]
             folders = catalog.folders()
+            kinds, tags, tagged = catalog.types(), catalog.tags(), catalog.track_tag_ids()
+            for t in every:
+                t["tags"] = tagged.get(t["id"], set())
         except Exception:
             _log.warning("No se pudo leer la biblioteca del catálogo", exc_info=True)
-            every, folders = [], []
+            every, folders, kinds, tags = [], [], [], []
         lib["tracks"] = [t for t in every if not t["missing"]]
-        lib_view.set_data(every, folders)
+        lib_view.set_data(every, folders, kinds, tags)
         render_library()
 
     def set_scan_ui(running, text=""):
@@ -694,10 +704,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     def folders_dialog(e=None):
         try:
-            folders = catalog.folders()
+            folders, kinds = catalog.folders(), catalog.types()
         except Exception:
             _log.warning("No se pudieron leer las carpetas del catálogo", exc_info=True)
-            folders = []
+            folders, kinds = [], []
 
         def remove(folder):
             page.close(dlg)                 # dos diálogos a la vez no se ven bien en Flet 0.25
@@ -707,12 +717,12 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             page.close(dlg)
             pick_library(ev)
 
-        rows = [ft.Row([
+        rows = [ft.Column([ft.Row([
             ft.Text(f["path"] + (" " + i18n.t("library.folder_missing") if f["missing"] else ""), size=12,
                     color=theme["danger"] if f["missing"] else theme["text_primary"], expand=True, selectable=True),
             ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color=theme["danger"],
                           tooltip=i18n.t("library.remove_folder_title"), on_click=lambda ev, f=f: remove(f)),
-        ]) for f in folders] or [ft.Text(i18n.t("library.no_folders"), size=12, color=theme["text_secondary"])]
+        ]), labels.folder_type_dropdown(f, kinds)], spacing=4) for f in folders] or [ft.Text(i18n.t("library.no_folders"), size=12, color=theme["text_secondary"])]
         if can_pick:
             rows.append(ft.TextButton(i18n.t("library.add_folder"), icon=ft.Icons.CREATE_NEW_FOLDER, on_click=add))
         dlg = form_dialog(page, theme, i18n.t("library.folders_title"), rows, i18n.t("library.close"),
@@ -1229,6 +1239,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ft.Row([btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library,
                         visible=can_pick),
                     btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
+                        bgcolor=theme["neutral_btn"]),
+                    btn(theme, i18n.t("library.labels_button"), ft.Icons.LABEL_OUTLINE, labels.manage,
                         bgcolor=theme["neutral_btn"]),
                     btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
                     cancel_scan_btn, analyze_btn, cancel_analysis_btn,

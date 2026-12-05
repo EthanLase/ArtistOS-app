@@ -1145,12 +1145,30 @@ class CatalogLibraryTests(LaSelectaCase):
         self.assertIn("ya se lee", SNACKS[-1])
         self.assertEqual(len(la.catalog.folders()), 1)
 
+    def test_types_and_tags_from_the_row_menu_the_folders_dialog_and_their_button(self):
+        """Tarea 12: el menú de cada fila, el tipo por defecto en «Carpetas» y el botón «Tipos y etiquetas»."""
+        self.build()
+        row = self.list_view.controls[0]
+        menu = row.content.controls[-1]
+        self.assertEqual([i.text for i in menu.items][1:3], ["Tipo…", "Etiquetas…"])
+        menu.items[1].on_click(None)
+        self.assertTrue(DIALOGS[-1][0].startswith("Tipo de «"))
+        BUTTONS["Tipos y etiquetas"].on_click(None)
+        self.assertEqual(DIALOGS[-1][0], "Tipos y etiquetas")
+        BUTTONS["Carpetas"].on_click(None)
+        dropdown = DIALOGS[-1][1][0].controls[1]
+        self.assertEqual(dropdown.value, "none")
+        beat = la.catalog.builtin_type_id("beat")
+        dropdown.on_change(types.SimpleNamespace(control=types.SimpleNamespace(value=str(beat))))
+        self.assertEqual(la.catalog.folders()[0]["default_type_id"], beat)
+        self.assertTrue(wait(lambda: "Beat" in [getattr(c, "value", None) for c in walk_all(self.list_view)]))
+
     def test_removing_a_folder_asks_and_keeps_the_tracklist(self):
         self.build()
         BUTTONS["Carpetas"].on_click(None)
         title, controls = DIALOGS[-1]
         self.assertEqual(title, "Carpetas de la biblioteca")
-        controls[0].controls[1].on_click(None)                               # la papelera de la carpeta
+        controls[0].controls[0].controls[1].on_click(None)                   # la papelera de la carpeta
         title, text, on_ok = self.confirms[-1]
         self.assertIn("2 fichas", text)
         self.assertIn("BPM, tonalidad", text)                                # «uno» tiene el análisis importado

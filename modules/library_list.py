@@ -27,7 +27,7 @@ _TILDE = "\u0303"     # la virgulilla que separa NFKD de la ñ
 
 NO_TYPE = 0          # en `Query.types`, las fichas sin tipo (los ids de tipo empiezan en 1)
 
-SORT_KEYS = ("title", "artist", "bpm", "key", "duration", "genre", "album", "added", "folder")
+SORT_KEYS = ("title", "artist", "type", "bpm", "key", "duration", "genre", "album", "added", "folder")
 
 
 @dataclass
@@ -107,8 +107,8 @@ def _bpm(track):
     return int(value) if value.isdigit() and int(value) > 0 else None
 
 
-def sort_value(track, key, folder_names=None):
-    """El valor por el que se ordena, o None si la ficha no tiene ese dato."""
+def sort_value(track, key, folder_names=None, type_names=None):
+    """El valor por el que se ordena, o None si la ficha no tiene ese dato. Los tipos, por su nombre."""
     if key == "bpm":
         return _bpm(track)
     if key == "duration":
@@ -118,6 +118,8 @@ def sort_value(track, key, folder_names=None):
         return (int(code[:-1]), code[-1]) if code else None      # rueda Camelot: 1A, 1B, 2A…
     if key == "added":
         return track.get("added_at") or None
+    if key == "type":
+        return normalize((type_names or {}).get(track.get("type"), "")) or None
     if key == "folder":
         name = (folder_names or {}).get(track.get("folder_id"), "")
         return normalize(name) or None
@@ -125,10 +127,10 @@ def sort_value(track, key, folder_names=None):
     return normalize(value) if value else None
 
 
-def sort_tracks(tracks, key, ascending=True, folder_names=None):
+def sort_tracks(tracks, key, ascending=True, folder_names=None, type_names=None):
     """Ordena por `key`; las que no tienen el dato, al final y en su orden de antes. Los empates van por título,
     de la A a la Z, también en orden inverso."""
-    pairs = [(sort_value(t, key, folder_names), t) for t in tracks]
+    pairs = [(sort_value(t, key, folder_names, type_names), t) for t in tracks]
     with_value = [p for p in pairs if p[0] is not None]
     without = [t for v, t in pairs if v is None]
     if key != "title":
@@ -137,11 +139,11 @@ def sort_tracks(tracks, key, ascending=True, folder_names=None):
     return [t for _v, t in with_value] + without
 
 
-def apply(tracks, query, index=None, folder_names=None, sort=True):
+def apply(tracks, query, index=None, folder_names=None, sort=True, type_names=None):
     """Las fichas que se ven con esa búsqueda y esos filtros, en su orden."""
     words = _words(query.text)
     shown = [t for t in tracks if matches(t, query, index, words)]
-    return sort_tracks(shown, query.sort, query.ascending, folder_names) if sort else shown
+    return sort_tracks(shown, query.sort, query.ascending, folder_names, type_names) if sort else shown
 
 
 def next_batch(shown, loaded, size=BATCH):
