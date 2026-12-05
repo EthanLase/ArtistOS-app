@@ -2,7 +2,8 @@
 La lista de la Biblioteca sin Flet: búsqueda, filtros, orden y tandas (tarea 11 de LaSelecta).
 
 Trabaja con las fichas tal como las da `laselecta.track_from_catalog`: diccionarios con `title`, `artist`,
-`album`, `genre`, `file`, `bpm` (texto), `key`, `duration`, `folder_id`, `added_at` y `missing`.
+`album`, `genre`, `file`, `bpm` (texto), `key`, `duration`, `folder_id`, `added_at` y `missing`; desde la
+tarea 12, también `type` (id del tipo o None) y `tags` (conjunto de ids de etiqueta).
 
     query = Query(text="noche am", folders={1}, sort="bpm")
     shown = apply(tracks, query, index)       # index = SearchIndex(tracks), se rehace al recargar
@@ -10,7 +11,8 @@ Trabaja con las fichas tal como las da `laselecta.track_from_catalog`: diccionar
 
 - La búsqueda no distingue mayúsculas ni tildes, y con varias palabras tienen que estar todas.
 - Una ficha sin el dato por el que se ordena va al final, en los dos sentidos.
-- Los filtros por tipo y etiqueta llegarán con la tarea 12, cuando el catálogo los tenga.
+- Tipos: vale cualquiera de los marcados (`NO_TYPE` = «Sin tipo»). Etiquetas: tiene que tener todas las
+  marcadas, porque sirven para afinar.
 """
 import unicodedata
 from dataclasses import dataclass, field
@@ -23,6 +25,8 @@ MEDIUM_PX = 900      # por debajo, sin las columnas de género y carpeta
 
 _TILDE = "\u0303"     # la virgulilla que separa NFKD de la ñ
 
+NO_TYPE = 0          # en `Query.types`, las fichas sin tipo (los ids de tipo empiezan en 1)
+
 SORT_KEYS = ("title", "artist", "bpm", "key", "duration", "genre", "album", "added", "folder")
 
 
@@ -30,6 +34,8 @@ SORT_KEYS = ("title", "artist", "bpm", "key", "duration", "genre", "album", "add
 class Query:
     text: str = ""
     folders: set = field(default_factory=set)     # ids de carpeta; vacío = todas
+    types: set = field(default_factory=set)       # ids de tipo o NO_TYPE; vacío = todos
+    tags: set = field(default_factory=set)        # ids de etiqueta: tiene que tenerlas todas
     only_unanalyzed: bool = False                 # sin BPM o sin tonalidad
     show_missing: bool = False                    # también las fichas cuyo archivo no está
     sort: str = "title"
@@ -77,6 +83,10 @@ def matches(track, query, index=None, words=None):
     if track.get("missing") and not query.show_missing:
         return False
     if query.folders and track.get("folder_id") not in query.folders:
+        return False
+    if query.types and (track.get("type") or NO_TYPE) not in query.types:
+        return False
+    if query.tags and not query.tags <= (track.get("tags") or set()):
         return False
     if query.only_unanalyzed and is_analyzed(track):
         return False
@@ -151,4 +161,5 @@ def layout_for(width):
 
 def active_filters(query):
     """Cuántos filtros hay puestos (sin contar la búsqueda ni el orden): el número del botón «Filtros»."""
-    return (1 if query.folders else 0) + int(query.only_unanalyzed) + int(query.show_missing)
+    return (1 if query.folders else 0) + (1 if query.types else 0) + (1 if query.tags else 0) \
+        + int(query.only_unanalyzed) + int(query.show_missing)

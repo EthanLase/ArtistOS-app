@@ -37,15 +37,18 @@ WORDS = ["noche", "barrio", "fría", "calle", "luz", "sombra", "canción", "ritm
 
 
 def track(title, artist="", album="", genre="", bpm="", key="", duration=0.0, folder_id=1,
-          added_at="2026-12-01T10:00:00", missing=False, file=None, id=None):
+          added_at="2026-12-01T10:00:00", missing=False, file=None, id=None, type=None, tags=()):
     return {"id": id or title, "path": f"/m/{title}.mp3", "file": file or f"{title}.mp3", "title": title,
             "artist": artist, "album": album, "genre": genre, "bpm": str(bpm) if bpm else "", "key": key,
-            "duration": duration, "folder_id": folder_id, "added_at": added_at, "missing": missing}
+            "duration": duration, "folder_id": folder_id, "added_at": added_at, "missing": missing,
+            "type": type, "tags": set(tags)}
 
 
 def invented(n, seed=11):
-    """`n` fichas inventadas, repartidas en 3 carpetas, con un 5 % no encontradas."""
+    """`n` fichas inventadas, repartidas en 3 carpetas, con un 5 % no encontradas, 4 tipos (y sin tipo) y
+    hasta 3 de 20 etiquetas."""
     rnd = random.Random(seed)
+    labels = random.Random(seed + 1)             # aparte, para que el resto de datos no cambie
     out = []
     for i in range(n):
         title = f"{rnd.choice(WORDS).capitalize()} {rnd.choice(WORDS)} {i:05d}"
@@ -54,7 +57,9 @@ def invented(n, seed=11):
                          bpm=rnd.choice([0, 0] + list(range(70, 160))), key=rnd.choice(KEYS),
                          duration=rnd.choice([0.0, 95.0, 180.5, 240.0]), folder_id=rnd.choice([1, 2, 3]),
                          added_at=f"2026-{rnd.randint(1, 12):02d}-{rnd.randint(1, 28):02d}T10:00:00",
-                         missing=rnd.random() < 0.05, id=f"id{i}"))
+                         missing=rnd.random() < 0.05, id=f"id{i}",
+                         type=labels.choice([None, 1, 2, 3, 4]),
+                         tags=labels.sample(range(1, 21), labels.randint(0, 3))))
     return out
 
 
@@ -158,6 +163,47 @@ class FilterTests(unittest.TestCase):
     def test_active_filters_count_for_the_button(self):
         self.assertEqual(ll.active_filters(ll.Query(text="x", sort="bpm")), 0)
         self.assertEqual(ll.active_filters(ll.Query(folders={1, 2}, only_unanalyzed=True, show_missing=True)), 3)
+        self.assertEqual(ll.active_filters(ll.Query(types={1, 2}, tags={7, 8, 9})), 2)
+
+
+class TypeAndTagFilterTests(unittest.TestCase):
+    """Tarea 12: tipos (vale cualquiera de los marcados) y etiquetas (tiene que tenerlas todas)."""
+
+    def setUp(self):
+        self.tracks = [
+            track("A", type=1, tags={10, 11}),
+            track("B", type=2, tags={10}),
+            track("C", type=None, tags={11}),
+            track("D", type=1),
+            track("E", type=1, tags={10, 11}, missing=True),
+        ]
+
+    def shown(self, **query):
+        return titles(ll.apply(self.tracks, ll.Query(**query)))
+
+    def test_one_type_or_several(self):
+        self.assertEqual(self.shown(types={1}), ["A", "D"])
+        self.assertEqual(self.shown(types={1, 2}), ["A", "B", "D"])
+
+    def test_without_type(self):
+        self.assertEqual(self.shown(types={ll.NO_TYPE}), ["C"])
+        self.assertEqual(self.shown(types={ll.NO_TYPE, 2}), ["B", "C"])
+
+    def test_a_track_without_the_type_or_tags_keys_counts_as_without_them(self):
+        bare = {k: v for k, v in track("F").items() if k not in ("type", "tags")}
+        self.tracks.append(bare)
+        self.assertEqual(self.shown(types={ll.NO_TYPE}), ["C", "F"])
+        self.assertNotIn("F", self.shown(tags={10}))
+
+    def test_tags_must_all_be_there(self):
+        self.assertEqual(self.shown(tags={10}), ["A", "B"])
+        self.assertEqual(self.shown(tags={10, 11}), ["A"])
+        self.assertEqual(self.shown(tags={99}), [])
+
+    def test_type_tags_missing_and_search_together(self):
+        self.assertEqual(self.shown(types={1}, tags={10, 11}, show_missing=True), ["A", "E"])
+        self.tracks[0]["artist"] = "Ana"
+        self.assertEqual(self.shown(types={1, 2}, tags={10}, text="ana"), ["A"])
 
 
 class SortTests(unittest.TestCase):
@@ -242,6 +288,9 @@ class TimingTests(unittest.TestCase):
             "búsqueda «noche»": ll.Query(text="noche"),
             "búsqueda de 2 palabras": ll.Query(text="noche fria"),
             "carpeta + sin analizar": ll.Query(folders={2}, only_unanalyzed=True),
+            "tipo": ll.Query(types={1}),
+            "2 tipos + 1 etiqueta": ll.Query(types={2, ll.NO_TYPE}, tags={5}),
+            "2 etiquetas + búsqueda": ll.Query(tags={5, 6}, text="noche"),
             "orden Camelot": ll.Query(sort="key"),
             "orden BPM, al revés": ll.Query(sort="bpm", ascending=False),
             "con no encontradas, por carpeta": ll.Query(show_missing=True, sort="folder"),
@@ -273,6 +322,13 @@ class TimingTests(unittest.TestCase):
             self.assertIn("noche", ll.normalize(" ".join((t["title"], t["artist"], t["album"], t["genre"],
                                                            t["file"]))))
         self.assertEqual(titles(shown), sorted(titles(shown), key=ll.normalize))
+
+    def test_type_and_tag_filters_are_consistent_with_many_tracks(self):
+        tracks = invented(5000)
+        shown = ll.apply(tracks, ll.Query(types={2, ll.NO_TYPE}, tags={5, 6}), ll.SearchIndex(tracks))
+        expected = [t for t in tracks if not t["missing"] and t["type"] in (2, None) and {5, 6} <= t["tags"]]
+        self.assertTrue(shown)
+        self.assertEqual(sorted(t["id"] for t in shown), sorted(t["id"] for t in expected))
 
 
 # ---------------------------------------------------------------- la pantalla, con Flet simulado
