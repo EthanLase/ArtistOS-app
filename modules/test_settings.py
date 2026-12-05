@@ -353,7 +353,7 @@ class DatosTest(SettingsBase):
                 self.assertLogs("artistos.settings", "WARNING"):
             settings.open_data_folder(page)
         [aviso] = page.opened
-        self.assertIn("sin explorador", aviso.args[0].value)
+        self.assertIn("sin explorador", aviso.content.value)
 
     def test_una_carpeta_en_la_nube_lleva_aviso(self):
         with mock.patch.object(settings.catalog, "cloud_service", return_value="OneDrive"):

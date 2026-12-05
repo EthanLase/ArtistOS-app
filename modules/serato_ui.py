@@ -1,5 +1,4 @@
 """Exportar una tracklist a las carpetas de Serato: pregunta antes de tocar lo que había (ADR 0021)."""
-import flet as ft
 from modules import applog
 from modules import i18n
 from modules import serato
@@ -64,4 +63,4 @@ def _save(page, plan, notes):
 
 
 def _show(page, lines):
-    page.open(ft.SnackBar(ft.Text("\n".join(lines)), duration=_MESSAGE_MS))
+    snack(page, "\n".join(lines), duration=_MESSAGE_MS)

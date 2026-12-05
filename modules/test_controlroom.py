@@ -32,7 +32,7 @@ from modules import producer as pr  # noqa: E402
 
 class Page:
     def __init__(self):
-        self.overlay, self.opened = [], []
+        self.overlay, self.opened, self.messages = [], [], []
         self.data = {"cleanups": []}
         self.width, self.height = 1000, 800
         self.route = self.platform = self.on_resized = None
@@ -43,6 +43,8 @@ class Page:
 
     def open(self, ctl):
         self.opened.append(ctl)
+        if type(ctl).__name__ == "SnackBar":            # el aviso se reutiliza: el texto, al abrirlo
+            self.messages.append(ctl.content.value)
 
     def close(self, ctl):
         pass
@@ -51,7 +53,7 @@ class Page:
         self.clipboard = text
 
     def snacks(self):
-        return [c.args[0].value for c in self.opened if type(c).__name__ == "SnackBar"]
+        return list(self.messages)
 
     def run_cleanups(self):
         for fn in reversed(self.data["cleanups"]):
