@@ -29,8 +29,11 @@ ft.dropdown = types.SimpleNamespace(
 
 from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
+from modules import catalog  # noqa: E402
+from modules import library_labels  # noqa: E402
 from modules import library_list as ll  # noqa: E402
 from modules import library_view as lv  # noqa: E402
+from unittest import mock  # noqa: E402
 
 KEYS = ["C", "Am", "G", "Em", "D", "Bm", "F#m", "Gm", "Cm", "F", "Bb", ""]
 WORDS = ["noche", "barrio", "fría", "calle", "luz", "sombra", "canción", "ritmo", "año", "pingüino"]
@@ -349,8 +352,14 @@ def texts(control):
     return [c.value for c in walk(control) if isinstance(getattr(c, "value", None), str)]
 
 
+KINDS = [{"id": 1, "builtin": "beat", "name": "", "position": 0, "tracks": 0},
+         {"id": 2, "builtin": "own_song", "name": "Mis temas", "position": 1, "tracks": 0},
+         {"id": 5, "builtin": None, "name": "Acapellas", "position": 4, "tracks": 0}]
+TAGS = [{"id": 10, "name": "directo", "tracks": 0}, {"id": 11, "name": "Calle", "tracks": 0}]
+
+
 class ViewTests(unittest.TestCase):
-    def make(self, tracks, width=1280, folders=None):
+    def make(self, tracks, width=1280, folders=None, kinds=None, tags=None):
         self.played, self.reset = [], 0
         folders = folders if folders is not None else [
             {"id": 1, "path": "/m/Beats", "missing": False}, {"id": 2, "path": "D:\\Disco\\Directo", "missing": True}]
@@ -365,7 +374,7 @@ class ViewTests(unittest.TestCase):
         view = lv.LibraryList(fake_flet.Ctl(), Theme(), threading.RLock(),
                               chips=lambda theme, t: [fake_flet.Ctl(kind="chip", label=t["bpm"])],
                               play_button=play_button, menu_items=lambda t: [], on_reset=on_reset, width=width)
-        view.set_data(tracks, folders)
+        view.set_data(tracks, folders, KINDS if kinds is None else kinds, TAGS if tags is None else tags)
         view.render()
         return view
 
@@ -527,3 +536,238 @@ class ViewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    # ---- tarea 12: tipos y etiquetas
+    def test_type_and_tags_columns_on_a_pc(self):
+        view = self.make([track("A", type=1, tags={10, 11}), track("B", type=2), track("C")])
+        rows = self.rows(view)
+        self.assertIn("Beat", texts(rows[0]))                       # tipo inicial sin renombrar: traducido
+        self.assertIn("Calle, directo", texts(rows[0]))
+        self.assertIn("Mis temas", texts(rows[1]))
+        self.assertIn("—", texts(rows[2]))
+        self.assertIn("Tipo", texts(view.header))
+        self.assertIn("Etiquetas", texts(view.header))
+
+    def test_medium_width_keeps_the_type_but_drops_the_tags(self):
+        view = self.make([track("A", type=1, tags={10})], width=700)
+        self.assertIn("Beat", texts(self.rows(view)[0]))
+        self.assertNotIn("directo", texts(self.rows(view)[0]))
+
+    def test_on_a_phone_type_and_tags_go_under_the_title(self):
+        view = self.make([track("A", type=5, tags={10})], width=360)
+        self.assertIn("Acapellas · directo", texts(self.rows(view)[0]))
+
+    def test_filter_by_type_and_tags_from_the_panel(self):
+        view = self.make([track("A", type=1, tags={10, 11}), track("B", type=2, tags={10}), track("C")])
+        self.assertEqual([c.label for c in view.type_boxes.controls], ["Beat", "Mis temas", "Acapellas", "Sin tipo"])
+        self.assertEqual([c.label for c in view.tag_boxes.controls], ["directo", "Calle"])
+        view.type_boxes.controls[0].on_change(types.SimpleNamespace(control=types.SimpleNamespace(value=True)))
+        view.type_boxes.controls[1].on_change(types.SimpleNamespace(control=types.SimpleNamespace(value=True)))
+        self.assertEqual(titles(view.shown), ["A", "B"])
+        view.toggle_tag(11, True)
+        self.assertEqual(titles(view.shown), ["A"])
+        self.assertEqual(view.filters_btn.text, "Filtros (2)")
+        view.clear_filters()
+        self.assertEqual(titles(view.shown), ["A", "B", "C"])
+        self.assertEqual((view.query.types, view.query.tags), (set(), set()))
+        view.toggle_type(ll.NO_TYPE, True)
+        self.assertEqual(titles(view.shown), ["C"])
+
+    def test_without_tags_the_tag_filter_is_hidden(self):
+        view = self.make([track("A")], tags=[])
+        self.assertFalse(view.tag_boxes.visible)
+        self.assertFalse(view.tags_title.visible)
+
+    def test_a_deleted_type_or_tag_stops_filtering(self):
+        view = self.make([track("A", type=5, tags={10}), track("B")])
+        view.toggle_type(5, True)
+        view.toggle_type(ll.NO_TYPE, True)
+        view.toggle_tag(10, True)
+        view.set_data([track("A", tags={10}), track("B")], [], KINDS[:2], TAGS[1:])
+        self.assertEqual((view.query.types, view.query.tags), ({ll.NO_TYPE}, set()))
+
+
+# ---------------------------------------------------------------- los diálogos de tipos y etiquetas (catálogo real)
+class FakePage(fake_flet.Ctl):
+    def __init__(self):
+        super().__init__(width=1280)
+        self.opened, self.closed = [], []
+
+    def open(self, ctl):
+        self.opened.append(ctl)
+
+    def close(self, ctl):
+        self.closed.append(ctl)
+
+
+class LabelDialogTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        patcher = mock.patch.object(ds, "BASE_DIR", self.dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(catalog.close_all)
+        catalog.close_all()
+        music = tempfile.mkdtemp(dir=TMP)
+        self.folder = catalog.add_folder(music)
+        self.folder_id = self.folder["id"]
+        rec = {"path": os.path.join(music, "uno.mp3"), "size": 1, "mtime_ns": 1, "fingerprint": None,
+               "fp_version": 1, "title": "uno", "artist": "", "album": "", "genre": "", "bpm": None,
+               "musical_key": "", "duration": 0.0}
+        self.track_id = catalog.save_scanned(self.folder_id, new=[rec])["new_ids"][0]
+        self.track = {"id": self.track_id, "title": "uno"}
+        self.dialogs, self.confirms, self.snacks, self.changes = [], [], [], 0
+
+        def form(page, theme, title, controls, ok_text, on_ok, **kw):
+            self.dialogs.append((title, controls, on_ok))
+            return title
+
+        def confirm(page, theme, title, text, on_confirm, **kw):
+            self.confirms.append((title, text, on_confirm))
+
+        for name, fake in (("form_dialog", form), ("confirm_dialog", confirm),
+                           ("snack", lambda page, msg: self.snacks.append(msg))):
+            p = mock.patch.object(library_labels, name, side_effect=fake)
+            p.start()
+            self.addCleanup(p.stop)
+        self.page = FakePage()
+        self.labels = library_labels.LabelDialogs(self.page, Theme(), on_changed=self.changed)
+
+    def changed(self):
+        self.changes += 1
+
+    def radio_values(self, controls):
+        return [r.value for r in controls[0].content.controls]
+
+    def test_choosing_the_type_of_a_track(self):
+        beat = catalog.builtin_type_id("beat")
+        catalog.set_folder_type(self.folder_id, beat)
+        self.labels.choose_type(self.track)
+        title, controls, ok = self.dialogs[-1]
+        self.assertEqual(title, "Tipo de «uno»")
+        self.assertEqual(controls[0].content.controls[0].label, "El de su carpeta (Beat)")
+        self.assertEqual(self.radio_values(controls), ["folder"] + [str(k["id"]) for k in catalog.types()] + ["none"])
+        self.assertEqual(controls[0].value, "folder")
+        song = catalog.builtin_type_id("own_song")
+        controls[0].value = str(song)
+        self.assertTrue(ok())
+        self.assertEqual(catalog.get_track(self.track_id)["type"], song)
+        self.assertEqual(self.changes, 1)
+        self.labels.choose_type(self.track)                     # sin tipo a propósito y vuelta a la carpeta
+        _t, controls, ok = self.dialogs[-1]
+        self.assertEqual(controls[0].value, str(song))
+        controls[0].value = "none"
+        ok()
+        self.assertIsNone(catalog.get_track(self.track_id)["type"])
+        self.labels.choose_type(self.track)
+        _t, controls, ok = self.dialogs[-1]
+        self.assertEqual(controls[0].value, "none")
+        controls[0].value = "folder"
+        ok()
+        self.assertEqual(catalog.get_track(self.track_id)["type"], beat)
+        self.assertEqual(self.changes, 3)
+
+    def test_choosing_tags_and_creating_one_on_the_way(self):
+        calle = catalog.add_tag("calle")
+        self.labels.choose_tags(self.track)
+        title, controls, ok = self.dialogs[-1]
+        column, empty, adder = controls
+        self.assertEqual(title, "Etiquetas de «uno»")
+        self.assertFalse(empty.visible)
+        before = column.controls
+        new_in, add_btn = adder.controls
+        new_in.value = "  Directo "
+        add_btn.on_click(None)
+        self.assertIsNot(column.controls, before)                # otra lista, nunca `append`
+        self.assertEqual([(c.label, c.value) for c in column.controls], [("calle", False), ("Directo", True)])
+        column.controls[0].value = True
+        self.assertTrue(ok())
+        directo = catalog.add_tag("directo")
+        self.assertEqual(catalog.track_tag_ids(), {self.track_id: {calle, directo}})
+        self.labels.choose_tags(self.track)
+        _t, controls, ok = self.dialogs[-1]
+        controls[0].controls[0].value = False
+        ok()
+        self.assertEqual(catalog.track_tag_ids(), {self.track_id: {directo}})
+        self.assertEqual(self.changes, 2)
+
+    def test_an_empty_new_tag_is_refused_with_a_message(self):
+        self.labels.choose_tags(self.track)
+        _t, controls, _ok = self.dialogs[-1]
+        self.assertTrue(controls[1].visible)                      # todavía no hay etiquetas
+        controls[2].controls[1].on_click(None)
+        self.assertEqual(self.snacks, ["Escribe un nombre."])
+        self.assertEqual(catalog.tags(), [])
+
+    def test_the_manage_dialog_lists_types_and_tags_and_protects_initial_types(self):
+        catalog.add_type("Acapellas")
+        catalog.add_tag("directo")
+        dlg = self.labels.manage()
+        title, controls, _ok = self.dialogs[-1]
+        self.assertEqual(title, "Tipos y etiquetas")
+        names = [c.value for row in controls for c in walk(row) if isinstance(getattr(c, "value", None), str)]
+        for name in ("Beat", "Tema propio", "Música para pinchar", "Sample", "Acapellas", "directo"):
+            self.assertIn(name, names)
+        rows = [c for c in controls if isinstance(c, fake_flet.Ctl) and len(c.controls) == 3]
+        deletes = [r.controls[2] for r in rows]
+        self.assertEqual([d.disabled for d in deletes], [True, True, True, True, False, False])
+        self.assertIsNone(deletes[0].on_click)
+        rows[0].controls[1].on_click(None)                        # renombrar «Beat»
+        self.assertEqual(self.page.closed, [dlg])                 # primero se cierra este diálogo
+        title, controls, ok = self.dialogs[-1]
+        self.assertEqual(title, "Renombrar «Beat»")
+        self.assertIn("Déjalo vacío para que vuelva a llamarse «Beat».", [c.value for c in controls[1:]])
+        controls[0].value = "Instrumentales"
+        self.assertTrue(ok())
+        self.assertEqual(catalog.types()[0]["name"], "Instrumentales")
+        self.assertEqual(self.dialogs[-1][0], "Tipos y etiquetas")  # y se vuelve a la lista
+
+    def test_a_duplicate_name_keeps_the_dialog_open(self):
+        catalog.add_type("Acapellas")
+        self.labels.new_type()
+        _t, controls, ok = self.dialogs[-1]
+        controls[0].value = "ACAPELLAS"
+        self.assertFalse(ok())
+        self.assertEqual(self.snacks, ["Ya hay uno con ese nombre."])
+
+    def test_deleting_a_type_in_use_says_what_happens(self):
+        own = catalog.add_type("Acapellas")
+        catalog.set_folder_type(self.folder_id, own)
+        kind = next(k for k in catalog.types() if k["id"] == own)
+        self.labels.delete_type(kind)
+        title, text, yes = self.confirms[-1]
+        self.assertEqual(title, "Borrar el tipo «Acapellas»")
+        self.assertIn("Fichas con este tipo: 1. Carpetas que lo tienen por defecto: 1.", text)
+        yes()
+        self.assertNotIn(own, [k["id"] for k in catalog.types()])
+        self.assertIsNone(catalog.get_track(self.track_id)["type"])
+        self.assertEqual(self.changes, 1)
+
+    def test_deleting_a_tag_takes_it_off_its_tracks(self):
+        tag = catalog.add_tag("directo")
+        catalog.tag_tracks([self.track_id], tag)
+        self.labels.delete_tag(catalog.tags()[0])
+        _title, text, yes = self.confirms[-1]
+        self.assertEqual(text, "Se quitará de la ficha que la tiene.")
+        yes()
+        self.assertEqual((catalog.tags(), catalog.track_tag_ids()), ([], {}))
+
+    def test_the_default_type_of_a_folder(self):
+        dd = self.labels.folder_type_dropdown(catalog.folders()[0], catalog.types())
+        self.assertEqual(dd.value, "none")
+        self.assertEqual([o.text for o in dd.options][:2], ["Ninguno", "Beat"])
+        beat = catalog.builtin_type_id("beat")
+        dd.on_change(types.SimpleNamespace(control=types.SimpleNamespace(value=str(beat))))
+        self.assertEqual(catalog.get_track(self.track_id)["type"], beat)
+        dd.on_change(types.SimpleNamespace(control=types.SimpleNamespace(value="none")))
+        self.assertIsNone(catalog.get_track(self.track_id)["type"])
+        self.assertEqual(self.changes, 2)
+
+    def test_a_catalog_from_a_newer_app_is_not_changed(self):
+        with mock.patch.object(catalog, "is_read_only", return_value=True):
+            self.labels.choose_type(self.track)
+            _t, controls, ok = self.dialogs[-1]
+            controls[0].value = "none"
+            self.assertFalse(ok())
+        self.assertEqual(self.snacks, ["El catálogo es de una versión más nueva de la app: no se puede cambiar."])
+        self.assertEqual(self.changes, 0)

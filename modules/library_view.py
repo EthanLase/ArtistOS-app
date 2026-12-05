@@ -6,7 +6,7 @@ LaSelecta le pasa lo que es suyo: el cerrojo de sus listas, los botones de repro
 
     view = LibraryList(page, theme, lock, chips=track_chips, play_button=..., menu_items=..., on_reset=...,
                        width=page.width)
-    view.set_data(fichas, carpetas)      # al cargar el catálogo; después, view.render()
+    view.set_data(fichas, carpetas, tipos, etiquetas)   # al cargar el catálogo; después, view.render()
     view.set_width(page.width)           # en cada cambio de tamaño (al construir va en `width`)
 
 Regla de las listas (CLAUDE.md §5): la lista de la pantalla nunca cambia en el sitio. Repintar y añadir una
@@ -23,10 +23,11 @@ from modules.ui_helpers import field, fmt_time
 _log = applog.get_logger("library_view")
 
 PLAY_W, MENU_W = 48, 48                      # lo que ocupan el botón de reproducir y el menú de cada fila
-COLUMNS = (                                  # (clave de orden, ancho) de las columnas fijas, por orden
-    ("bpm", 52), ("key", 92), ("duration", 56), ("genre", 120), ("folder", 150),
+COLUMNS = (                                  # (clave, ancho) de las columnas fijas, por orden
+    ("type", 110), ("bpm", 52), ("key", 92), ("duration", 56), ("genre", 120), ("tags", 140), ("folder", 150),
 )
-WIDE_ONLY = ("genre", "folder")             # en «medium» no caben
+WIDE_ONLY = ("genre", "tags", "folder")     # en «medium» no caben
+UNSORTED = ("type", "tags")                 # columnas sin orden: su cabecera es solo un texto
 LOAD_MORE_MARGIN = 400                       # px antes del final a los que se pide la siguiente tanda
 
 
@@ -48,6 +49,18 @@ def sort_labels():
     }
 
 
+def type_name(kind):
+    """El nombre que se enseña de un tipo del catálogo: el que le dio el usuario o, en un tipo inicial sin
+    renombrar, el suyo traducido."""
+    if kind.get("name"):
+        return kind["name"]
+    builtin = {
+        "beat": i18n.t("library.type_beat"), "own_song": i18n.t("library.type_own_song"),
+        "dj_music": i18n.t("library.type_dj_music"), "sample": i18n.t("library.type_sample"),
+    }
+    return builtin.get(kind.get("builtin"), "")
+
+
 def key_label(track):
     """«Am · 8A», o solo lo que haya."""
     key = track.get("key") or ""
@@ -63,6 +76,7 @@ class LibraryList:
         self.on_reset, self.artist_label = on_reset, artist_label
         self.query = ll.Query()
         self.tracks, self.index, self.folders, self.folder_names = [], ll.SearchIndex(), [], {}
+        self.types, self.tags, self.type_names, self.tag_names = [], [], {}, {}
         self.shown, self.loaded = [], 0
         self.layout = ll.layout_for(width)
         self.panel_open = None                   # None: lo decide el ancho (abierto en PC, cerrado en móvil)
@@ -79,6 +93,10 @@ class LibraryList:
                               vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
         self.folder_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
+        self.type_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
+        self.tag_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
+        self.tags_title = ft.Text(i18n.t("library.filter_tags"), size=12, weight=ft.FontWeight.BOLD,
+                                  color=theme["text_secondary"])
         self.unanalyzed_sw = ft.Switch(label=i18n.t("library.only_unanalyzed"), value=False,
                                        active_color=theme["accent"], on_change=self._on_unanalyzed)
         self.missing_sw = ft.Switch(label=i18n.t("library.show_missing", n=0), value=False,
@@ -87,6 +105,11 @@ class LibraryList:
                                        on_click=self.clear_filters)
         self.panel = ft.Container(
             content=ft.Column([
+                ft.Text(i18n.t("library.filter_types"), size=12, weight=ft.FontWeight.BOLD,
+                        color=theme["text_secondary"]),
+                self.type_boxes,
+                self.tags_title,
+                self.tag_boxes,
                 ft.Text(i18n.t("library.filter_folders"), size=12, weight=ft.FontWeight.BOLD,
                         color=theme["text_secondary"]),
                 self.folder_boxes,
@@ -105,14 +128,20 @@ class LibraryList:
         self._build_header()
 
     # ------------------------------------------------------------ datos
-    def set_data(self, tracks, folders):
-        """Las fichas (también las no encontradas, con `missing`) y las carpetas del catálogo. No repinta."""
+    def set_data(self, tracks, folders, types=(), tags=()):
+        """Las fichas (también las no encontradas, con `missing`), las carpetas, los tipos y las etiquetas del
+        catálogo. No repinta."""
         with self.lock:
             self.tracks = list(tracks)
             self.index = ll.SearchIndex(self.tracks)
             self.folders = list(folders)
             self.folder_names = {f["id"]: f["path"] for f in self.folders}
             self.query.folders &= set(self.folder_names)          # una carpeta quitada deja de filtrar
+            self.types, self.tags = list(types), list(tags)
+            self.type_names = {k["id"]: type_name(k) for k in self.types}
+            self.tag_names = {g["id"]: g["name"] for g in self.tags}
+            self.query.types &= set(self.type_names) | {ll.NO_TYPE}    # lo mismo con un tipo o una etiqueta
+            self.query.tags &= set(self.tag_names)
             self._refresh_panel()
 
     def forget(self, track):
@@ -200,21 +229,33 @@ class LibraryList:
         if missing:
             title.append(ft.Text(i18n.t("library.missing_badge"), size=11, color=theme["danger"]))
         if self.layout == "narrow":
+            labels = " · ".join(x for x in (self._type_label(t), self._tags_label(t)) if x)
+            if labels:
+                title.append(ft.Text(labels, size=11, color=theme["accent"], max_lines=1,
+                                     overflow=ft.TextOverflow.ELLIPSIS))
             chips = self.chips(theme, t)
             if chips:
                 title.append(ft.Row(chips, wrap=True, spacing=6))
             cells = []
         else:
-            values = {"bpm": str(t.get("bpm") or "—"), "key": key_label(t) or "—",
+            values = {"type": self._type_label(t) or "—", "bpm": str(t.get("bpm") or "—"),
+                      "key": key_label(t) or "—",
                       "duration": fmt_time(t["duration"]) if t.get("duration") else "—",
-                      "genre": t.get("genre") or "", "folder": self._folder_label(t)}
-            cells = [self._cell(values[k], w, theme["text_secondary"] if k == "folder" else None)
+                      "genre": t.get("genre") or "", "tags": self._tags_label(t), "folder": self._folder_label(t)}
+            cells = [self._cell(values[k], w, theme["text_secondary"] if k in ("folder", "tags") else None)
                      for k, w in self._columns()]
         return ft.Container(
             content=ft.Row([lead, ft.Column(title, spacing=2, expand=True), *cells, menu],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
             padding=6, bgcolor=theme["card_bg"], border_radius=8, opacity=0.6 if missing else None,
             border=ft.border.all(1, theme["border_color"]), data=t.get("id"))
+
+    def _type_label(self, t):
+        return self.type_names.get(t.get("type"), "")
+
+    def _tags_label(self, t):
+        names = [self.tag_names[g] for g in (t.get("tags") or ()) if g in self.tag_names]
+        return ", ".join(sorted(names, key=ll.normalize))
 
     def _folder_label(self, t):
         path = self.folder_names.get(t.get("folder_id"), "")
@@ -247,7 +288,14 @@ class LibraryList:
                                                    padding=ft.padding.symmetric(horizontal=4)))
             return ft.Container(b, width=width, expand=expand)
 
-        cells = [sort_btn(k, short.get(k, labels[k]), w) for k, w in self._columns()]
+        short.update(type=i18n.t("library.col_type"), tags=i18n.t("library.col_tags"))
+
+        def plain(text, width):
+            return ft.Container(ft.Text(text, size=13, color=theme["text_secondary"]), width=width,
+                                padding=ft.padding.symmetric(horizontal=4))
+
+        cells = [plain(short[k], w) if k in UNSORTED else sort_btn(k, short.get(k, labels[k]), w)
+                 for k, w in self._columns()]
         self.header.content = ft.Row([ft.Container(width=PLAY_W), sort_btn("title", labels["title"], expand=True),
                                       *cells, ft.Container(width=MENU_W)], spacing=8)
         self.header.visible = self.layout != "narrow"
@@ -297,9 +345,22 @@ class LibraryList:
                 self.query.folders.discard(folder_id)
         self.render()
 
+    def toggle_type(self, type_id, on):
+        """Marca o desmarca un tipo del filtro (`ll.NO_TYPE`: las fichas sin tipo)."""
+        with self.lock:
+            (self.query.types.add if on else self.query.types.discard)(type_id)
+        self.render()
+
+    def toggle_tag(self, tag_id, on):
+        with self.lock:
+            (self.query.tags.add if on else self.query.tags.discard)(tag_id)
+        self.render()
+
     def clear_filters(self, e=None):
         with self.lock:
             self.query.folders.clear()
+            self.query.types.clear()
+            self.query.tags.clear()
             self.query.only_unanalyzed = self.query.show_missing = False
             self._refresh_panel()
         self.render()
@@ -314,6 +375,20 @@ class LibraryList:
 
     def _refresh_panel(self):
         theme = self.theme
+
+        def box(label, value, on_change, tooltip=None):
+            return ft.Checkbox(label=label, value=value, active_color=theme["accent"], tooltip=tooltip,
+                               on_change=on_change)
+
+        kinds = [(k["id"], self.type_names[k["id"]]) for k in self.types] + [(ll.NO_TYPE, i18n.t("library.no_type"))]
+        self.type_boxes.controls = [
+            box(name, kid in self.query.types, lambda e, kid=kid: self.toggle_type(kid, bool(e.control.value)))
+            for kid, name in kinds]
+        self.tag_boxes.controls = [
+            box(g["name"], g["id"] in self.query.tags,
+                lambda e, gid=g["id"]: self.toggle_tag(gid, bool(e.control.value)))
+            for g in self.tags]
+        self.tags_title.visible = self.tag_boxes.visible = bool(self.tags)
         self.folder_boxes.controls = [
             ft.Checkbox(label=self._folder_label({"folder_id": f["id"]})
                         + (" " + i18n.t("library.folder_missing") if f.get("missing") else ""),

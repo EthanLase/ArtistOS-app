@@ -349,6 +349,25 @@ biblioteca cargada también pudo crear tracklists.
     relocalizar, catálogo de solo lectura…) y 6 en `test_library_list`.
   - **Sin pantalla:** nada que probar en PC todavía. La parte 2 trae el menú de cada fila, los filtros, las columnas,
     el tipo por defecto en «Carpetas» y el diálogo «Tipos y etiquetas».
+  - Fusionada (PR #83).
+- **Parte 2 implementada el 2026-12-05.** Los diálogos, en un módulo nuevo, `modules/library_labels.py`
+  (`LabelDialogs`); `laselecta.py` solo los conecta y `library_view.py` pinta columnas y filtros.
+  - **Menú de cada fila:** «Tipo…» (el de su carpeta, uno de los tipos o «Sin tipo») y «Etiquetas…» (casillas y
+    un campo para crear una nueva sin salir).
+  - **«Tipos y etiquetas»** (botón de la Biblioteca): cuántas fichas tiene cada uno; renombrar, crear y borrar, con
+    confirmación que dice qué pasa con las fichas y las carpetas. Los tipos iniciales tienen la papelera
+    desactivada. Como Flet 0.25 no enseña bien dos diálogos a la vez, se cierra al abrir el siguiente y vuelve al
+    terminar.
+  - **«Carpetas»:** un desplegable con el tipo por defecto de cada carpeta.
+  - **Lista:** columna Tipo en PC y con la ventana media, y Etiquetas solo en PC; en el móvil, tipo y etiquetas
+    debajo del título. Filtros por tipo (con «Sin tipo») y por etiqueta encima de los de carpeta; el de etiquetas
+    no sale si no hay ninguna. Un tipo o una etiqueta borrados dejan de filtrar.
+  - Pruebas: 15 nuevas en `test_library_list` (6 de la lista y 9 de los diálogos, con el catálogo real en una
+    carpeta temporal) y 1 en `test_laselecta_analysis` (menú, botón y desplegable de «Carpetas» con la vista
+    entera). Los diálogos y la lista se construyeron también con el Flet real (sin dibujar) para comprobar los
+    argumentos.
+  - **Sin comprobar:** Flet real en pantalla (los diálogos, el `RadioGroup`, el desplegable dentro de «Carpetas»
+    y las columnas nuevas), los 360 px reales y Android.
 
 ### 13. `feat(library): selección múltiple`
 
