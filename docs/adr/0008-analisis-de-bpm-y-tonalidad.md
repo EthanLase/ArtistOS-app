@@ -31,3 +31,8 @@ La biblioteca de LaSelecta muestra BPM, tonalidad y duración, que a menudo falt
 - Analizar escribe etiquetas en los MP3 del usuario: conviene hacer copia antes de analizar música real.
 - No hay opción de forzar el reanálisis ni de analizar un solo tema (pendiente).
 - Los hilos actualizan la interfaz directamente, con `_upd` que traga las excepciones (patrón ya existente en LaSelecta).
+
+## Anotación (2026-12-05)
+
+Desde la tarea 14 de LaSelecta (ADR 0013) el análisis **ya no escribe `TBPM` ni `TKEY`**: guarda solo en la ficha del
+catálogo. Al archivo llega únicamente con «Escribir en los archivos».

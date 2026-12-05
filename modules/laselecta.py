@@ -26,6 +26,7 @@ from modules import downloads
 from modules import gig_sync
 from modules import legacy_import
 from modules import library_labels
+from modules import library_sheet
 from modules import library_list
 from modules import library_view
 from modules import library_scan
@@ -63,7 +64,7 @@ def catalog_error_text(error):
 
 try:
     import mutagen
-    from mutagen.id3 import ID3, ID3NoHeaderError, TBPM, TKEY, TCON
+    from mutagen.id3 import ID3
     HAVE_MUTAGEN = True
 except ImportError:
     HAVE_MUTAGEN = False
@@ -226,27 +227,6 @@ def artist_label(artist):
     return artist or i18n.t("common.unknown_artist")
 
 
-def write_genre(path, genre):
-    if not HAVE_MUTAGEN:
-        raise RuntimeError("mutagen no está instalado")
-    if path.lower().endswith(".mp3"):
-        try:
-            tags = ID3(path)
-        except ID3NoHeaderError:
-            tags = ID3()
-        tags.delall("TCON")
-        tags.add(TCON(encoding=3, text=[genre]))
-        tags.save(path, v2_version=3)
-    else:
-        audio = mutagen.File(path, easy=True)
-        if audio is None:
-            raise ValueError("Formato no compatible con etiquetas")
-        if audio.tags is None:
-            audio.add_tags()
-        audio["genre"] = [genre]
-        audio.save()
-
-
 def probe_duration(path):
     """Duración en segundos (mutagen y, si falla, librosa). 0.0 si no se puede leer."""
     if HAVE_MUTAGEN:
@@ -264,23 +244,10 @@ def probe_duration(path):
         return 0.0
 
 
-def write_analysis(track, bpm, key, duration=None, tag=True):
-    """Guarda el análisis en la ficha del catálogo y, con `tag`, en las etiquetas del MP3 (como siempre)."""
-    path = track["path"]
+def write_analysis(track, bpm, key, duration=None):
+    """Guarda el análisis **solo en la ficha del catálogo** (tarea 14, ADR 0013): al archivo llega únicamente con
+    «Escribir en los archivos» (`modules/tag_writer.py`)."""
     catalog.set_analysis(track["id"], int(bpm), key, round(float(duration), 2) if duration else None)
-    if tag and HAVE_MUTAGEN and path.lower().endswith(".mp3"):
-        try:
-            try:
-                tags = ID3(path)
-            except ID3NoHeaderError:
-                tags = ID3()
-            tags.delall("TBPM")
-            tags.delall("TKEY")
-            tags.add(TBPM(encoding=3, text=[str(bpm)]))
-            tags.add(TKEY(encoding=3, text=[key]))
-            tags.save(path, v2_version=3)
-        except Exception:
-            _log.warning("No se pudieron escribir las etiquetas BPM/tonalidad en %s", path, exc_info=True)
 
 
 def _upd(*controls):
@@ -479,9 +446,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         play_button=lambda t: library_play_button(t), menu_items=lambda t: library_menu(t),
         on_reset=lib_buttons.clear, artist_label=artist_label, width=page.width,
         bulk={"type": lambda ts: labels.choose_type(ts), "tags": lambda ts: labels.choose_tags(ts),
-              "tracklist": lambda ts: pick_playlist_dialog(ts)})
+              "tracklist": lambda ts: pick_playlist_dialog(ts), "write": lambda ts: sheet.write_files(ts)},
+        on_open=lambda t: sheet.open(t))
     list_view = lib_view.list_view
     labels = library_labels.LabelDialogs(page, theme, on_changed=lambda: load_library())
+    sheet = library_sheet.SheetDialogs(page, theme, on_changed=lambda: load_library())
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
 
     @one_at_a_time
@@ -539,7 +508,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                              on_click=lambda e: labels.choose_type(t)),
             ft.PopupMenuItem(text=i18n.t("library.menu_tags"), icon=ft.Icons.LABEL_OUTLINE,
                              on_click=lambda e: labels.choose_tags(t)),
-            ft.PopupMenuItem(text="Editar género", icon=ft.Icons.EDIT, on_click=lambda e: edit_genre(t)),
+            ft.PopupMenuItem(text=i18n.t("library.menu_sheet"), icon=ft.Icons.EDIT,
+                             on_click=lambda e: sheet.open(t)),
         ]
 
     @one_at_a_time
@@ -730,17 +700,6 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         dlg = form_dialog(page, theme, i18n.t("library.folders_title"), rows, i18n.t("library.close"),
                           lambda: None, width=560)
 
-    def edit_genre(t):
-        genre_in = field(theme, "Género...", value=t["genre"], autofocus=True)
-        def ok():
-            g = (genre_in.value or "").strip()
-            write_genre(t["path"], g)
-            catalog.edit_track(t["id"], genre=g)
-            t["genre"] = g
-            lib_view.forget(t)
-            render_library()
-        form_dialog(page, theme, f"Editar género: {t['title']}", [genre_in], "Guardar", ok)
-
     # ---- Análisis de BPM / tonalidad / duración (hilo aparte, cancelable, con caché en el JSON)
     analysis_text.visible = False
     analyze_btn = btn(theme, "Analizar BPM y tonalidad", ft.Icons.GRAPHIC_EQ, None)
@@ -777,7 +736,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                     if new_bpm <= 0 or not new_key:
                         raise ValueError("análisis sin resultado")
                     bpm, key = bpm or str(new_bpm), key or new_key
-                write_analysis(t, int(bpm), key, duration, tag=need_tags)
+                write_analysis(t, int(bpm), key, duration)
                 t["duration"], t["bpm"], t["key"] = duration, str(bpm), key
                 done += 1
             except Exception:
