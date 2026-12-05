@@ -9,6 +9,10 @@ LaSelecta le pasa lo que es suyo: el cerrojo de sus listas, los botones de repro
     view.set_data(fichas, carpetas, tipos, etiquetas)   # al cargar el catálogo; después, view.render()
     view.set_width(page.width)           # en cada cambio de tamaño (al construir va en `width`)
 
+Selección múltiple (tarea 13): `selected` guarda ids y no cambia al buscar o filtrar; la barra
+(`selection_bar`, que LaSelecta coloca encima de la cabecera) dice cuántas hay, cuántas no se ven y llama a
+`bulk[...]` ("type", "tags", "tracklist") con **todas** las seleccionadas, también las ocultas.
+
 Regla de las listas (CLAUDE.md §5): la lista de la pantalla nunca cambia en el sitio. Repintar y añadir una
 tanda montan una lista nueva y la sustituyen, siempre dentro de `lock`.
 """
@@ -22,6 +26,7 @@ from modules.ui_helpers import field, fmt_time
 
 _log = applog.get_logger("library_view")
 
+SELECT_W = 40                                # la casilla de selección de cada fila
 PLAY_W, MENU_W = 48, 48                      # lo que ocupan el botón de reproducir y el menú de cada fila
 COLUMNS = (                                  # (clave, ancho) de las columnas fijas, por orden
     ("type", 110), ("bpm", 52), ("key", 92), ("duration", 56), ("genre", 120), ("tags", 140), ("folder", 150),
@@ -71,7 +76,7 @@ def key_label(track):
 
 class LibraryList:
     def __init__(self, page, theme, lock, chips, play_button, menu_items, on_reset=lambda: None,
-                 artist_label=lambda a: a, width=None):
+                 artist_label=lambda a: a, width=None, bulk=None):
         self.page, self.theme, self.lock = page, theme, lock
         self.chips, self.play_button, self.menu_items = chips, play_button, menu_items
         self.on_reset, self.artist_label = on_reset, artist_label
@@ -79,6 +84,7 @@ class LibraryList:
         self.tracks, self.index, self.folders, self.folder_names = [], ll.SearchIndex(), [], {}
         self.types, self.tags, self.type_names, self.tag_names = [], [], {}, {}
         self.shown, self.loaded = [], 0
+        self.selected, self.bulk = set(), dict(bulk or {})
         self.layout = ll.layout_for(width)
         self.panel_open = None                   # None: lo decide el ancho (abierto en PC, cerrado en móvil)
 
@@ -124,6 +130,23 @@ class LibraryList:
         self.top = ft.Column([self.toolbar, self.panel], spacing=8)
 
         self.count_text = ft.Text("", size=12, color=theme["text_secondary"])
+        self.selected_text = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["accent"])
+        self.hidden_text = ft.Text("", size=12, color=theme["text_secondary"])
+        actions = [(k, label, icon) for k, label, icon in (
+            ("type", i18n.t("library.bulk_type"), ft.Icons.CATEGORY),
+            ("tags", i18n.t("library.bulk_tags"), ft.Icons.LABEL_OUTLINE),
+            ("tracklist", i18n.t("library.bulk_tracklist"), ft.Icons.PLAYLIST_ADD)) if k in self.bulk]
+        self.bulk_buttons = {k: ft.TextButton(label, icon=icon, on_click=lambda e, k=k: self.run_bulk(k))
+                             for k, label, icon in actions}
+        self.selection_bar = ft.Container(
+            content=ft.Row([self.selected_text, self.hidden_text, *self.bulk_buttons.values(),
+                            ft.TextButton(i18n.t("library.select_visible"), icon=ft.Icons.SELECT_ALL,
+                                          on_click=self.select_visible),
+                            ft.TextButton(i18n.t("library.clear_selection"), icon=ft.Icons.DESELECT,
+                                          on_click=self.clear_selection)],
+                           wrap=True, spacing=8, run_spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            padding=ft.padding.symmetric(horizontal=10, vertical=4), border_radius=8, visible=False,
+            bgcolor=theme["card_bg"], border=ft.border.all(1, theme["accent"]))
         self.header = ft.Container(padding=ft.padding.symmetric(horizontal=6))
         self.list_view = ft.ListView(expand=True, spacing=6, padding=4, on_scroll_interval=100,
                                      on_scroll=self._on_scroll)
@@ -146,7 +169,9 @@ class LibraryList:
             self.tag_names = {g["id"]: g["name"] for g in self.tags}
             self.query.types &= set(self.type_names) | {ll.NO_TYPE}    # lo mismo con un tipo o una etiqueta
             self.query.tags &= set(self.tag_names)
+            self.selected &= {t["id"] for t in self.tracks if not t.get("missing")}   # las que ya no están, fuera
             self._refresh_panel()
+            self._refresh_selection()
 
     def forget(self, track):
         """Tras editar a mano una ficha, para que la búsqueda use el valor nuevo."""
@@ -155,6 +180,46 @@ class LibraryList:
     def playable(self):
         """Lo que se ve y se puede reproducir o analizar (sin las no encontradas), en su orden."""
         return [t for t in self.shown if not t.get("missing")]
+
+    def selected_tracks(self):
+        """Las fichas seleccionadas, también las que la búsqueda o los filtros esconden, en el orden del catálogo."""
+        return [t for t in self.tracks if t.get("id") in self.selected]
+
+    def hidden_selected(self):
+        """Cuántas seleccionadas no se ven ahora."""
+        shown = {t.get("id") for t in self.shown}
+        return len(self.selected - shown)
+
+    def toggle_select(self, track_id, on):
+        """Marca o desmarca una ficha. Solo cambia la barra: la casilla ya cambió en pantalla."""
+        with self.lock:
+            (self.selected.add if on else self.selected.discard)(track_id)
+            self._refresh_selection()
+        _upd(self.selection_bar)
+
+    def select_visible(self, e=None):
+        """Añade a la selección todas las que se ven (todas las del filtro, no solo las cargadas)."""
+        with self.lock:
+            self.selected |= {t["id"] for t in self.playable()}
+        self.render()
+
+    def clear_selection(self, e=None):
+        with self.lock:
+            self.selected.clear()
+        self.render()
+
+    def run_bulk(self, kind):
+        tracks = self.selected_tracks()
+        if tracks and kind in self.bulk:
+            self.bulk[kind](tracks)
+
+    def _refresh_selection(self):
+        n = len(self.selected)
+        self.selection_bar.visible = bool(n)
+        self.selected_text.value = i18n.t("library.selected_count", n=n) if n else ""
+        hidden = self.hidden_selected() if n else 0
+        self.hidden_text.value = i18n.t("library.selected_hidden", n=hidden) if hidden else ""
+        self.hidden_text.visible = bool(hidden)
 
     def total(self):
         return sum(1 for t in self.tracks if self.query.show_missing or not t.get("missing"))
@@ -174,7 +239,8 @@ class LibraryList:
             self.list_view.controls = rows + self._more_row()
             self.count_text.value = i18n.t("library.count", shown=len(self.shown), total=self.total())
             self._refresh_toolbar()
-            _upd(self.list_view, self.count_text, self.top)
+            self._refresh_selection()
+            _upd(self.list_view, self.count_text, self.top, self.selection_bar)
 
     def load_more(self, e=None):
         """Añade la siguiente tanda al final (otra lista, nunca `append`)."""
@@ -221,10 +287,15 @@ class LibraryList:
     def _row(self, t):
         theme, missing = self.theme, bool(t.get("missing"))
         if missing:
+            select = ft.Container(width=SELECT_W)
             lead = ft.Container(ft.Icon(ft.Icons.ERROR_OUTLINE, color=theme["danger"]), width=PLAY_W,
                                 tooltip=i18n.t("library.missing_tooltip"))
             menu = ft.Container(width=MENU_W)
         else:
+            select = ft.Container(ft.Checkbox(
+                value=t.get("id") in self.selected, active_color=theme["accent"],
+                tooltip=i18n.t("library.select_tooltip"),
+                on_change=lambda e, tid=t.get("id"): self.toggle_select(tid, bool(e.control.value))), width=SELECT_W)
             lead = self.play_button(t)
             menu = ft.PopupMenuButton(items=self.menu_items(t), icon=ft.Icons.MORE_VERT)
         title = [ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
@@ -250,7 +321,7 @@ class LibraryList:
             cells = [self._cell(values[k], w, theme["text_secondary"] if k in ("folder", "tags") else None)
                      for k, w in self._columns()]
         return ft.Container(
-            content=ft.Row([lead, ft.Column(title, spacing=2, expand=True), *cells, menu],
+            content=ft.Row([select, lead, ft.Column(title, spacing=2, expand=True), *cells, menu],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
             padding=6, bgcolor=theme["card_bg"], border_radius=8, opacity=0.6 if missing else None,
             border=ft.border.all(1, theme["border_color"]), data=t.get("id"))
@@ -301,7 +372,7 @@ class LibraryList:
 
         cells = [plain(short[k], w) if k in UNSORTED else sort_btn(k, short.get(k, labels[k]), w)
                  for k, w in self._columns()]
-        self.header.content = ft.Row([ft.Container(width=PLAY_W), sort_btn("title", labels["title"], expand=True),
+        self.header.content = ft.Row([ft.Container(width=SELECT_W + 8 + PLAY_W), sort_btn("title", labels["title"], expand=True),
                                       *cells, ft.Container(width=MENU_W)], spacing=8)
         self.header.visible = self.layout != "narrow"
 

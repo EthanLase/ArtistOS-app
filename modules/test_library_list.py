@@ -360,7 +360,7 @@ TAGS = [{"id": 10, "name": "directo", "tracks": 0}, {"id": 11, "name": "Calle", 
 
 class ViewTests(unittest.TestCase):
     def make(self, tracks, width=1280, folders=None, kinds=None, tags=None):
-        self.played, self.reset = [], 0
+        self.played, self.reset, self.bulk_calls = [], 0, []
         folders = folders if folders is not None else [
             {"id": 1, "path": "/m/Beats", "missing": False}, {"id": 2, "path": "D:\\Disco\\Directo", "missing": True}]
 
@@ -373,7 +373,9 @@ class ViewTests(unittest.TestCase):
 
         view = lv.LibraryList(fake_flet.Ctl(), Theme(), threading.RLock(),
                               chips=lambda theme, t: [fake_flet.Ctl(kind="chip", label=t["bpm"])],
-                              play_button=play_button, menu_items=lambda t: [], on_reset=on_reset, width=width)
+                              play_button=play_button, menu_items=lambda t: [], on_reset=on_reset, width=width,
+                              bulk={k: (lambda ts, k=k: self.bulk_calls.append((k, titles(ts))))
+                                    for k in ("type", "tags", "tracklist")})
         view.set_data(tracks, folders, KINDS if kinds is None else kinds, TAGS if tags is None else tags)
         view.render()
         return view
@@ -602,6 +604,76 @@ class ViewTests(unittest.TestCase):
         self.assertEqual((view.query.types, view.query.tags), ({ll.NO_TYPE}, set()))
 
 
+    # ---- tarea 13: selección múltiple
+    def check(self, view, title, on=True):
+        row = next(r for r in self.rows(view) if r.data == title)
+        box = row.content.controls[0].content
+        box.value = on
+        box.on_change(types.SimpleNamespace(control=box))
+
+    def test_selection_survives_filters_and_counts_the_hidden_ones(self):
+        """Hecho cuando (tarea 13): con filtros activos se ve cuántas hay seleccionadas, también las ocultas."""
+        view = self.make([track("A", type=1), track("B", type=2), track("C", type=1), track("D")])
+        self.assertFalse(view.selection_bar.visible)
+        self.check(view, "A")
+        self.check(view, "B")
+        self.assertTrue(view.selection_bar.visible)
+        self.assertEqual(view.selected_text.value, "2 seleccionadas")
+        self.assertFalse(view.hidden_text.visible)
+        view.toggle_type(1, True)                                  # B queda oculta, pero sigue seleccionada
+        self.assertEqual(titles(view.shown), ["A", "C"])
+        self.assertEqual(view.selected_text.value, "2 seleccionadas")
+        self.assertEqual(view.hidden_text.value, "(1 oculta por la búsqueda o los filtros)")
+        view.search_field.value = "zzz"
+        view._on_search()
+        self.assertEqual(view.hidden_text.value, "(2 ocultas por la búsqueda o los filtros)")
+        view.run_bulk("tags")                                      # las acciones van a todas, también las ocultas
+        self.assertEqual(self.bulk_calls, [("tags", ["A", "B"])])
+
+    def test_rows_show_their_checkbox_ticked_after_a_repaint(self):
+        view = self.make([track("A"), track("B")])
+        self.check(view, "B")
+        view.sort_by("title")
+        boxes = {r.data: r.content.controls[0].content.value for r in self.rows(view)}
+        self.assertEqual(boxes, {"A": False, "B": True})
+
+    def test_select_the_visible_ones_and_clear(self):
+        view = self.make([track("A", type=1), track("B", type=2), track("C", type=1),
+                          track("D", type=1, missing=True)])
+        view.toggle_type(1, True)
+        view.select_visible()
+        self.assertEqual(view.selected, {"A", "C"})                # la que no se encuentra no se selecciona
+        view.clear_filters()
+        self.assertEqual(view.selected_text.value, "2 seleccionadas")
+        view.run_bulk("type")
+        view.run_bulk("tracklist")
+        self.assertEqual(self.bulk_calls, [("type", ["A", "C"]), ("tracklist", ["A", "C"])])
+        view.clear_selection()
+        self.assertFalse(view.selection_bar.visible)
+        view.run_bulk("type")                                      # sin selección no se abre nada
+        self.assertEqual(len(self.bulk_calls), 2)
+
+    def test_select_visible_takes_the_whole_filter_not_only_the_loaded_batch(self):
+        view = self.make(invented(250, seed=3))
+        view.select_visible()
+        self.assertEqual(len(view.selected), len(view.playable()))
+        self.assertGreater(len(view.selected), 100)
+
+    def test_missing_tracks_have_no_checkbox(self):
+        view = self.make([track("A", missing=True)])
+        view.missing_sw.value = True
+        view._on_missing()
+        self.assertIsNone(self.rows(view)[0].content.controls[0].content)
+
+    def test_a_reload_keeps_the_selection_of_tracks_that_are_still_there(self):
+        view = self.make([track("A"), track("B"), track("C")])
+        for name in ("A", "B", "C"):
+            self.check(view, name)
+        view.set_data([track("A"), track("C", missing=True)], [], KINDS, TAGS)
+        view.render()
+        self.assertEqual(view.selected, {"A"})
+        self.assertEqual(view.selected_text.value, "1 seleccionada")
+
 # ---------------------------------------------------------------- los diálogos de tipos y etiquetas (catálogo real)
 class FakePage(fake_flet.Ctl):
     def __init__(self):
@@ -777,6 +849,55 @@ class LabelDialogTests(unittest.TestCase):
         dd.on_change(types.SimpleNamespace(control=types.SimpleNamespace(value="none")))
         self.assertIsNone(catalog.get_track(self.track_id)["type"])
         self.assertEqual(self.changes, 2)
+
+    def add_tracks(self, *names):
+        music = os.path.dirname(catalog.get_track(self.track_id)["path"])
+        recs = [{"path": os.path.join(music, f"{n}.mp3"), "size": 1, "mtime_ns": 1, "fingerprint": None,
+                 "fp_version": 1, "title": n, "artist": "", "album": "", "genre": "", "bpm": None,
+                 "musical_key": "", "duration": 0.0} for n in names]
+        ids = catalog.save_scanned(self.folder_id, new=recs)["new_ids"]
+        return [self.track] + [{"id": i, "title": n} for i, n in zip(ids, names)]
+
+    def test_the_type_of_several_tracks_at_once(self):
+        tracks = self.add_tracks("dos", "tres")
+        song = catalog.builtin_type_id("own_song")
+        catalog.set_tracks_type([tracks[1]["id"]], song)
+        self.labels.choose_type(tracks)
+        title, controls, ok = self.dialogs[-1]
+        self.assertEqual(title, "Tipo de 3 fichas")
+        self.assertIsNone(controls[0].value)                      # no todas tienen lo mismo: nada marcado
+        self.assertEqual(controls[0].content.controls[0].label, "El de su carpeta (ninguno)")
+        self.assertTrue(ok())                                     # sin elegir nada no cambia nada
+        self.assertEqual(self.changes, 0)
+        beat = catalog.builtin_type_id("beat")
+        self.labels.choose_type(tracks)
+        _t, controls, ok = self.dialogs[-1]
+        controls[0].value = str(beat)
+        ok()
+        self.assertEqual([catalog.get_track(t["id"])["type"] for t in tracks], [beat] * 3)
+
+    def test_tags_of_several_tracks_only_change_what_is_touched(self):
+        tracks = self.add_tracks("dos")
+        both, one, none_ = catalog.add_tag("a"), catalog.add_tag("b"), catalog.add_tag("c")
+        catalog.tag_tracks([t["id"] for t in tracks], both)
+        catalog.tag_tracks([tracks[0]["id"]], one)
+        self.labels.choose_tags(tracks)
+        title, controls, ok = self.dialogs[-1]
+        self.assertEqual(title, "Etiquetas de 2 fichas")
+        boxes = {c.label: c for c in controls[0].controls}
+        self.assertEqual({k: (b.value, b.tristate) for k, b in boxes.items()},
+                         {"a": (True, False), "b": (None, True), "c": (False, False)})
+        boxes["c"].value = True                                   # «b» se queda a medias: no se toca
+        ok()
+        self.assertEqual(catalog.track_tag_ids(), {tracks[0]["id"]: {both, one, none_},
+                                                   tracks[1]["id"]: {both, none_}})
+        self.labels.choose_tags(tracks)
+        _t, controls, ok = self.dialogs[-1]
+        boxes = {c.label: c for c in controls[0].controls}
+        boxes["b"].value = False                                  # ahora sí: se quita a las dos
+        boxes["a"].value = False
+        ok()
+        self.assertEqual(catalog.track_tag_ids(), {tracks[0]["id"]: {none_}, tracks[1]["id"]: {none_}})
 
     def test_a_catalog_from_a_newer_app_is_not_changed(self):
         with mock.patch.object(catalog, "is_read_only", return_value=True):

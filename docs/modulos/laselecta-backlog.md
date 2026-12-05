@@ -370,11 +370,28 @@ biblioteca cargada también pudo crear tracklists.
     argumentos.
   - **Sin comprobar:** Flet real en pantalla (los diálogos, el `RadioGroup`, el desplegable dentro de «Carpetas»
     y las columnas nuevas), los 360 px reales y Android.
+  - **Probada por el autor en PC** (2026-12-05); de esa prueba salieron los filtros en columnas y ordenar por tipo.
+    Fusionada (PR #84).
 
 ### 13. `feat(library): selección múltiple`
 
 - **Qué:** etiquetar, cambiar el tipo y añadir a una tracklist varias fichas.
 - **Hecho cuando:** pruebas de la selección con filtros activos: se ve cuántas hay seleccionadas, también las ocultas.
+- **Implementada el 2026-12-05.** En `library_view.py` (selección y barra) y `library_labels.py` (los diálogos de la 12
+  aceptan varias fichas); `laselecta.py` solo pasa las acciones y coloca la barra encima de la cabecera.
+  - **Casilla en cada fila**, menos en las que no se encuentran. La selección son ids y **no cambia al buscar ni al
+    filtrar**; al recargar el catálogo se quitan las que ya no están.
+  - **Barra** (solo con algo seleccionado): «N seleccionadas», «(M ocultas por la búsqueda o los filtros)», Tipo,
+    Etiquetar, A tracklist, «Seleccionar las que se ven» (todas las del filtro, no solo la tanda cargada) y «Quitar
+    selección».
+  - **Las acciones van a todas las seleccionadas, también a las ocultas** (decisión del autor, 2026-12-05): por eso la
+    barra dice cuántas no se ven.
+  - **Tipo de varias:** si no todas tienen lo mismo, no sale nada marcado y no cambia nada hasta que se elige.
+    **Etiquetas de varias:** casilla de tres estados; una etiqueta que solo tienen algunas sale a medias y no se toca
+    si no se cambia.
+  - Pruebas: 8 nuevas en `test_library_list` (6 de la selección y 2 de los diálogos con varias fichas) y 1 en
+    `test_laselecta_analysis` (la barra con la vista entera y «A tracklist» con las dos fichas).
+  - **Sin comprobar:** Flet real en pantalla (la casilla de tres estados, la barra que salta de línea) y Android.
 
 ### 14. `feat(library): ficha y escritura a petición`
 

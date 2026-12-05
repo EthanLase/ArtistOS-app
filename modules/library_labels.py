@@ -6,7 +6,7 @@ Todo se guarda en el catálogo (`catalog.set_tracks_type`, `tag_tracks`…); nad
 Tras cada cambio se llama a `on_changed()`, con el que LaSelecta recarga la Biblioteca.
 
     labels = LabelDialogs(page, theme, on_changed=load_library)
-    labels.choose_type(ficha)      # desde el menú de la fila
+    labels.choose_type(ficha)      # desde el menú de la fila; o una lista de fichas (selección múltiple)
     labels.choose_tags(ficha)
     labels.manage()                # botón «Tipos y etiquetas»
     labels.folder_type_dropdown(carpeta, tipos)   # en el diálogo «Carpetas»
@@ -67,60 +67,86 @@ class LabelDialogs:
         color = self.theme["text_secondary"] if secondary else self.theme["text_primary"]
         return ft.Text(value, size=size, color=color, **kw)
 
-    # ------------------------------------------------------------ tipo de una ficha
-    def type_choice(self, track_id):
-        """(valor marcado, nombre del tipo de su carpeta) para el diálogo de una ficha."""
-        rec = catalog.get_track(track_id)
-        if rec is None:
-            raise catalog.LabelError("unknown")
-        default = next((f["default_type_id"] for f in catalog.folders() if f["id"] == rec["folder_id"]), None)
-        names = {k["id"]: type_name(k) for k in catalog.types()}
-        if "type" not in rec["manual_fields"]:
-            current = FOLDER
-        else:
-            current = str(rec["type_id"]) if rec["type_id"] is not None else NONE
-        return current, names.get(default)
+    # ------------------------------------------------------------ tipo de una o varias fichas
+    def type_choice(self, track_ids):
+        """(valor marcado, nombre del tipo de su carpeta) para el diálogo de una o varias fichas.
 
-    def choose_type(self, track):
+        Con varias, el valor es None si no todas tienen la misma elección, y el nombre, None si no comparten
+        el tipo de su carpeta."""
+        choices, defaults = set(), set()
+        folder_type = {f["id"]: f["default_type_id"] for f in catalog.folders()}
+        for track_id in track_ids:
+            rec = catalog.get_track(track_id)
+            if rec is None:
+                raise catalog.LabelError("unknown")
+            defaults.add(folder_type.get(rec["folder_id"]))
+            if "type" not in rec["manual_fields"]:
+                choices.add(FOLDER)
+            else:
+                choices.add(str(rec["type_id"]) if rec["type_id"] is not None else NONE)
+        names = {k["id"]: type_name(k) for k in catalog.types()}
+        current = choices.pop() if len(choices) == 1 else None
+        if len(defaults) != 1:
+            return current, None
+        default = defaults.pop()
+        return current, names.get(default) if default is not None else i18n.t("library.type_none_short")
+
+    def choose_type(self, tracks):
+        """El diálogo «Tipo…» de una ficha o de varias (`tracks`: un diccionario o una lista)."""
+        tracks = tracks if isinstance(tracks, list) else [tracks]
+        ids = [t["id"] for t in tracks]
         try:
-            current, folder_type = self.type_choice(track["id"])
+            current, folder_type = self.type_choice(ids)
             kinds = catalog.types()
         except (catalog.LabelError, sqlite3.Error) as ex:
-            _log.warning("No se pudo leer el tipo de %s", track.get("id"), exc_info=True)
+            _log.warning("No se pudo leer el tipo de %s fichas", len(ids), exc_info=True)
             snack(self.page, i18n.t("library.label_failed", error=ex))
             return None
-        options = [ft.Radio(value=FOLDER, label=i18n.t("library.type_from_folder",
-                                                     type=folder_type or i18n.t("library.type_none_short")))]
+        from_folder = i18n.t("library.type_from_folder", type=folder_type) if folder_type is not None \
+            else i18n.t("library.type_from_own_folder")
+        options = [ft.Radio(value=FOLDER, label=from_folder)]
         options += [ft.Radio(value=str(k["id"]), label=type_name(k)) for k in kinds]
         options.append(ft.Radio(value=NONE, label=i18n.t("library.no_type")))
         group = ft.RadioGroup(content=ft.Column(options, spacing=0), value=current)
 
         def ok():
-            value = group.value or FOLDER
-            if value == current:
+            value = group.value
+            if value is None or value == current:
                 return True
             if value == FOLDER:
-                action = lambda: catalog.set_tracks_type([track["id"]], None, follow_folder=True)  # noqa: E731
+                action = lambda: catalog.set_tracks_type(ids, None, follow_folder=True)  # noqa: E731
             else:
                 type_id = None if value == NONE else int(value)
-                action = lambda: catalog.set_tracks_type([track["id"]], type_id)  # noqa: E731
+                action = lambda: catalog.set_tracks_type(ids, type_id)  # noqa: E731
             if not self._save(action):
                 return False
             self._changed()
             return True
 
-        return form_dialog(self.page, self.theme, i18n.t("library.type_title", title=track["title"]), [group],
-                           i18n.t("library.save"), ok)
+        title = i18n.t("library.type_title", title=tracks[0]["title"]) if len(tracks) == 1 \
+            else i18n.t("library.type_title_many", n=len(tracks))
+        return form_dialog(self.page, self.theme, title, [group], i18n.t("library.save"), ok)
 
-    # ------------------------------------------------------------ etiquetas de una ficha
-    def choose_tags(self, track):
+    # ------------------------------------------------------------ etiquetas de una o varias fichas
+    def choose_tags(self, tracks):
+        """El diálogo «Etiquetas…». Con varias fichas, una etiqueta que solo tienen algunas sale a medias
+        (casilla de tres estados) y no se toca si no se cambia."""
+        tracks = tracks if isinstance(tracks, list) else [tracks]
+        ids = [t["id"] for t in tracks]
         try:
-            current = catalog.track_tag_ids().get(track["id"], set())
+            tagged = catalog.track_tag_ids()
             tags = catalog.tags()
         except sqlite3.Error as ex:
             _log.warning("No se pudieron leer las etiquetas", exc_info=True)
             snack(self.page, i18n.t("library.label_failed", error=ex))
             return None
+        many = len(ids) > 1
+
+        def state(tag_id):
+            have = sum(1 for i in ids if tag_id in tagged.get(i, ()))
+            return True if have == len(ids) else (False if have == 0 else None)
+
+        initial = {g["id"]: state(g["id"]) for g in tags}
         boxes = {}                                   # id de etiqueta → casilla
         column = ft.Column([], spacing=0)
         empty = self._text(i18n.t("library.no_tags_yet"), size=12, secondary=True)
@@ -128,12 +154,13 @@ class LabelDialogs:
         def paint(tag_list, checked):
             for g in tag_list:
                 if g["id"] not in boxes:
-                    boxes[g["id"]] = ft.Checkbox(label=g["name"], value=g["id"] in checked,
+                    value = initial.get(g["id"], False) if g["id"] not in checked else True
+                    boxes[g["id"]] = ft.Checkbox(label=g["name"], value=value, tristate=many and value is None,
                                                  active_color=self.theme["accent"])
             column.controls = [boxes[g["id"]] for g in tag_list]      # otra lista, nunca `append`
             empty.visible = not tag_list
 
-        paint(tags, current)
+        paint(tags, set())
         new_in = field(self.theme, i18n.t("library.new_tag_hint"), expand=True)
 
         def add(e=None):
@@ -141,9 +168,9 @@ class LabelDialogs:
             if not self._save(lambda: created.setdefault("id", catalog.add_tag(new_in.value))):
                 return
             boxes.pop(created["id"], None)
-            checked = {gid for gid, b in boxes.items() if b.value} | {created["id"]}
+            initial.setdefault(created["id"], False)
             try:
-                paint(catalog.tags(), checked)
+                paint(catalog.tags(), {created["id"]})
             except sqlite3.Error:
                 _log.warning("No se pudieron releer las etiquetas", exc_info=True)
             new_in.value = ""
@@ -157,11 +184,12 @@ class LabelDialogs:
         adder = ft.Row([new_in, ft.IconButton(ft.Icons.ADD, tooltip=i18n.t("library.add"), on_click=add)])
 
         def ok():
-            changes = [(gid, bool(b.value)) for gid, b in boxes.items() if bool(b.value) != (gid in current)]
+            changes = [(gid, b.value) for gid, b in boxes.items()
+                       if b.value is not None and b.value != initial.get(gid, False)]
 
             def apply():
                 for gid, on in changes:
-                    catalog.tag_tracks([track["id"]], gid, on)
+                    catalog.tag_tracks(ids, gid, bool(on))
 
             if changes and not self._save(apply):
                 return False
@@ -169,8 +197,9 @@ class LabelDialogs:
                 self._changed()
             return True
 
-        return form_dialog(self.page, self.theme, i18n.t("library.tags_title", title=track["title"]),
-                           [column, empty, adder], i18n.t("library.save"), ok)
+        title = i18n.t("library.tags_title", title=tracks[0]["title"]) if len(tracks) == 1 \
+            else i18n.t("library.tags_title_many", n=len(tracks))
+        return form_dialog(self.page, self.theme, title, [column, empty, adder], i18n.t("library.save"), ok)
 
     # ------------------------------------------------------------ «Tipos y etiquetas»
     def manage(self, e=None):
