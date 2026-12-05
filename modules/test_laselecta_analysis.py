@@ -1163,6 +1163,28 @@ class CatalogLibraryTests(LaSelectaCase):
         self.assertEqual(la.catalog.folders()[0]["default_type_id"], beat)
         self.assertTrue(wait(lambda: "Beat" in [getattr(c, "value", None) for c in walk_all(self.list_view)]))
 
+    def test_selecting_several_tracks_and_sending_them_to_a_tracklist(self):
+        """Tarea 13: la barra de selección está encima de la cabecera y «A tracklist» recibe todas."""
+        self.build()
+        bar = self.lib[-3]
+        self.assertFalse(bar.visible)
+        for row in self.list_view.controls:
+            box = row.content.controls[0].content
+            box.value = True
+            box.on_change(types.SimpleNamespace(control=box))
+        self.assertTrue(bar.visible)
+        sent = []
+        with mock.patch.object(la, "form_dialog", side_effect=lambda page, theme, title, controls, ok_text, on_ok,
+                               **kw: sent.append((title, on_ok))):
+            next(c for c in walk_all(bar) if getattr(c, "args", None) and c.args[0] == "A tracklist").on_click(None)
+        title, on_ok = sent[-1]
+        self.assertEqual(title, "Añadir a tracklist")
+        with mock.patch.object(la.tl, "add_tracks", wraps=la.tl.add_tracks) as add:
+            on_ok()
+        self.assertEqual(sorted(t["path"] for t in add.call_args.args[1]), sorted([self.a, self.b]))
+        [playlist] = self.lists()
+        self.assertEqual(len(playlist["tracks"]), 2)                          # ya estaban: no se duplican
+
     def test_removing_a_folder_asks_and_keeps_the_tracklist(self):
         self.build()
         BUTTONS["Carpetas"].on_click(None)

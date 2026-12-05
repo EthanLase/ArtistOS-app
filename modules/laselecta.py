@@ -477,7 +477,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     lib_view = library_view.LibraryList(
         page, theme, lists_lock, chips=lambda th, t: track_chips(th, t),
         play_button=lambda t: library_play_button(t), menu_items=lambda t: library_menu(t),
-        on_reset=lib_buttons.clear, artist_label=artist_label, width=page.width)
+        on_reset=lib_buttons.clear, artist_label=artist_label, width=page.width,
+        bulk={"type": lambda ts: labels.choose_type(ts), "tags": lambda ts: labels.choose_tags(ts),
+              "tracklist": lambda ts: pick_playlist_dialog(ts)})
     list_view = lib_view.list_view
     labels = library_labels.LabelDialogs(page, theme, on_changed=lambda: load_library())
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
@@ -1252,7 +1254,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                         bgcolor=theme["neutral_btn"], tooltip=i18n.t("catalog.import_tooltip"))],
                    spacing=8, run_spacing=6, wrap=True),
             lib_view.top, lib_folder_text, count_text,
-            analysis_text, analysis_bar, access_text, scan_text, scan_bar, lib_view.header, list_view,
+            analysis_text, analysis_bar, access_text, scan_text, scan_bar, lib_view.selection_bar, lib_view.header,
+            list_view,
         ], spacing=8), padding=15, expand=True)
 
     tracklist_tab = ft.Container(
