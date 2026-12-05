@@ -134,6 +134,9 @@ class LiveListTests(unittest.TestCase):
         self.search = find(self.library_tab, ft.TextField)
         find(self.library_tab, ft.ElevatedButton, lambda b: b.text == "Refrescar").on_click(None)
         wait_for(lambda: len(self.library.controls) == TRACKS, "la biblioteca no se llegó a pintar")
+        # Al final del escaneo también se repintan las tracklists (sync_tracklist_views): si una prueba coge una
+        # fila antes, puede quedarse con una que ya no está en pantalla. Visto en el CI de Windows (PR #82).
+        wait_for(lambda: not laselecta.library_scan.is_running(), "el escaneo no terminó")
         time.sleep(0.05)
         self.page.update()
 
