@@ -534,9 +534,6 @@ class ViewTests(unittest.TestCase):
         self.assertLessEqual(view.search_field.width, 360 - 2 * 15)       # cabe con el margen de la pestaña
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     # ---- tarea 12: tipos y etiquetas
     def test_type_and_tags_columns_on_a_pc(self):
         view = self.make([track("A", type=1, tags={10, 11}), track("B", type=2), track("C")])
@@ -545,8 +542,9 @@ if __name__ == "__main__":
         self.assertIn("Calle, directo", texts(rows[0]))
         self.assertIn("Mis temas", texts(rows[1]))
         self.assertIn("—", texts(rows[2]))
-        self.assertIn("Tipo", texts(view.header))
-        self.assertIn("Etiquetas", texts(view.header))
+        buttons = [c.args[0] for c in walk(view.header) if c.args and isinstance(c.args[0], str)]
+        self.assertIn("Tipo", buttons)                              # la columna Tipo ordena
+        self.assertIn("Etiquetas", texts(view.header))              # la de etiquetas, no
 
     def test_medium_width_keeps_the_type_but_drops_the_tags(self):
         view = self.make([track("A", type=1, tags={10})], width=700)
@@ -575,8 +573,25 @@ if __name__ == "__main__":
 
     def test_without_tags_the_tag_filter_is_hidden(self):
         view = self.make([track("A")], tags=[])
-        self.assertFalse(view.tag_boxes.visible)
-        self.assertFalse(view.tags_title.visible)
+        self.assertFalse(view.filter_groups[1].visible)
+
+    def test_filters_side_by_side_on_a_pc_and_stacked_on_a_phone(self):
+        view = self.make([track("A")])
+        self.assertEqual(type(view.filter_box.content).__name__, "Row")
+        self.assertIn(view.type_boxes, view.filter_groups[0].controls)
+        self.assertIn(view.folder_boxes, view.filter_groups[2].controls)
+        self.assertTrue(all(g.expand for g in view.filter_groups))
+        view.set_width(360)
+        self.assertEqual(type(view.filter_box.content).__name__, "Column")
+        self.assertFalse(any(g.expand for g in view.filter_groups))
+
+    def test_sorting_by_type_uses_its_name_and_leaves_the_untyped_last(self):
+        view = self.make([track("A", type=5), track("B"), track("C", type=1), track("D", type=2)])
+        view.sort_by("type")
+        self.assertEqual(titles(view.shown), ["A", "C", "D", "B"])       # Acapellas, Beat, Mis temas; sin tipo
+        view.sort_by("type")
+        self.assertEqual(titles(view.shown), ["D", "C", "A", "B"])       # al revés, y sin tipo sigue al final
+        self.assertEqual(view.sort_dd.value, "type")
 
     def test_a_deleted_type_or_tag_stops_filtering(self):
         view = self.make([track("A", type=5, tags={10}), track("B")])
@@ -771,3 +786,7 @@ class LabelDialogTests(unittest.TestCase):
             self.assertFalse(ok())
         self.assertEqual(self.snacks, ["El catálogo es de una versión más nueva de la app: no se puede cambiar."])
         self.assertEqual(self.changes, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

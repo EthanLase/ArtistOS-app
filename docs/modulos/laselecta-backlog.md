@@ -360,9 +360,11 @@ biblioteca cargada también pudo crear tracklists.
     terminar.
   - **«Carpetas»:** un desplegable con el tipo por defecto de cada carpeta.
   - **Lista:** columna Tipo en PC y con la ventana media, y Etiquetas solo en PC; en el móvil, tipo y etiquetas
-    debajo del título. Filtros por tipo (con «Sin tipo») y por etiqueta encima de los de carpeta; el de etiquetas
-    no sale si no hay ninguna. Un tipo o una etiqueta borrados dejan de filtrar.
-  - Pruebas: 15 nuevas en `test_library_list` (6 de la lista y 9 de los diálogos, con el catálogo real en una
+    debajo del título. Filtros por tipo (con «Sin tipo»), etiqueta y carpeta **en columnas, una al lado de la otra**
+    en PC (pedido por el autor al probarlo, 2026-12-05) y una debajo de otra en el móvil; el de etiquetas no sale si
+    no hay ninguna. Un tipo o una etiqueta borrados dejan de filtrar.
+  - **Ordenar por tipo** (también pedido al probarlo): por el nombre que se ve; sin tipo, al final.
+  - Pruebas: 17 nuevas en `test_library_list` (8 de la lista y 9 de los diálogos, con el catálogo real en una
     carpeta temporal) y 1 en `test_laselecta_analysis` (menú, botón y desplegable de «Carpetas» con la vista
     entera). Los diálogos y la lista se construyeron también con el Flet real (sin dibujar) para comprobar los
     argumentos.

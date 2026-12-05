@@ -67,6 +67,7 @@ ES = {
     "library.count": "{shown} / {total} pistas",
     "library.sort_title": "Título",
     "library.sort_artist": "Artista",
+    "library.sort_type": "Tipo",
     "library.sort_bpm": "BPM",
     "library.sort_key": "Tonalidad (Camelot)",
     "library.sort_duration": "Duración",

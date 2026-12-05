@@ -27,7 +27,7 @@ COLUMNS = (                                  # (clave, ancho) de las columnas fi
     ("type", 110), ("bpm", 52), ("key", 92), ("duration", 56), ("genre", 120), ("tags", 140), ("folder", 150),
 )
 WIDE_ONLY = ("genre", "tags", "folder")     # en «medium» no caben
-UNSORTED = ("type", "tags")                 # columnas sin orden: su cabecera es solo un texto
+UNSORTED = ("tags",)                        # columnas sin orden: su cabecera es solo un texto
 LOAD_MORE_MARGIN = 400                       # px antes del final a los que se pide la siguiente tanda
 
 
@@ -42,6 +42,7 @@ def _upd(*controls):
 def sort_labels():
     return {
         "title": i18n.t("library.sort_title"), "artist": i18n.t("library.sort_artist"),
+        "type": i18n.t("library.sort_type"),
         "bpm": i18n.t("library.sort_bpm"), "key": i18n.t("library.sort_key"),
         "duration": i18n.t("library.sort_duration"), "genre": i18n.t("library.sort_genre"),
         "album": i18n.t("library.sort_album"), "added": i18n.t("library.sort_added"),
@@ -92,11 +93,21 @@ class LibraryList:
                               spacing=8, run_spacing=6, wrap=True,
                               vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
-        self.folder_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
-        self.type_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
-        self.tag_boxes = ft.Row([], wrap=True, spacing=8, run_spacing=4)
-        self.tags_title = ft.Text(i18n.t("library.filter_tags"), size=12, weight=ft.FontWeight.BOLD,
-                                  color=theme["text_secondary"])
+        self.folder_boxes = ft.Column([], spacing=0)
+        self.type_boxes = ft.Column([], spacing=0)
+        self.tag_boxes = ft.Column([], spacing=0)
+
+        def title(key_text):
+            return ft.Text(key_text, size=12, weight=ft.FontWeight.BOLD, color=theme["text_secondary"])
+
+        self.tags_title = title(i18n.t("library.filter_tags"))
+        # Tipo, etiquetas y carpetas: una columna al lado de la otra en PC; una debajo de otra en el móvil.
+        self.filter_groups = [
+            ft.Column([title(i18n.t("library.filter_types")), self.type_boxes], spacing=4),
+            ft.Column([self.tags_title, self.tag_boxes], spacing=4),
+            ft.Column([title(i18n.t("library.filter_folders")), self.folder_boxes], spacing=4),
+        ]
+        self.filter_box = ft.Container()
         self.unanalyzed_sw = ft.Switch(label=i18n.t("library.only_unanalyzed"), value=False,
                                        active_color=theme["accent"], on_change=self._on_unanalyzed)
         self.missing_sw = ft.Switch(label=i18n.t("library.show_missing", n=0), value=False,
@@ -105,14 +116,7 @@ class LibraryList:
                                        on_click=self.clear_filters)
         self.panel = ft.Container(
             content=ft.Column([
-                ft.Text(i18n.t("library.filter_types"), size=12, weight=ft.FontWeight.BOLD,
-                        color=theme["text_secondary"]),
-                self.type_boxes,
-                self.tags_title,
-                self.tag_boxes,
-                ft.Text(i18n.t("library.filter_folders"), size=12, weight=ft.FontWeight.BOLD,
-                        color=theme["text_secondary"]),
-                self.folder_boxes,
+                self.filter_box,
                 ft.Row([self.unanalyzed_sw, self.missing_sw], wrap=True, spacing=16, run_spacing=4),
                 self.clear_btn,
             ], spacing=6),
@@ -159,7 +163,8 @@ class LibraryList:
     def render(self):
         """Recalcula lo que se ve y pinta la primera tanda (sustituyendo la lista entera)."""
         with self.lock:
-            self.shown = ll.apply(self.tracks, self.query, self.index, self.folder_names)
+            self.shown = ll.apply(self.tracks, self.query, self.index, self.folder_names,
+                                  type_names=self.type_names)
             self.on_reset()
             first = ll.next_batch(self.shown, 0)
             self.loaded = len(first)
@@ -388,7 +393,14 @@ class LibraryList:
             box(g["name"], g["id"] in self.query.tags,
                 lambda e, gid=g["id"]: self.toggle_tag(gid, bool(e.control.value)))
             for g in self.tags]
-        self.tags_title.visible = self.tag_boxes.visible = bool(self.tags)
+        self.filter_groups[1].visible = bool(self.tags)
+        for group in self.filter_groups:
+            group.expand = self.layout != "narrow"
+        if self.layout == "narrow":
+            self.filter_box.content = ft.Column(self.filter_groups, spacing=8)
+        else:
+            self.filter_box.content = ft.Row(self.filter_groups, spacing=24,
+                                             vertical_alignment=ft.CrossAxisAlignment.START)
         self.folder_boxes.controls = [
             ft.Checkbox(label=self._folder_label({"folder_id": f["id"]})
                         + (" " + i18n.t("library.folder_missing") if f.get("missing") else ""),
