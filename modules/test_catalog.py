@@ -186,13 +186,36 @@ class SchemaTests(CatalogCase):
         conn.commit()
         conn.close()
         conn = catalog.connection()
-        self.assertEqual(catalog._version(conn), 3)
+        self.assertEqual(catalog._version(conn), catalog.SCHEMA_VERSION)
         self.assertEqual(len(catalog.tracks()), 2)
         self.assertEqual(catalog.playlists(), [])
         self.assertIsNone(catalog.legacy_import_done())
         backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v2.db")
         self.assertEqual(version_of(backup), 2)
         self.assertEqual(tables_of(backup), ["folders", "meta", "tracks"])
+
+    def test_a_version_3_catalog_gets_types_and_tags_keeping_everything(self):
+        """El catálogo de la tarea 10 (versión 3) pasa a la 4 con copia previa: tipos iniciales, ninguna
+        ficha con tipo ni etiquetas, y las tracklists intactas."""
+        conn = sqlite3.connect(catalog.path())
+        for create in (catalog._create_v1, catalog._create_v2, catalog._create_v3):
+            create(conn)
+        _add_folder_and_tracks(conn)
+        _add_playlist(conn)
+        conn.execute("PRAGMA user_version = 3")
+        conn.commit()
+        conn.close()
+        conn = catalog.connection()
+        self.assertEqual(catalog._version(conn), 4)
+        self.assertEqual([(t["builtin"], t["name"]) for t in catalog.types()],
+                         [(b, "") for b in catalog.BUILTIN_TYPES])
+        self.assertEqual(catalog.tags(), [])
+        self.assertEqual([t["type"] for t in catalog.tracks()], [None, None])
+        self.assertEqual([f["default_type_id"] for f in catalog.folders()], [None])
+        self.assertEqual(len(catalog.playlist_entries("pl_1")), 1)
+        backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v3.db")
+        self.assertEqual(version_of(backup), 3)
+        self.assertNotIn("types", tables_of(backup))
 
     def test_removing_a_folder_keeps_the_tracklist_entries_without_their_track(self):
         conn = catalog.connection()
@@ -369,9 +392,9 @@ def live_dump():
     return out
 
 
-def _add_tags(conn):
+def _add_extra(conn):
     """Una tabla más, como las que irán añadiendo las tareas siguientes."""
-    conn.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, weight REAL, raw BLOB)")
+    conn.execute("CREATE TABLE extra (id INTEGER PRIMARY KEY, name TEXT NOT NULL, weight REAL, raw BLOB)")
 
 
 def _add_folder_and_tracks(conn):
@@ -479,22 +502,22 @@ class RoundTripTests(TransferCase):
     def test_every_table_travels_with_every_kind_of_value(self):
         """La regla de la tarea 7: toda tabla nueva entra en la exportación sin tocar nada."""
         migrations = dict(catalog._MIGRATIONS)
-        migrations[catalog.SCHEMA_VERSION] = _add_tags
+        migrations[catalog.SCHEMA_VERSION] = _add_extra
         with mock.patch.multiple(catalog, SCHEMA_VERSION=catalog.SCHEMA_VERSION + 1, _MIGRATIONS=migrations):
             catalog.close_all()
             conn = catalog.connection()
-            conn.executemany("INSERT INTO tags (name, weight, raw) VALUES (?, ?, ?)",
+            conn.executemany("INSERT INTO extra (name, weight, raw) VALUES (?, ?, ?)",
                              [("trap", 0.5, b"\x00\xff"), ("boom bap", None, None), ("lo-fi «ñ»", -1e300, b"")])
             _add_folder_and_tracks(conn)
             _add_playlist(conn)
             exported = dump(self.export())
-            conn.execute("DELETE FROM tags")
+            conn.execute("DELETE FROM extra")
             conn.execute("DELETE FROM folders")
             conn.execute("DELETE FROM playlists")
             conn.execute("DELETE FROM legacy_analysis")
             catalog.import_from(self.file("copia.db"))
             self.assertEqual(live_dump(), exported)
-            self.assertEqual(len(exported["tags"][1]), 3)
+            self.assertEqual(len(exported["extra"][1]), 3)
             self.assertEqual((len(exported["folders"][1]), len(exported["tracks"][1])), (1, 2))
             self.assertEqual((len(exported["playlists"][1]), len(exported["playlist_entries"][1]),
                               len(exported["legacy_analysis"][1])), (1, 1, 1))
@@ -688,3 +711,214 @@ class OtherVersionTests(TransferCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------------ tipos y etiquetas (tarea 12)
+
+def _rec(path, title="", genre="", fingerprint=None):
+    return {"path": path, "size": 100, "mtime_ns": 1, "fingerprint": fingerprint, "fp_version": 1,
+            "title": title, "artist": "", "album": "", "genre": genre, "bpm": None, "musical_key": "",
+            "duration": 0.0}
+
+
+class LabelCase(CatalogCase):
+    def setUp(self):
+        super().setUp()
+        self.music = tempfile.mkdtemp(dir=TMP)
+        self.folder = catalog.add_folder(self.music)["id"]
+        res = catalog.save_scanned(self.folder, new=[_rec(os.path.join(self.music, f"{n}.mp3"), title=n)
+                                                     for n in ("uno", "dos", "tres")])
+        self.ids = dict(zip(("uno", "dos", "tres"), res["new_ids"]))
+        self.beat = catalog.builtin_type_id("beat")
+        self.song = catalog.builtin_type_id("own_song")
+
+    def type_of(self, name):
+        return catalog.get_track(self.ids[name])["type"]
+
+    def rescan(self):
+        """Un reescaneo en el que los archivos han cambiado (otra fecha y otro género)."""
+        changed = [(self.ids[n], dict(_rec(os.path.join(self.music, f"{n}.mp3"), title=n, genre="trap"),
+                                      mtime_ns=2)) for n in self.ids]
+        return catalog.save_scanned(self.folder, changed=changed)
+
+
+class TypeTests(LabelCase):
+    def test_the_initial_types_are_there_in_order(self):
+        self.assertEqual([t["builtin"] for t in catalog.types()], list(catalog.BUILTIN_TYPES))
+        self.assertTrue(all(t["tracks"] == 0 for t in catalog.types()))
+
+    def test_renaming_an_initial_type_keeps_how_the_app_recognizes_it(self):
+        catalog.rename_type(self.beat, "Instrumentales")
+        self.assertEqual(catalog.builtin_type_id("beat"), self.beat)
+        [beat] = [t for t in catalog.types() if t["id"] == self.beat]
+        self.assertEqual((beat["builtin"], beat["name"]), ("beat", "Instrumentales"))
+        catalog.set_tracks_type([self.ids["uno"]], self.beat)
+        self.assertEqual(self.type_of("uno"), catalog.builtin_type_id("beat"))
+
+    def test_an_initial_type_goes_back_to_its_name_with_an_empty_one(self):
+        catalog.rename_type(self.beat, "Instrumentales")
+        catalog.rename_type(self.beat, "  ")
+        self.assertEqual(catalog.types()[0]["name"], "")
+
+    def test_a_custom_type_needs_a_name_and_a_new_one(self):
+        own = catalog.add_type("  Acapellas  ")
+        self.assertEqual(catalog.types()[-1], {"id": own, "builtin": None, "name": "Acapellas", "position": 4,
+                                                "tracks": 0})
+        for bad, reason in (("", "empty"), ("ACAPELLAS", "duplicate"), ("acápellas", "duplicate")):
+            with self.subTest(bad=bad), self.assertRaises(catalog.LabelError) as cm:
+                catalog.add_type(bad)
+            self.assertEqual(cm.exception.reason, reason)
+        with self.assertRaises(catalog.LabelError) as cm:
+            catalog.rename_type(own, "")
+        self.assertEqual(cm.exception.reason, "empty")
+        catalog.rename_type(own, "acapellas")             # el mismo, con otras mayúsculas: vale
+        catalog.rename_type(self.beat, "Bases")
+        with self.assertRaises(catalog.LabelError) as cm:
+            catalog.rename_type(own, "bases")
+        self.assertEqual(cm.exception.reason, "duplicate")
+
+    def test_a_folder_type_reaches_its_tracks_unless_chosen_by_hand(self):
+        catalog.set_tracks_type([self.ids["uno"]], self.song)
+        catalog.set_folder_type(self.folder, self.beat)
+        self.assertEqual([self.type_of(n) for n in ("uno", "dos", "tres")], [self.song, self.beat, self.beat])
+        self.assertEqual(catalog.folders()[0]["default_type_id"], self.beat)
+        counts = {t["id"]: t["tracks"] for t in catalog.types()}
+        self.assertEqual((counts[self.beat], counts[self.song]), (2, 1))
+        catalog.set_folder_type(self.folder, None)
+        self.assertEqual([self.type_of(n) for n in ("uno", "dos", "tres")], [self.song, None, None])
+
+    def test_without_type_on_purpose_and_back_to_the_folder_type(self):
+        catalog.set_folder_type(self.folder, self.beat)
+        catalog.set_tracks_type([self.ids["uno"]], None)
+        self.assertIsNone(self.type_of("uno"))
+        self.assertIn("type", catalog.get_track(self.ids["uno"])["manual_fields"])
+        catalog.set_tracks_type([self.ids["uno"]], None, follow_folder=True)
+        self.assertEqual(self.type_of("uno"), self.beat)
+        self.assertNotIn("type", catalog.get_track(self.ids["uno"])["manual_fields"])
+
+    def test_a_rescan_does_not_undo_types_chosen_by_hand(self):
+        catalog.set_folder_type(self.folder, self.beat)
+        catalog.set_tracks_type([self.ids["uno"]], self.song)
+        catalog.set_tracks_type([self.ids["dos"]], None)
+        self.assertEqual(self.rescan()["updated"], 3)
+        self.assertEqual([self.type_of(n) for n in ("uno", "dos", "tres")], [self.song, None, self.beat])
+        self.assertEqual(catalog.get_track(self.ids["tres"])["genre"], "trap")
+
+    def test_deleting_a_type_in_use(self):
+        """Comportamiento definido: las fichas que lo tenían a mano vuelven al tipo de su carpeta; las carpetas
+        que lo tenían por defecto se quedan sin, y sus fichas también."""
+        own = catalog.add_type("Acapellas")
+        other = tempfile.mkdtemp(dir=TMP)
+        other_id = catalog.add_folder(other)["id"]
+        catalog.save_scanned(other_id, new=[_rec(os.path.join(other, "cuatro.mp3"))])
+        catalog.set_folder_type(self.folder, self.beat)
+        catalog.set_folder_type(other_id, own)
+        catalog.set_tracks_type([self.ids["uno"]], own)
+        self.assertEqual(catalog.type_usage(own), {"tracks": 2, "folders": 1})
+        self.assertEqual(catalog.delete_type(own), {"tracks": 2, "folders": 1})
+        self.assertEqual(self.type_of("uno"), self.beat)
+        self.assertNotIn("type", catalog.get_track(self.ids["uno"])["manual_fields"])
+        self.assertIsNone(catalog.tracks(other_id)[0]["type"])
+        self.assertEqual([f["default_type_id"] for f in catalog.folders() if f["id"] == other_id], [None])
+        self.assertNotIn(own, [t["id"] for t in catalog.types()])
+
+    def test_initial_types_cannot_be_deleted_and_unknown_ones_fail(self):
+        for type_id, reason in ((self.beat, "builtin"), (999, "unknown")):
+            with self.subTest(reason=reason), self.assertRaises(catalog.LabelError) as cm:
+                catalog.delete_type(type_id)
+            self.assertEqual(cm.exception.reason, reason)
+        for call in (lambda: catalog.set_tracks_type([self.ids["uno"]], 999),
+                     lambda: catalog.set_folder_type(self.folder, 999),
+                     lambda: catalog.set_folder_type(999, self.beat),
+                     lambda: catalog.rename_type(999, "x")):
+            with self.assertRaises(catalog.LabelError):
+                call()
+        self.assertEqual(len(catalog.types()), 4)
+
+    def test_absorbing_a_folder_keeps_its_default_type_on_its_tracks(self):
+        catalog.set_folder_type(self.folder, self.beat)
+        catalog.set_tracks_type([self.ids["uno"]], self.song)
+        parent = os.path.dirname(self.music)
+        catalog.add_folder(parent)
+        self.assertEqual([self.type_of(n) for n in ("uno", "dos", "tres")], [self.song, self.beat, self.beat])
+
+    def test_a_relocated_track_keeps_its_type_and_tags(self):
+        tag = catalog.add_tag("directo")
+        catalog.set_tracks_type([self.ids["uno"]], self.song)
+        catalog.tag_tracks([self.ids["uno"]], tag)
+        catalog.finish_folder_scan(self.folder, {catalog.path_key(os.path.join(self.music, n + ".mp3"))
+                                                 for n in ("dos", "tres")})
+        moved = catalog.save_scanned(self.folder, new=[_rec(os.path.join(self.music, "uno (1).mp3"))])["new_ids"][0]
+        catalog.relink(self.ids["uno"], moved)
+        track = catalog.get_track(self.ids["uno"])
+        self.assertTrue(track["path"].endswith("uno (1).mp3"))
+        self.assertEqual(track["type"], self.song)
+        self.assertEqual(catalog.track_tag_ids(), {self.ids["uno"]: {tag}})
+
+    def test_a_manual_type_counts_as_lost_when_removing_the_folder(self):
+        catalog.set_tracks_type([self.ids["uno"]], self.song)
+        catalog.tag_tracks([self.ids["dos"]], catalog.add_tag("x"))
+        self.assertEqual(catalog.removal_impact(self.folder), {"tracks": 3, "manual": 2})
+
+
+class TagTests(LabelCase):
+    def test_tags_are_unique_without_case_or_accents(self):
+        first = catalog.add_tag("  Directo  ")
+        self.assertEqual(catalog.add_tag("DIRÉCTO"), first)
+        self.assertEqual(catalog.tags(), [{"id": first, "name": "Directo", "tracks": 0}])
+        with self.assertRaises(catalog.LabelError) as cm:
+            catalog.add_tag(" ")
+        self.assertEqual(cm.exception.reason, "empty")
+        self.assertNotEqual(catalog.add_tag("año"), catalog.add_tag("ano"))    # la ñ cuenta
+
+    def test_tagging_and_untagging_several_tracks(self):
+        tag = catalog.add_tag("directo")
+        both = [self.ids["uno"], self.ids["dos"]]
+        self.assertEqual(catalog.tag_tracks(both, tag), 2)
+        self.assertEqual(catalog.tag_tracks(both, tag), 0)          # ya la tenían
+        self.assertEqual(catalog.tags()[0]["tracks"], 2)
+        self.assertEqual(catalog.tag_tracks([self.ids["uno"], "no-existe"], tag, on=False), 1)
+        self.assertEqual(catalog.track_tag_ids(), {self.ids["dos"]: {tag}})
+        with self.assertRaises(catalog.LabelError):
+            catalog.tag_tracks(both, 999)
+
+    def test_renaming_a_tag(self):
+        a, b = catalog.add_tag("calle"), catalog.add_tag("noche")
+        catalog.rename_tag(a, "Calle")
+        with self.assertRaises(catalog.LabelError) as cm:
+            catalog.rename_tag(a, "NOCHE")
+        self.assertEqual(cm.exception.reason, "duplicate")
+        self.assertEqual([t["name"] for t in catalog.tags()], ["Calle", "noche"])
+        with self.assertRaises(catalog.LabelError):
+            catalog.rename_tag(999, "otra")
+        self.assertEqual(b, catalog.add_tag("Noche"))
+
+    def test_deleting_a_tag_in_use_takes_it_off_its_tracks(self):
+        tag, keep = catalog.add_tag("directo"), catalog.add_tag("calle")
+        catalog.tag_tracks(list(self.ids.values()), tag)
+        catalog.tag_tracks([self.ids["uno"]], keep)
+        self.assertEqual(catalog.delete_tag(tag), 3)
+        self.assertEqual(catalog.track_tag_ids(), {self.ids["uno"]: {keep}})
+        with self.assertRaises(catalog.LabelError):
+            catalog.delete_tag(tag)
+
+    def test_a_rescan_keeps_tags(self):
+        tag = catalog.add_tag("directo")
+        catalog.tag_tracks([self.ids["uno"]], tag)
+        self.rescan()
+        self.assertEqual(catalog.track_tag_ids(), {self.ids["uno"]: {tag}})
+
+    def test_removing_a_folder_removes_the_tags_of_its_tracks_but_not_the_tags(self):
+        tag = catalog.add_tag("directo")
+        catalog.tag_tracks([self.ids["uno"]], tag)
+        catalog.remove_folder(self.folder)
+        self.assertEqual(catalog.track_tag_ids(), {})
+        self.assertEqual(catalog.tags(), [{"id": tag, "name": "directo", "tracks": 0}])
+
+    def test_a_catalog_from_a_newer_app_cannot_be_labelled(self):
+        with mock.patch.object(catalog, "is_read_only", return_value=True):
+            for call in (lambda: catalog.add_tag("x"), lambda: catalog.add_type("x"),
+                         lambda: catalog.set_tracks_type([self.ids["uno"]], self.beat)):
+                with self.assertRaises(catalog.LabelError) as cm:
+                    call()
+                self.assertEqual(cm.exception.reason, "read_only")

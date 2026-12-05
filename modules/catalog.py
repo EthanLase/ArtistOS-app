@@ -44,7 +44,7 @@ BACKUP_DIR_NAME = "catalog_backups"
 AUX_SUFFIXES = ("-wal", "-shm", "-journal")
 BUSY_TIMEOUT = 10
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _create_v1(conn):
@@ -136,7 +136,49 @@ def _create_v3(conn):
         duration REAL NOT NULL DEFAULT 0)""")
 
 
-_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3}
+# Los tipos iniciales (ADR 0013), por su marca interna. La marca no cambia al renombrarlos: es como la app sabe
+# cuál es «Beat» aunque el usuario lo haya llamado de otra manera.
+BUILTIN_TYPES = ("beat", "own_song", "dj_music", "sample")
+
+
+def _create_v4(conn):
+    """Versión 4 (tarea 12): tipos y etiquetas.
+
+    - `types.builtin` es la marca de un tipo inicial (`BUILTIN_TYPES`) o NULL en los que crea el usuario.
+      `name` vacío en un tipo inicial = su nombre de siempre, traducido por la interfaz; renombrarlo solo
+      cambia `name`.
+    - `tracks.type_id` solo cuenta si el usuario eligió el tipo a mano (`"type"` en `manual_fields`; NULL
+      ahí es «sin tipo» a propósito). Si no, la ficha tiene el tipo por defecto de su carpeta
+      (`folders.default_type_id`). Así un reescaneo no puede deshacer lo elegido a mano.
+    - `tags.name_key` es el nombre normalizado (sin mayúsculas ni tildes): no puede haber dos etiquetas
+      que solo se diferencien en eso.
+    """
+    conn.execute("""CREATE TABLE types (
+        id INTEGER PRIMARY KEY,
+        builtin TEXT UNIQUE,
+        name TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL,
+        added_at TEXT NOT NULL,
+        changed_at TEXT NOT NULL)""")
+    conn.executemany(
+        "INSERT INTO types (builtin, position, added_at, changed_at) "
+        "VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+        [(b, i) for i, b in enumerate(BUILTIN_TYPES)])
+    conn.execute("ALTER TABLE tracks ADD COLUMN type_id INTEGER REFERENCES types(id) ON DELETE SET NULL")
+    conn.execute("ALTER TABLE folders ADD COLUMN default_type_id INTEGER REFERENCES types(id) ON DELETE SET NULL")
+    conn.execute("""CREATE TABLE tags (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE,
+        added_at TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE track_tags (
+        track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (track_id, tag_id))""")
+    conn.execute("CREATE INDEX track_tags_tag ON track_tags (tag_id)")
+
+
+_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3, 3: _create_v4}
 
 _lock = threading.Lock()
 _local = threading.local()
@@ -596,10 +638,11 @@ def _writable():
 
 
 def folders():
-    """Las carpetas del catálogo: [{id, path, missing, added_at, scanned_at}], por ruta."""
+    """Las carpetas del catálogo: [{id, path, missing, added_at, scanned_at, default_type_id}], por ruta."""
     rows = connection().execute(
-        "SELECT id, path, missing, added_at, scanned_at FROM folders ORDER BY path_key").fetchall()
-    return [{"id": r[0], "path": r[1], "missing": bool(r[2]), "added_at": r[3], "scanned_at": r[4]} for r in rows]
+        "SELECT id, path, missing, added_at, scanned_at, default_type_id FROM folders ORDER BY path_key").fetchall()
+    return [{"id": r[0], "path": r[1], "missing": bool(r[2]), "added_at": r[3], "scanned_at": r[4],
+             "default_type_id": r[5]} for r in rows]
 
 
 def add_folder(folder):
@@ -625,6 +668,7 @@ def add_folder(folder):
                               (shown, key, _now())).lastrowid
         children = [(i, p) for i, p, k in rows if _inside(k, key)]
         for child_id, _path in children:
+            _fix_folder_type(conn, child_id)
             conn.execute("UPDATE tracks SET folder_id = ? WHERE folder_id = ?", (new_id, child_id))
             conn.execute("DELETE FROM folders WHERE id = ?", (child_id,))
     absorbed = sorted(p for _i, p in children)
@@ -633,9 +677,11 @@ def add_folder(folder):
 
 
 def removal_impact(folder_id):
-    """Lo que se pierde al quitar una carpeta: {tracks: fichas, manual: fichas con datos escritos a mano}."""
+    """Lo que se pierde al quitar una carpeta: {tracks: fichas, manual: fichas con datos escritos a mano,
+    también un tipo elegido o etiquetas}."""
     row = connection().execute(
-        "SELECT count(*), coalesce(sum(manual_fields != '[]'), 0) FROM tracks WHERE folder_id = ?",
+        "SELECT count(*), coalesce(sum(manual_fields != '[]' "
+        "OR EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = tracks.id)), 0) FROM tracks WHERE folder_id = ?",
         (folder_id,)).fetchone()
     return {"tracks": row[0], "manual": row[1]}
 
@@ -655,28 +701,32 @@ def remove_folder(folder_id):
 
 
 _TRACK_COLUMNS = ("id", "folder_id", "path", "size", "mtime_ns", "fingerprint", "fp_version") + TAG_FIELDS + (
-    "manual_fields", "missing", "added_at", "changed_at")
+    "manual_fields", "missing", "added_at", "changed_at", "type_id")
+# Lo que se lee de una ficha `t`: sus columnas y, al final, el tipo por defecto de su carpeta.
+_TRACK_SELECT = ", ".join(f"t.{c}" for c in _TRACK_COLUMNS) + \
+    ", (SELECT f.default_type_id FROM folders f WHERE f.id = t.folder_id)"
 
 
 def _track(row):
+    """Una ficha como diccionario. `type` es su tipo de verdad: el elegido a mano o el de su carpeta."""
     track = dict(zip(_TRACK_COLUMNS, row))
     track["manual_fields"] = json.loads(track["manual_fields"])
     track["missing"] = bool(track["missing"])
+    track["type"] = track["type_id"] if "type" in track["manual_fields"] else row[len(_TRACK_COLUMNS)]
     return track
 
 
 def tracks(folder_id=None):
     """Las fichas (todas o las de una carpeta), como diccionarios, por ruta."""
-    sql = f"SELECT {', '.join(_TRACK_COLUMNS)} FROM tracks"
+    sql = f"SELECT {_TRACK_SELECT} FROM tracks t"
     args = ()
     if folder_id is not None:
-        sql, args = sql + " WHERE folder_id = ?", (folder_id,)
-    return [_track(r) for r in connection().execute(sql + " ORDER BY path_key", args)]
+        sql, args = sql + " WHERE t.folder_id = ?", (folder_id,)
+    return [_track(r) for r in connection().execute(sql + " ORDER BY t.path_key", args)]
 
 
 def get_track(track_id):
-    row = connection().execute(f"SELECT {', '.join(_TRACK_COLUMNS)} FROM tracks WHERE id = ?",
-                               (track_id,)).fetchone()
+    row = connection().execute(f"SELECT {_TRACK_SELECT} FROM tracks t WHERE t.id = ?", (track_id,)).fetchone()
     return _track(row) if row else None
 
 
@@ -877,10 +927,9 @@ def relocation_doubts():
     """Las fichas «no encontradas» con huella que coincide con la de otras que sí están, para que decida
     el usuario: [{fingerprint, missing: [fichas], present: [fichas]}], una entrada por huella."""
     conn = connection()
-    cols = ", ".join(f"t.{c}" for c in _TRACK_COLUMNS)
     groups = {}
     rows = conn.execute(
-        f"SELECT {cols} FROM tracks t JOIN tracks o ON o.fingerprint = t.fingerprint "
+        f"SELECT {_TRACK_SELECT} FROM tracks t JOIN tracks o ON o.fingerprint = t.fingerprint "
         "AND o.fp_version = t.fp_version AND o.missing != t.missing "
         "WHERE t.fingerprint IS NOT NULL GROUP BY t.id ORDER BY t.path_key").fetchall()
     for row in rows:
@@ -1139,3 +1188,259 @@ def set_analysis(track_id, bpm, musical_key, duration=None):
         manual = sorted(manual)
         conn.execute("UPDATE tracks SET bpm = ?, musical_key = ?, duration = ?, manual_fields = ?, changed_at = ? "
                      "WHERE id = ?", (bpm, musical_key, new_duration, json.dumps(manual), _now(), track_id))
+
+
+# ------------------------------------------------------------------ tipos y etiquetas (tarea 12, ADR 0013)
+
+class LabelError(ValueError):
+    """Un tipo o una etiqueta que no se puede crear, renombrar o borrar. `reason`:
+
+    - empty: el nombre está vacío (un tipo inicial sí puede volver a su nombre con "").
+    - duplicate: ya hay otro con ese nombre (sin contar mayúsculas ni tildes).
+    - builtin: los tipos iniciales no se borran (la app los necesita, p. ej. «Beat» en ControlRoom).
+    - unknown: no existe.
+    - read_only: el catálogo es de una versión más nueva que la app.
+    """
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _label_writable():
+    if is_read_only():
+        raise LabelError("read_only")
+    return connection()
+
+
+def _name_key(name):
+    from modules.library_list import normalize      # sin Flet; aquí para no cargarlo al abrir el catálogo
+    return " ".join(normalize(name).split())
+
+
+def _clean_name(name):
+    return " ".join((name or "").split())
+
+
+def _set_manual(conn, track_id, field_name, on):
+    """Añade o quita `field_name` de los campos escritos a mano de una ficha."""
+    row = conn.execute("SELECT manual_fields FROM tracks WHERE id = ?", (track_id,)).fetchone()
+    if row is None:
+        raise KeyError(track_id)
+    manual = set(json.loads(row[0]))
+    manual = manual | {field_name} if on else manual - {field_name}
+    return json.dumps(sorted(manual))
+
+
+def _fix_folder_type(conn, folder_id):
+    """Antes de que las fichas de una carpeta pasen a otra (al absorberla): las que tenían el tipo por
+    defecto de la carpeta lo guardan como propio, para no perderlo con el cambio."""
+    row = conn.execute("SELECT default_type_id FROM folders WHERE id = ?", (folder_id,)).fetchone()
+    if not row or row[0] is None:
+        return
+    rows = conn.execute("SELECT id, manual_fields FROM tracks WHERE folder_id = ?", (folder_id,)).fetchall()
+    for track_id, manual in rows:
+        if "type" not in json.loads(manual):
+            conn.execute("UPDATE tracks SET type_id = ?, manual_fields = ? WHERE id = ?",
+                         (row[0], _set_manual(conn, track_id, "type", True), track_id))
+
+
+# --- tipos
+
+def types():
+    """Los tipos, en su orden: [{id, builtin, name, position, tracks}].
+
+    `name` es "" en un tipo inicial que no se ha renombrado (la interfaz enseña su nombre traducido).
+    `tracks`: cuántas fichas tienen ese tipo, a mano o por su carpeta.
+    """
+    conn = connection()
+    counts = dict(conn.execute(
+        "SELECT ty, count(*) FROM (SELECT CASE WHEN t.manual_fields LIKE '%\"type\"%' "
+        "THEN t.type_id ELSE f.default_type_id END AS ty "
+        "FROM tracks t JOIN folders f ON f.id = t.folder_id) WHERE ty IS NOT NULL GROUP BY ty").fetchall())
+    rows = conn.execute("SELECT id, builtin, name, position FROM types ORDER BY position, id").fetchall()
+    return [{"id": r[0], "builtin": r[1], "name": r[2], "position": r[3], "tracks": counts.get(r[0], 0)}
+            for r in rows]
+
+
+def builtin_type_id(builtin):
+    """El id del tipo inicial con esa marca (p. ej. "beat"), se llame como se llame ahora."""
+    row = connection().execute("SELECT id FROM types WHERE builtin = ?", (builtin,)).fetchone()
+    return row[0] if row else None
+
+
+def _check_type_name(conn, name, other_than=None):
+    key = _name_key(name)
+    for type_id, stored in conn.execute("SELECT id, name FROM types WHERE name != ''"):
+        if type_id != other_than and _name_key(stored) == key:
+            raise LabelError("duplicate")
+
+
+def add_type(name):
+    """Crea un tipo propio al final de la lista. Devuelve su id."""
+    name = _clean_name(name)
+    if not name:
+        raise LabelError("empty")
+    conn = _label_writable()
+    with transaction(conn):
+        _check_type_name(conn, name)
+        position = conn.execute("SELECT coalesce(max(position), -1) + 1 FROM types").fetchone()[0]
+        now = _now()
+        type_id = conn.execute("INSERT INTO types (name, position, added_at, changed_at) VALUES (?, ?, ?, ?)",
+                               (name, position, now, now)).lastrowid
+    _log.info("Tipo creado: %s", type_id)
+    return type_id
+
+
+def rename_type(type_id, name):
+    """Cambia el nombre de un tipo. En un tipo inicial, "" le devuelve su nombre de siempre; la marca interna
+    no cambia, así que la app lo sigue reconociendo."""
+    name = _clean_name(name)
+    conn = _label_writable()
+    with transaction(conn):
+        row = conn.execute("SELECT builtin FROM types WHERE id = ?", (type_id,)).fetchone()
+        if row is None:
+            raise LabelError("unknown")
+        if not name and row[0] is None:
+            raise LabelError("empty")
+        if name:
+            _check_type_name(conn, name, other_than=type_id)
+        conn.execute("UPDATE types SET name = ?, changed_at = ? WHERE id = ?", (name, _now(), type_id))
+
+
+def type_usage(type_id):
+    """Lo que hay que enseñar antes de borrar un tipo: {tracks: fichas con ese tipo, folders: carpetas que
+    lo tienen por defecto}."""
+    conn = connection()
+    tracks_n = next((t["tracks"] for t in types() if t["id"] == type_id), 0)
+    folders_n = conn.execute("SELECT count(*) FROM folders WHERE default_type_id = ?", (type_id,)).fetchone()[0]
+    return {"tracks": tracks_n, "folders": folders_n}
+
+
+def delete_type(type_id):
+    """Borra un tipo propio. Devuelve `type_usage` de antes de borrarlo.
+
+    Comportamiento definido (tarea 12): las fichas que lo tenían a mano dejan de tenerlo a mano y vuelven al
+    tipo por defecto de su carpeta; las carpetas que lo tenían por defecto se quedan sin tipo por defecto, y
+    sus fichas, sin tipo. Los tipos iniciales no se borran (`builtin`).
+    """
+    conn = _label_writable()
+    with transaction(conn):
+        row = conn.execute("SELECT builtin FROM types WHERE id = ?", (type_id,)).fetchone()
+        if row is None:
+            raise LabelError("unknown")
+        if row[0] is not None:
+            raise LabelError("builtin")
+        usage = type_usage(type_id)
+        for (track_id,) in conn.execute("SELECT id FROM tracks WHERE type_id = ?", (type_id,)).fetchall():
+            conn.execute("UPDATE tracks SET type_id = NULL, manual_fields = ?, changed_at = ? WHERE id = ?",
+                         (_set_manual(conn, track_id, "type", False), _now(), track_id))
+        conn.execute("DELETE FROM types WHERE id = ?", (type_id,))     # las carpetas: ON DELETE SET NULL
+    _log.info("Tipo %s borrado (%s fichas, %s carpetas)", type_id, usage["tracks"], usage["folders"])
+    return usage
+
+
+def set_tracks_type(track_ids, type_id, follow_folder=False):
+    """Elige a mano el tipo de unas fichas (`None` = sin tipo a propósito). Con `follow_folder`, dejan de
+    tenerlo a mano y pasan a tener el de su carpeta. Ningún escaneo lo deshace."""
+    conn = _label_writable()
+    now = _now()
+    with transaction(conn):
+        if type_id is not None and not follow_folder and \
+                not conn.execute("SELECT 1 FROM types WHERE id = ?", (type_id,)).fetchone():
+            raise LabelError("unknown")
+        for track_id in track_ids:
+            manual = _set_manual(conn, track_id, "type", not follow_folder)
+            conn.execute("UPDATE tracks SET type_id = ?, manual_fields = ?, changed_at = ? WHERE id = ?",
+                         (None if follow_folder else type_id, manual, now, track_id))
+
+
+def set_folder_type(folder_id, type_id):
+    """El tipo por defecto de una carpeta (`None` = ninguno). Cambia el de sus fichas que no lo tienen a mano."""
+    conn = _label_writable()
+    with transaction(conn):
+        if type_id is not None and not conn.execute("SELECT 1 FROM types WHERE id = ?", (type_id,)).fetchone():
+            raise LabelError("unknown")
+        if not conn.execute("UPDATE folders SET default_type_id = ? WHERE id = ?", (type_id, folder_id)).rowcount:
+            raise LabelError("unknown")
+
+
+# --- etiquetas
+
+def tags():
+    """Las etiquetas, por nombre: [{id, name, tracks}]."""
+    rows = connection().execute(
+        "SELECT g.id, g.name, (SELECT count(*) FROM track_tags tt WHERE tt.tag_id = g.id) "
+        "FROM tags g ORDER BY g.name_key").fetchall()
+    return [{"id": r[0], "name": r[1], "tracks": r[2]} for r in rows]
+
+
+def add_tag(name):
+    """Crea una etiqueta y devuelve su id. Si ya hay una que se llama igual (sin contar mayúsculas ni tildes),
+    devuelve la que había."""
+    name = _clean_name(name)
+    if not name:
+        raise LabelError("empty")
+    key = _name_key(name)
+    conn = _label_writable()
+    with transaction(conn):
+        row = conn.execute("SELECT id FROM tags WHERE name_key = ?", (key,)).fetchone()
+        if row:
+            return row[0]
+        return conn.execute("INSERT INTO tags (name, name_key, added_at) VALUES (?, ?, ?)",
+                            (name, key, _now())).lastrowid
+
+
+def rename_tag(tag_id, name):
+    name = _clean_name(name)
+    if not name:
+        raise LabelError("empty")
+    key = _name_key(name)
+    conn = _label_writable()
+    with transaction(conn):
+        other = conn.execute("SELECT id FROM tags WHERE name_key = ?", (key,)).fetchone()
+        if other and other[0] != tag_id:
+            raise LabelError("duplicate")
+        if not conn.execute("UPDATE tags SET name = ?, name_key = ? WHERE id = ?", (name, key, tag_id)).rowcount:
+            raise LabelError("unknown")
+
+
+def delete_tag(tag_id):
+    """Borra una etiqueta y la quita de todas sus fichas. Devuelve en cuántas estaba."""
+    conn = _label_writable()
+    with transaction(conn):
+        used = [r[0] for r in conn.execute("SELECT track_id FROM track_tags WHERE tag_id = ?", (tag_id,))]
+        if not conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,)).rowcount:
+            raise LabelError("unknown")
+        now = _now()
+        conn.executemany("UPDATE tracks SET changed_at = ? WHERE id = ?", [(now, t) for t in used])
+    _log.info("Etiqueta %s borrada de %s fichas", tag_id, len(used))
+    return len(used)
+
+
+def tag_tracks(track_ids, tag_id, on=True):
+    """Pone (`on`) o quita una etiqueta a unas fichas. Devuelve cuántas han cambiado."""
+    conn = _label_writable()
+    now, changed = _now(), 0
+    with transaction(conn):
+        if not conn.execute("SELECT 1 FROM tags WHERE id = ?", (tag_id,)).fetchone():
+            raise LabelError("unknown")
+        for track_id in track_ids:
+            if on:
+                n = conn.execute("INSERT OR IGNORE INTO track_tags (track_id, tag_id) "
+                                 "SELECT id, ? FROM tracks WHERE id = ?", (tag_id, track_id)).rowcount
+            else:
+                n = conn.execute("DELETE FROM track_tags WHERE track_id = ? AND tag_id = ?",
+                                 (track_id, tag_id)).rowcount
+            if n:
+                conn.execute("UPDATE tracks SET changed_at = ? WHERE id = ?", (now, track_id))
+                changed += 1
+    return changed
+
+
+def track_tag_ids():
+    """{id de ficha: {ids de etiqueta}} de las fichas que tienen alguna, para cargar la lista de una vez."""
+    out = {}
+    for track_id, tag_id in connection().execute("SELECT track_id, tag_id FROM track_tags"):
+        out.setdefault(track_id, set()).add(tag_id)
+    return out

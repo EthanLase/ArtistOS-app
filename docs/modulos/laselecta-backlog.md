@@ -327,6 +327,28 @@ biblioteca cargada también pudo crear tracklists.
 - **Qué:** tipos iniciales y propios, etiquetas, tipo por defecto por carpeta.
 - **Hecho cuando:** renombrar un tipo inicial no cambia cómo lo reconoce la app; un reescaneo no deshace cambios
   manuales; borrar un tipo en uso tiene un comportamiento definido y probado.
+- **Va en dos PR** (decisión del autor, 2026-12-05): primero el catálogo y los filtros, sin pantalla; después la
+  pantalla.
+- **Parte 1 implementada el 2026-12-05.** Esquema 4 del catálogo (tablas `types`, `tags` y `track_tags`;
+  `tracks.type_id` y `folders.default_type_id`), con copia antes de migrar, y filtros en `library_list.Query`.
+  - **Tipos iniciales** con una marca interna (`beat`, `own_song`, `dj_music`, `sample`): renombrarlos solo cambia
+    el nombre, y con un nombre vacío vuelven al de siempre (que traducirá la interfaz). **No se pueden borrar**: la
+    tarea 15 necesita saber cuál es «Beat».
+  - **Tipo de una ficha:** el elegido a mano (también «sin tipo» a propósito) o, si no, el **tipo por defecto de su
+    carpeta**. El escaneo no lo toca, así que un reescaneo no deshace nada, y cambiar el de la carpeta solo mueve
+    las fichas que no se tocaron a mano.
+  - **Borrar un tipo en uso:** `type_usage` dice cuántas fichas y carpetas lo usan, para confirmar. Las fichas que lo
+    tenían a mano vuelven al tipo de su carpeta; las carpetas que lo tenían por defecto se quedan sin, y sus fichas
+    también.
+  - **Etiquetas:** sin repetirse por mayúsculas ni tildes (la ñ cuenta); borrar una la quita de sus fichas.
+  - **Filtros:** tipos, vale cualquiera de los marcados (con «Sin tipo»); etiquetas, tiene que tenerlas todas.
+  - Al absorber una carpeta, sus fichas guardan el tipo que les daba; relocalizar conserva tipo y etiquetas.
+  - **Tiempos** (`test_library_list`, contenedor Linux, Python 3.13, sin dibujar) con 5000 fichas: tipo 4 ms, dos
+    tipos y una etiqueta 2 ms, dos etiquetas y búsqueda 1 ms.
+  - Pruebas: 20 nuevas en `test_catalog` (migración 3 → 4, renombrar, reescaneo, borrar en uso, absorber,
+    relocalizar, catálogo de solo lectura…) y 6 en `test_library_list`.
+  - **Sin pantalla:** nada que probar en PC todavía. La parte 2 trae el menú de cada fila, los filtros, las columnas,
+    el tipo por defecto en «Carpetas» y el diálogo «Tipos y etiquetas».
 
 ### 13. `feat(library): selección múltiple`
 
