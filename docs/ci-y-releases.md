@@ -42,6 +42,7 @@ venv\Scripts\python.exe -m unittest modules.test_catalog
 venv\Scripts\python.exe -m unittest modules.test_fingerprint
 venv\Scripts\python.exe -m unittest modules.test_library_scan
 venv\Scripts\python.exe -m unittest modules.test_legacy_import
+venv\Scripts\python.exe -m unittest modules.test_library_list
 # Con el Flet real (necesita las dependencias instaladas):
 venv\Scripts\python.exe -m unittest modules.test_live_lists
 ```

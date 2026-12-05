@@ -294,6 +294,33 @@ biblioteca cargada también pudo crear tracklists.
   carpeta; vista de móvil. Cargada por tandas, cumpliendo la regla del [diseño, §6](laselecta.md#6-plataformas).
 - **Hecho cuando:** búsqueda y filtros probados con miles de fichas inventadas; se anota cuánto tardan; no desborda a
   360 px.
+- **Implementada el 2026-12-05.** `modules/library_list.py` (sin Flet: búsqueda, filtros, orden y tandas) y
+  `modules/library_view.py` (la lista en pantalla, `LibraryList`); `laselecta.py` solo le pasa su cerrojo
+  (`lists_lock`), el botón de reproducir y el menú de cada fila.
+  - **Búsqueda:** título, artista, álbum, género y nombre del archivo; sin mayúsculas ni tildes (la ñ cuenta), y
+    con varias palabras tienen que estar todas.
+  - **Orden:** título, artista, BPM, tonalidad (rueda Camelot), duración, género, álbum, fecha de alta y carpeta;
+    con el desplegable o pulsando la cabecera (otra vez, al revés). Sin el dato, al final en los dos sentidos; los
+    empates, por título.
+  - **Filtros:** carpetas (varias; ninguna marcada = todas), «solo sin BPM o tonalidad» y «ver las que no se
+    encuentran» (lo que quedó pendiente de la 10: se ven atenuadas, sin reproducir ni menú). **Tipo y etiqueta
+    pasan a la 12** (decisión del autor, 2026-12-05): el catálogo aún no los tiene y un filtro sin datos no se puede
+    probar.
+  - **Pantalla:** el panel de filtros va **encima de la lista**, no a un lado como en el boceto del diseño: con solo
+    carpetas y dos interruptores no llena una columna. Abierto en PC y detrás del botón «Filtros» por debajo de
+    600 px. Columnas BPM, tono, duración, género y carpeta; entre 600 y 900 px, sin género ni carpeta; por debajo de
+    600, la fila de siempre con etiquetas. La barra de búsqueda salta de línea (`wrap`), que era el desborde
+    pendiente en móvil (tarea 3 de `docs/estado.md`, §5).
+  - **Tandas de 100:** al acercarse al final (`on_scroll`, a 400 px) y con el botón «Mostrar N más» al final de la
+    lista. Repintar y añadir sustituyen la lista dentro de `lists_lock`.
+  - **Tiempos** (`test_library_list`, contenedor Linux de la nube, Python 3.13, sin dibujar): con 10 000 fichas,
+    índice de búsqueda 49 ms, búsqueda 6–9 ms, carpeta + sin analizar 3 ms, orden por título 23 ms, Camelot
+    27 ms; con 5000, la mitad. La prueba falla por encima de 2 s.
+  - Pruebas: suite nueva `test_library_list` (45) y 3 en `test_live_lists` con el Flet real (una tanda que llega
+    mientras se envía la lista, que no se cambia en el sitio y búsqueda y tanda a la vez; se comprobó que fallan
+    con un `extend`). En `test_laselecta_analysis` y `test_live_lists`, las anteriores adaptadas a la lista nueva.
+  - **Sin comprobar:** Flet real en pantalla (columnas, cabecera, carga al bajar), el ancho real de 360 px (solo se
+    comprueba que nada con `expand` va en una fila que salta y que el buscador cabe) y Android.
 
 ### 12. `feat(library): tipos y etiquetas`
 

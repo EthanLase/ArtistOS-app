@@ -125,3 +125,5 @@ jobs:
         run: python -m unittest -v modules.test_library_scan
       - name: Pruebas de la importación de LaSelecta al catálogo
         run: python -m unittest -v modules.test_legacy_import
+      - name: Pruebas de la lista de la Biblioteca (búsqueda, filtros y tandas)
+        run: python -m unittest -v modules.test_library_list
