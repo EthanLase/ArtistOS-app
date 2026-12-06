@@ -590,6 +590,22 @@ def expected_path(stored):
     return os.path.join(MUSIC_DIR, *p.split("/"))
 
 
+def project_folder(project):
+    """Carpeta de un álbum en disco: Proyectos/<carpeta del álbum>. No la crea."""
+    if not project:
+        return MUSIC_DIR
+    return os.path.join(MUSIC_DIR, project.get("folder") or safe_name(project.get("name")))
+
+
+def track_folder(project, track):
+    """Carpeta de un tema en disco: Proyectos/<álbum>/<tema>, también si el tema está en una subcarpeta. No la crea.
+
+    La primera vez fija `track["folder"]`, para que no cambie aunque se renombre el tema.
+    """
+    track.setdefault("folder", safe_name(track.get("title")))
+    return os.path.join(project_folder(project), track["folder"])
+
+
 def import_file(src, dest_folder):
     """Copia un archivo elegido (p. ej. caché del selector en Android) a la carpeta del tema."""
     ensure_folder(dest_folder)

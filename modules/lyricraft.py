@@ -332,6 +332,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
                 _proj_folder, track_folder = get_current_paths()
                 # Se copia a la carpeta del tema: en Android el selector devuelve una copia temporal
                 trk["beat_path"] = ds.import_file(src, track_folder)
+                trk["beat_origin"] = ""  # cargado a mano: ya no sale de una ficha de la biblioteca (ADR 0016)
                 msg = f"Beat vinculado: {os.path.basename(src)}"
             ds.save_data()
         except OSError as ex:

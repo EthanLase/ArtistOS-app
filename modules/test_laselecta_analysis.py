@@ -1191,6 +1191,19 @@ class CatalogLibraryTests(LaSelectaCase):
                  and c.args[0] == "Escribir en los archivos").on_click(None)
         self.assertEqual(sorted(t["path"] for t in written.call_args.args[0]), sorted([self.a, self.b]))
 
+    def test_only_beats_offer_using_them_in_a_song(self):
+        """Tarea 15: «Usar en un tema…» sale en el menú de los beats y abre el diálogo de la ficha."""
+        self.build()                                                          # añade la carpeta al catálogo
+        self.assertNotIn("Usar en un tema…", [i.text for i in self.list_view.controls[0].content.controls[-1].items])
+        la.catalog.set_folder_type(la.catalog.folders()[0]["id"], la.catalog.builtin_type_id("beat"))
+        self.build()
+        row = self.list_view.controls[0]
+        menu = row.content.controls[-1]
+        self.assertEqual([i.text for i in menu.items][-1], "Usar en un tema…")
+        with mock.patch.object(la.library_sheet.SheetDialogs, "use_in_song") as used:
+            menu.items[-1].on_click(None)
+        self.assertEqual(used.call_args.args[0]["path"], row_path(row))
+
     def test_selecting_several_tracks_and_sending_them_to_a_tracklist(self):
         """Tarea 13: la barra de selección está encima de la cabecera y «A tracklist» recibe todas."""
         self.build()

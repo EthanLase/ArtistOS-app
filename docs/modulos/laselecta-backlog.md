@@ -430,6 +430,27 @@ biblioteca cargada también pudo crear tracklists.
 - **Qué:** «Usar en un tema», `beat_origin` y la lista de temas que usan cada ficha (ADR 0016).
 - **Hecho cuando:** cargar otro beat desde LyriCraft vacía el origen; un id desconocido no falla ni se borra;
   `beat_origin` sobrevive a sincronizar; `SCHEMA_VERSION` sigue igual.
+- **Implementada el 2026-12-06.** `modules/beat_use.py` (sin Flet: copiar, anotar y calcular qué temas usan cada
+  ficha), `library_sheet.py` (diálogo «Usar en un tema», «Usado en» en la ficha), `laselecta.py` (opción en el menú de
+  la fila), `lyricraft.py` (cargar otro beat vacía `beat_origin`), `producer.py` (los temas nuevos nacen con
+  `beat_origin: ""`) y `data_store.project_folder` / `track_folder` (la carpeta de un tema, que antes calculaba solo
+  `ControlRoomState.paths`). Decisiones del usuario (2026-12-06) en la anotación del ADR 0016:
+  - **Solo en los beats:** «Usar en un tema…» sale en el menú de las fichas de tipo Beat (el inicial, se llame como se
+    llame) cuyo archivo está, y en su ficha como «Guardar y usar en un tema…».
+  - **Siempre copia** en `Proyectos/<álbum>/<tema>/`, también si el original ya está dentro de `Proyectos/` (otro
+    tema). Si hay un archivo con el mismo nombre y es igual, se reutiliza; si es otro, la copia se llama «nombre
+    (2).ext». La copia va a un `.part` y se renombra al terminar.
+  - **Elegir el tema:** un desplegable con todos («Álbum › Carpeta › Tema»). Si el tema ya tiene beat, el diálogo avisa
+    con su nombre antes de sustituirlo; el archivo anterior se queda en su carpeta.
+  - **Usado en:** la ficha enseña los temas cuyo `beat_origin` es su id, calculados al abrirla.
+  - Pruebas: suite nueva `test_beat_use` (16: copia y origen, subcarpetas, siempre copia, nombre repetido, fallos sin
+    cambios ni archivos a medias, `songs_using`, esquema, id desconocido, exportar/importar, fusión con el otro
+    dispositivo y la pantalla con Flet simulado), 2 en `test_controlroom` (cargar otro beat vacía el origen; los temas
+    nuevos nacen con él y los antiguos no lo ganan al cargar) y 1 en `test_laselecta_analysis` (el menú de los beats).
+  - **Sin comprobar:** Flet real en pantalla, la copia de un WAV grande (va en un hilo, sin barra de progreso), Android
+    y la sincronización real con el móvil (probada con la fusión y `sync_files.referenced`, no de punta a punta). Un
+    beat `.webm` se copia al tema pero «Copiar beats» no lo lleva al móvil (`sync_files.AUDIO_EXT`).
+  - **Probada por el usuario en PC y fusionada** (PR #92, 2026-12-06).
 
 ### 16. `feat(library): origen y licencia`
 
