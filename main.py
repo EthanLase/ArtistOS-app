@@ -13,7 +13,7 @@ from modules.balance import build_balance_view
 from modules.roster import build_roster_view
 from modules.settings import build_settings_view
 from modules.sync_ui import build_sync_view
-from modules.ui_helpers import return_from_settings
+from modules.ui_helpers import install_snack, return_from_settings
 
 _log = applog.get_logger("main")
 
@@ -51,6 +51,7 @@ def main(page: ft.Page):
     file_picker = ft.FilePicker()
     page.overlay.append(file_picker)
     media_access.install(page)  # permisos de audio en Android (solo allí crea algo)
+    install_snack(page)  # un solo aviso por sesión: uno nuevo con música sonando congela la barra (ver ui_helpers)
 
     def run_cleanups():
         for fn in reversed(page.data["cleanups"]):

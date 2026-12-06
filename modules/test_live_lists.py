@@ -37,6 +37,7 @@ from modules import laselecta  # noqa: E402
 from modules import library_view  # noqa: E402
 from modules import relocate  # noqa: E402
 from modules import tracklists as tl  # noqa: E402
+from modules import ui_helpers  # noqa: E402
 from modules.player import get_player  # noqa: E402
 
 TRACKS = 60
@@ -488,6 +489,83 @@ class LibraryBatchTests(unittest.TestCase):
         self.view.load_more()
         self.assertEqual(len([c for c in self.list.controls if c.data != "more"]), len(self.view.shown))
         self.assert_healthy()
+
+
+class SnackTests(unittest.TestCase):
+    """Un solo SnackBar por sesión (ui_helpers.install_snack).
+
+    Flet 0.25 envuelve el navegador con cada SnackBar del overlay; uno nuevo con música sonando recoloca el árbol y
+    `flet_audio` deja de mandar la posición y el fin del tema (2026-12-05). Aquí se comprueba lo que envía Python;
+    lo que hace el cliente con el `ft.Audio` real no se puede comprobar sin ventana.
+    """
+
+    class Recorder(Connection):
+        def __init__(self):
+            super().__init__()
+            self.sent = []
+
+        def send_commands(self, session_id, commands):
+            self.sent.extend(commands)
+            return super().send_commands(session_id, commands)
+
+    def setUp(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        self.conn = self.Recorder()
+        self.page = ft.Page(self.conn, "avisos", loop)
+        self.page.data = {}
+        self.page.overlay.append(ft.FilePicker())
+        self.page.overlay.append(ft.Audio(src="tema.mp3"))
+        self.bar = ui_helpers.install_snack(self.page)
+        self.page.update()
+        self.overlay = list(self.page.overlay)
+
+    def opened(self):
+        """Textos de los avisos abiertos desde la última llamada."""
+        sets = [c for c in self.conn.sent if c.name == "set" and c.values == [self.bar.uid]]
+        texts = [sub.attrs.get("value") for c in self.conn.sent if c.name == "add" and c.attrs.get("to") == self.bar.uid
+                 for sub in c.commands]
+        self.conn.sent.clear()
+        return [s.attrs.get("open") for s in sets], texts
+
+    def test_los_avisos_no_anaden_nada_al_overlay(self):
+        for i in range(5):
+            ui_helpers.snack(self.page, f"aviso {i}")
+        self.assertEqual(self.page.overlay, self.overlay)
+        self.assertIs(ui_helpers.install_snack(self.page), self.bar)
+
+    def test_cada_aviso_se_vuelve_a_abrir_con_su_texto(self):
+        ui_helpers.snack(self.page, "primero")
+        self.assertEqual(self.opened(), (["true"], ["primero"]))
+        ui_helpers.snack(self.page, "segundo", duration=12000)
+        self.assertEqual(self.opened(), (["true"], ["segundo"]))
+        self.assertEqual(self.bar.duration, 12000)
+        ui_helpers.snack(self.page, "tercero")
+        self.assertEqual(self.bar.duration, 4000)       # vuelve a la duración de Flet
+
+    def test_se_abre_aunque_el_cliente_lo_haya_dado_por_cerrado(self):
+        ui_helpers.snack(self.page, "primero")
+        self.bar._set_attr("open", "false", dirty=False)  # lo que manda el cliente tras mostrarlo
+        self.conn.sent.clear()
+        ui_helpers.snack(self.page, "segundo")
+        self.assertEqual(self.opened(), (["true"], ["segundo"]))
+
+    def test_sin_install_snack_se_crea_uno_y_se_reutiliza(self):
+        del self.page.data["snack_bar"]
+        with self.assertLogs("artistos.ui_helpers", "WARNING"):
+            ui_helpers.snack(self.page, "uno")
+        ui_helpers.snack(self.page, "dos")
+        self.assertEqual(len(self.page.overlay), len(self.overlay) + 1)
+
+    def test_dos_avisos_a_la_vez(self):
+        threads = [threading.Thread(target=ui_helpers.snack, args=(self.page, f"hilo {i}")) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(self.page.overlay, self.overlay)
+        self.assertTrue(self.bar.open)
+        self.assertTrue(self.bar.content.value.startswith("hilo "))
 
 if __name__ == "__main__":
     unittest.main()

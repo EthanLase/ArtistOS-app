@@ -2,8 +2,12 @@
 import os
 import sys
 import subprocess
+import threading
 import flet as ft
+from modules import applog
 from modules import data_store as ds
+
+_log = applog.get_logger("ui_helpers")
 
 
 # ----------------------------------------------------------------- plataforma
@@ -53,8 +57,40 @@ def fmt_time(seconds):
 
 
 # ----------------------------------------------------------------- widgets
-def snack(page: ft.Page, message):
-    page.open(ft.SnackBar(ft.Text(message)))
+_SNACK_KEY = "snack_bar"
+_SNACK_MS = 4000                    # la duración por defecto de Flet
+_snack_lock = threading.Lock()      # dos avisos a la vez no deben mezclar texto y duración
+
+
+def install_snack(page: ft.Page):
+    """Crea el único SnackBar de la sesión. Llamar una vez al iniciar, antes de que suene nada.
+
+    Flet 0.25 envuelve el navegador de la app con cada SnackBar del overlay. Si aparece uno nuevo con
+    música sonando, el árbol se recoloca y `flet_audio` cancela los avisos del `ft.Audio` sin volver a
+    crearlos: la barra se congela y no pasa al siguiente tema (2026-12-05). Con uno solo, el árbol no cambia.
+    """
+    bar = page.data.get(_SNACK_KEY)
+    if bar is None:
+        bar = page.data[_SNACK_KEY] = ft.SnackBar(ft.Text(""))
+        page.overlay.append(bar)
+    return bar
+
+
+def snack(page: ft.Page, message, duration=None):
+    """Muestra un aviso reutilizando el SnackBar de `install_snack` (`duration` en ms; sin ella, la de Flet)."""
+    data = getattr(page, "data", None)
+    bar = data.get(_SNACK_KEY) if isinstance(data, dict) else None
+    if bar is None:
+        if isinstance(data, dict):
+            _log.warning("Aviso sin install_snack: se crea un SnackBar nuevo y el reproductor puede dejar de avanzar")
+        bar = ft.SnackBar(ft.Text(""))
+        if isinstance(data, dict):
+            data[_SNACK_KEY] = bar
+    with _snack_lock:
+        bar.content = ft.Text(message)
+        bar.duration = duration or _SNACK_MS  # siempre un número: quitarla deja "" y Flet no sabe leerla
+        bar.open = False                # el cliente lo da por cerrado tras mostrarlo: así «open» vuelve a enviarse
+        page.open(bar)                  # ya está en el overlay: no añade nada, solo lo abre
 
 
 def radius(theme, default):
