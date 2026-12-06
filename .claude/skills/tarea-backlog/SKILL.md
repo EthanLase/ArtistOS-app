@@ -34,4 +34,7 @@ description: Hacer la siguiente tarea (o una concreta) de un backlog de ArtistOS
    - Commit convencional en español y PR que explique qué cambia, por qué y cómo se comprueba.
    - Al usuario: enlace al PR, lista de lo **no verificado** (Flet real, `.exe`, Android) y qué debe probar en PC.
    - Fusiona **solo** con el CI en verde y el usuario diciendo que funciona en PC: `gh pr merge --merge --delete-branch`.
+   - **La copia local del usuario la mueve Claude, no el usuario** (pedido el 2026-12-06). Al abrir el PR para probar en
+     PC, deja `C:\Proyectos\ArtistOS` en la rama del PR; al fusionarlo, en `main` al día. Ver «Copia local del usuario»
+     en CLAUDE.md §7.
    - Di si al acabar la entrega procede publicar una versión (skill `release`).
