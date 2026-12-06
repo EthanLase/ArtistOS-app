@@ -21,15 +21,27 @@ _log = applog.get_logger("data_store")
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _STORAGE = os.getenv("FLET_APP_STORAGE_DATA")
+# La plantilla de `flet build` pone FLET_PLATFORM («windows», «macos», «linux», «android», «ios»); desde VS Code no
+# existe. Solo una app empaquetada de escritorio la tiene con un valor que no es de móvil.
+PACKAGED_DESKTOP = os.getenv("FLET_PLATFORM", "").lower() not in ("", "android", "ios")
+DESKTOP_MUSIC_DIR = os.path.join(os.path.expanduser("~"), "Documents", "ArtistOS", "Proyectos")
+# Otras carpetas donde buscar una ruta relativa que no está en MUSIC_DIR (ver más abajo).
+EXTRA_MUSIC_DIRS = ()
 
 if _STORAGE:
-    # Android / APK (y flet build en general): almacenamiento privado y escribible
+    # App empaquetada (APK y `flet build`): datos en su almacenamiento privado y escribible
     BASE_DIR = _STORAGE
-    MUSIC_DIR = os.path.join(BASE_DIR, "Proyectos")
+    if PACKAGED_DESKTOP:
+        # El .exe busca la música donde la versión de VS Code, en Documentos (antes de la 0.9.1 la buscaba en su
+        # carpeta de datos y no encontraba los beats). Lo que quedase allí se sigue encontrando.
+        MUSIC_DIR = DESKTOP_MUSIC_DIR
+        EXTRA_MUSIC_DIRS = (os.path.join(BASE_DIR, "Proyectos"),)
+    else:
+        MUSIC_DIR = os.path.join(BASE_DIR, "Proyectos")
 else:
-    # Escritorio: JSON junto al proyecto (independiente del cwd) y música en Documentos
+    # Escritorio desde el código: JSON junto al proyecto (independiente del cwd) y música en Documentos
     BASE_DIR = APP_DIR
-    MUSIC_DIR = os.path.join(os.path.expanduser("~"), "Documents", "ArtistOS", "Proyectos")
+    MUSIC_DIR = DESKTOP_MUSIC_DIR
 
 DATA_FILE = os.path.join(BASE_DIR, "artist_os_data.json")
 BUNDLED_FILE = os.path.join(APP_DIR, "artist_os_data.json")
@@ -541,15 +553,17 @@ def resolve_path(stored, by_name=True):
         if os.path.isfile(p):
             return p
     else:
-        cand = os.path.join(MUSIC_DIR, *p.split("/"))
-        if os.path.isfile(cand):
-            return cand
+        for base in (MUSIC_DIR, *EXTRA_MUSIC_DIRS):
+            cand = os.path.join(base, *p.split("/"))
+            if os.path.isfile(cand):
+                return cand
     # Rutas heredadas (p. ej. C:/Users/x/Documents/ArtistOS/Proyectos/Album/...)
     if "/Proyectos/" in p:
         rel = p.split("/Proyectos/", 1)[1]
-        cand = os.path.join(MUSIC_DIR, *rel.split("/"))
-        if os.path.isfile(cand):
-            return cand
+        for base in (MUSIC_DIR, *EXTRA_MUSIC_DIRS):
+            cand = os.path.join(base, *rel.split("/"))
+            if os.path.isfile(cand):
+                return cand
     # Último recurso: buscar por nombre de archivo dentro de la carpeta de proyectos
     name = os.path.basename(p)
     if by_name and name and os.path.isdir(MUSIC_DIR):
