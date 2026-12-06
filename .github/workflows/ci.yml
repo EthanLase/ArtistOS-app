@@ -53,6 +53,9 @@ jobs:
       # lo que pasa cuando dos hilos cambian y envían una lista a la vez.
       - name: Pruebas de las listas en pantalla (Flet real)
         run: python -m unittest -v modules.test_live_lists
+      # Aquí sí hay mutagen: las pruebas que escriben etiquetas de verdad (en copias fabricadas) corren solo aquí.
+      - name: Pruebas de «Escribir en los archivos» (con mutagen)
+        run: python -m unittest -v modules.test_tag_writer
 
   test:
     name: Pruebas (${{ matrix.os }})
@@ -127,3 +130,5 @@ jobs:
         run: python -m unittest -v modules.test_legacy_import
       - name: Pruebas de la lista de la Biblioteca (búsqueda, filtros y tandas)
         run: python -m unittest -v modules.test_library_list
+      - name: Pruebas de «Escribir en los archivos» (sin mutagen, solo lo que no escribe)
+        run: python -m unittest -v modules.test_tag_writer

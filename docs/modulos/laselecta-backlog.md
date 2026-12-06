@@ -392,6 +392,7 @@ biblioteca cargada también pudo crear tracklists.
   - Pruebas: 8 nuevas en `test_library_list` (6 de la selección y 2 de los diálogos con varias fichas) y 1 en
     `test_laselecta_analysis` (la barra con la vista entera y «A tracklist» con las dos fichas).
   - **Sin comprobar:** Flet real en pantalla (la casilla de tres estados, la barra que salta de línea) y Android.
+  - **Probada por el usuario en PC y fusionada** (PR #85).
 
 ### 14. `feat(library): ficha y escritura a petición`
 
@@ -399,6 +400,27 @@ biblioteca cargada también pudo crear tracklists.
   o varias fichas, con vista previa y aviso de formatos no admitidos.
 - **Hecho cuando:** pruebas de que nada escribe sin pedirlo; un fallo en un archivo no para los demás y se informa; un
   reescaneo no pisa lo editado. Probado en PC **con copias** de archivos.
+- **Implementada el 2026-12-05.** `modules/tag_writer.py` (sin Flet: vista previa y escritura por formato) y
+  `modules/library_sheet.py` (la ficha y el diálogo de escritura); `library_view.py` añade `on_open` (pulsar el
+  título) y la acción «Escribir en los archivos» en la barra; `laselecta.py` quita `write_genre` y «Editar género», y
+  `write_analysis` solo guarda en el catálogo. Decisiones en la anotación del ADR 0013.
+  - **Ficha:** se abre con el título o con «Ficha…» (sustituye a «Editar género»). Título, artista, álbum, género, BPM
+    y tonalidad, editables; tipo, etiquetas, carpeta, ruta y si su formato se escribe, a la vista. «Guardar» cambia solo
+    el catálogo; «Guardar y escribir en el archivo…» guarda y abre la vista previa. Título vacío o BPM que no sea un
+    número de 1 a 999 no se guardan.
+  - **Escribir:** primero lee todos los archivos en un hilo y enseña cuántos cambian, cuántos ya coinciden, los formatos
+    que no se escriben, los que no están o no se pudieron leer, y campo a campo lo que cambia (hasta 30 archivos; del
+    resto, cuántos). Nada se escribe hasta pulsar «Escribir N archivos». Con barra de progreso y «Parar»; al final,
+    cuántos se escribieron y cuáles fallaron, con el motivo.
+  - **Formatos:** MP3, FLAC, OGG y Opus, todos los campos; M4A, todos menos la tonalidad; WAV, AAC y WEBM, ninguno.
+    Tipo y etiquetas nunca salen del catálogo.
+  - Pruebas: suite nueva `test_tag_writer` (22: vista previa sin tocar nada, cada formato escrito y leído de vuelta, un
+    fallo no para los demás, «Parar», archivo cambiado tras la vista previa, reescaneo tras editar y tras escribir, y la
+    ficha y los diálogos con Flet simulado) y 1 en `test_laselecta_analysis` («Ficha…», el título y la barra). Las que
+    escriben necesitan mutagen: en el CI corren en «Instalación desde cero».
+  - **Sin comprobar:** Flet real en pantalla (la ficha, el diálogo que cambia de contenido mientras escribe), archivos
+    reales del usuario, un archivo que se está reproduciendo (en Windows puede estar bloqueado: saldría como fallo),
+    Opus escrito (solo se probó OGG Vorbis) y Android.
 
 ## Entrega 6: parte creativa
 

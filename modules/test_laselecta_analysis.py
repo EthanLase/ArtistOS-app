@@ -90,6 +90,11 @@ class Page:
         pass
 
 
+def row_path(row):
+    """La ruta de la ficha de una fila de la Biblioteca (la fila guarda su id en `data`)."""
+    return next(t["path"] for t in la.catalog.tracks() if t["id"] == row.data)
+
+
 def walk_all(ctl):
     yield ctl
     for name in ("content", "controls"):
@@ -201,6 +206,9 @@ class AnalysisTests(LaSelectaCase):
         self.assertFalse(BUTTONS["Cancelar"].visible); self.assertFalse(BUTTONS["Analizar BPM y tonalidad"].disabled)
         self.assertFalse(self.analysis_bar.visible)
         self.assertNotIn("analysis", ds.get_data()["laselecta"])   # el JSON ya no se toca ni se amplía
+        for n in self.names:                                       # ni los archivos (tarea 14)
+            with open(os.path.join(self.dir, n), "rb") as fh:
+                self.assertEqual(fh.read(), b"x")
         # Nuevo escaneo: bpm/tonalidad/duración siguen en la ficha y ya no hay nada pendiente
         BUTTONS["Refrescar"].on_click(None)
         time.sleep(0.2)
@@ -1162,6 +1170,26 @@ class CatalogLibraryTests(LaSelectaCase):
         dropdown.on_change(types.SimpleNamespace(control=types.SimpleNamespace(value=str(beat))))
         self.assertEqual(la.catalog.folders()[0]["default_type_id"], beat)
         self.assertTrue(wait(lambda: "Beat" in [getattr(c, "value", None) for c in walk_all(self.list_view)]))
+
+    def test_the_sheet_opens_from_the_title_and_the_menu_and_the_bar_writes_all_selected(self):
+        """Tarea 14: «Ficha…» y el título abren la ficha; «Escribir en los archivos» va con todas las seleccionadas."""
+        self.build()
+        row = self.list_view.controls[0]
+        menu = row.content.controls[-1]
+        self.assertEqual([i.text for i in menu.items], ["Añadir a tracklist", "Tipo…", "Etiquetas…", "Ficha…"])
+        with mock.patch.object(la.library_sheet.SheetDialogs, "open") as opened, \
+                mock.patch.object(la.library_sheet.SheetDialogs, "write_files") as written:
+            menu.items[3].on_click(None)
+            row.content.controls[2].on_click(None)                           # el título
+            self.assertEqual([c.args[0]["path"] for c in opened.call_args_list], [row_path(row)] * 2)
+            for r in self.list_view.controls:
+                box = r.content.controls[0].content
+                box.value = True
+                box.on_change(types.SimpleNamespace(control=box))
+            bar = self.lib[-3]
+            next(c for c in walk_all(bar) if getattr(c, "args", None)
+                 and c.args[0] == "Escribir en los archivos").on_click(None)
+        self.assertEqual(sorted(t["path"] for t in written.call_args.args[0]), sorted([self.a, self.b]))
 
     def test_selecting_several_tracks_and_sending_them_to_a_tracklist(self):
         """Tarea 13: la barra de selección está encima de la cabecera y «A tracklist» recibe todas."""

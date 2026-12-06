@@ -11,7 +11,7 @@ LaSelecta le pasa lo que es suyo: el cerrojo de sus listas, los botones de repro
 
 Selección múltiple (tarea 13): `selected` guarda ids y no cambia al buscar o filtrar; la barra
 (`selection_bar`, que LaSelecta coloca encima de la cabecera) dice cuántas hay, cuántas no se ven y llama a
-`bulk[...]` ("type", "tags", "tracklist") con **todas** las seleccionadas, también las ocultas.
+`bulk[...]` ("type", "tags", "tracklist", "write") con **todas** las seleccionadas, también las ocultas.
 
 Regla de las listas (CLAUDE.md §5): la lista de la pantalla nunca cambia en el sitio. Repintar y añadir una
 tanda montan una lista nueva y la sustituyen, siempre dentro de `lock`.
@@ -76,10 +76,11 @@ def key_label(track):
 
 class LibraryList:
     def __init__(self, page, theme, lock, chips, play_button, menu_items, on_reset=lambda: None,
-                 artist_label=lambda a: a, width=None, bulk=None):
+                 artist_label=lambda a: a, width=None, bulk=None, on_open=None):
         self.page, self.theme, self.lock = page, theme, lock
         self.chips, self.play_button, self.menu_items = chips, play_button, menu_items
         self.on_reset, self.artist_label = on_reset, artist_label
+        self.on_open = on_open                   # pulsar el título abre la ficha (tarea 14)
         self.query = ll.Query()
         self.tracks, self.index, self.folders, self.folder_names = [], ll.SearchIndex(), [], {}
         self.types, self.tags, self.type_names, self.tag_names = [], [], {}, {}
@@ -135,7 +136,8 @@ class LibraryList:
         actions = [(k, label, icon) for k, label, icon in (
             ("type", i18n.t("library.bulk_type"), ft.Icons.CATEGORY),
             ("tags", i18n.t("library.bulk_tags"), ft.Icons.LABEL_OUTLINE),
-            ("tracklist", i18n.t("library.bulk_tracklist"), ft.Icons.PLAYLIST_ADD)) if k in self.bulk]
+            ("tracklist", i18n.t("library.bulk_tracklist"), ft.Icons.PLAYLIST_ADD),
+            ("write", i18n.t("library.bulk_write"), ft.Icons.SAVE_AS)) if k in self.bulk]
         self.bulk_buttons = {k: ft.TextButton(label, icon=icon, on_click=lambda e, k=k: self.run_bulk(k))
                              for k, label, icon in actions}
         self.selection_bar = ft.Container(
@@ -321,10 +323,17 @@ class LibraryList:
             cells = [self._cell(values[k], w, theme["text_secondary"] if k in ("folder", "tags") else None)
                      for k, w in self._columns()]
         return ft.Container(
-            content=ft.Row([select, lead, ft.Column(title, spacing=2, expand=True), *cells, menu],
+            content=ft.Row([select, lead, self._title(t, title, missing), *cells, menu],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
             padding=6, bgcolor=theme["card_bg"], border_radius=8, opacity=0.6 if missing else None,
             border=ft.border.all(1, theme["border_color"]), data=t.get("id"))
+
+    def _title(self, t, lines, missing):
+        """El título y lo que va debajo. Pulsarlo abre la ficha, si LaSelecta pasó `on_open`."""
+        if missing or self.on_open is None:
+            return ft.Column(lines, spacing=2, expand=True)
+        return ft.Container(ft.Column(lines, spacing=2), expand=True, tooltip=i18n.t("library.open_sheet_tooltip"),
+                            on_click=lambda e: self.on_open(t))
 
     def _type_label(self, t):
         return self.type_names.get(t.get("type"), "")
