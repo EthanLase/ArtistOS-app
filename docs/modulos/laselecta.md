@@ -300,8 +300,8 @@ El idioma elegido, cuando haya más de uno, será del dispositivo (`LOCAL_KEYS`)
 
 **Se deciden al llegar a la tarea:**
 
-- Valores de «tipo de licencia» y de «estado del permiso» (punto de partida para el permiso: autorizado, pendiente,
-  cubierto por el pack y sin comprobar).
+- Valores de «estado del permiso» (los de «tipo de licencia» se decidieron en la tarea 16, ADR 0017; punto de
+  partida para el permiso: autorizado, pendiente, cubierto por el pack y sin comprobar).
 - Qué formatos admiten «Escribir en los archivos».
 - Si la carpeta de datos puede quedarse en una carpeta que se sincronice con la nube (tarea 6, ADR 0014).
 

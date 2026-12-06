@@ -10,10 +10,15 @@ ver la vista previa (`tag_writer.preview` y `tag_writer.write`, en un hilo apart
     sheet.write_files(fichas)         # desde la ficha o desde la barra de la selección
     sheet.use_in_song(ficha)          # «Usar en un tema…» de un beat (tarea 15, ADR 0016; la lógica, en beat_use.py)
 
+La ficha tiene además «Origen y licencia» (tarea 16, ADR 0017): origen, tipo de licencia, notas y el justificante,
+como archivo y como enlace. Se guardan con `catalog.set_license` y nunca llegan al archivo de audio. `pick_file(fn)`,
+si se da, abre el selector de archivos de LaSelecta y llama a `fn(ruta)`; sin él no sale «Elegir archivo…».
+
 Tras guardar se llama a `on_changed()`, con el que LaSelecta recarga la Biblioteca. Escribir no cambia el catálogo:
 no hace falta recargar.
 """
 import os
+import pathlib
 import sqlite3
 import threading
 
@@ -47,6 +52,20 @@ def problem_label(problem):
     return texts[problem]()
 
 
+NO_LICENSE = "none"             # la opción «Sin indicar» del desplegable (en el catálogo es "")
+
+
+def license_label(key):
+    texts = {"": lambda: i18n.t("library.license_none"), "own": lambda: i18n.t("library.license_own"),
+             "exclusive": lambda: i18n.t("library.license_exclusive"), "lease": lambda: i18n.t("library.license_lease"),
+             "free_credit": lambda: i18n.t("library.license_free_credit"),
+             "non_commercial": lambda: i18n.t("library.license_non_commercial"),
+             "royalty_free": lambda: i18n.t("library.license_royalty_free"),
+             "commission": lambda: i18n.t("library.license_commission"),
+             "other": lambda: i18n.t("library.license_other")}
+    return texts[key]() if key in texts else key
+
+
 def _plain(value):
     return "" if value is None else str(value).strip()
 
@@ -71,6 +90,24 @@ def parse_edit(rec, values):
     return changes, None
 
 
+def parse_license(rec, values):
+    """(cambios, error) del origen y la licencia de la ficha `rec` con `values` ({campo: texto} de LICENSE_FIELDS).
+
+    Solo entran los campos que cambian; vacío = sin indicar. El enlace, si lo hay, tiene que ser http(s)."""
+    changes = {}
+    for name in catalog.LICENSE_FIELDS:
+        new = _plain(values.get(name))
+        if name == "license_type" and new == NO_LICENSE:
+            new = ""
+        if name == "license_type" and new and new not in catalog.LICENSE_TYPES:
+            new = _plain(rec.get(name))             # un valor que la app no conoce no se cambia sin querer
+        if name == "license_url" and new and not catalog.is_web_link(new):
+            return {}, i18n.t("library.license_bad_url")
+        if new != _plain(rec.get(name)):
+            changes[name] = new
+    return changes, None
+
+
 def is_beat(track):
     """True si la ficha es del tipo inicial «Beat» (se llame como se llame ahora): solo esas se usan en un tema."""
     try:
@@ -82,8 +119,8 @@ def is_beat(track):
 
 
 class SheetDialogs:
-    def __init__(self, page, theme, on_changed=lambda: None, run=None):
-        self.page, self.theme, self.on_changed = page, theme, on_changed
+    def __init__(self, page, theme, on_changed=lambda: None, run=None, pick_file=None):
+        self.page, self.theme, self.on_changed, self.pick_file = page, theme, on_changed, pick_file
         # `run(fn)` ejecuta fn fuera del hilo de la pantalla; las pruebas pasan uno que la llama sin más.
         self.run = run or (lambda fn: threading.Thread(target=fn, daemon=True).start())
 
@@ -123,6 +160,80 @@ class SheetDialogs:
                 (i18n.t("library.sheet_used_in"), " · ".join(used) or "—")]
         return [self._text(f"{label}: {value}", size=12, secondary=True, selectable=True) for label, value in rows]
 
+    # ------------------------------------------------------------ origen y licencia (tarea 16)
+    def _license_inputs(self, rec, refresh):
+        """({campo: control}, sección) de «Origen y licencia». `refresh()` repinta el diálogo tras elegir archivo."""
+        th = self.theme
+        current = _plain(rec.get("license_type"))
+        keys = ("",) + catalog.LICENSE_TYPES + ((current,) if current and current not in catalog.LICENSE_TYPES else ())
+        inputs = {
+            "origin": field(th, i18n.t("library.license_origin_hint"), label=i18n.t("library.license_origin"),
+                            value=_plain(rec.get("origin"))),
+            "license_type": ft.Dropdown(label=i18n.t("library.license_type"), value=current or NO_LICENSE,
+                                        options=[ft.dropdown.Option(key=k or NO_LICENSE, text=license_label(k))
+                                                 for k in keys],
+                                        bgcolor=th["dropdown_bg"], color=th["text_primary"],
+                                        border_color=th["border_color"]),
+            "license_notes": field(th, i18n.t("library.license_notes_hint"), label=i18n.t("library.license_notes"),
+                                   value=_plain(rec.get("license_notes")), multiline=True, min_lines=2, max_lines=5),
+            "license_file": field(th, i18n.t("library.license_file_hint"), label=i18n.t("library.license_file"),
+                                  value=_plain(rec.get("license_file")), expand=True),
+            "license_url": field(th, i18n.t("library.license_url_hint"), label=i18n.t("library.license_url"),
+                                 value=_plain(rec.get("license_url")), keyboard_type=ft.KeyboardType.URL,
+                                 expand=True),
+        }
+
+        def chosen(path):
+            inputs["license_file"].value = path
+            refresh()
+
+        file_buttons = []
+        if self.pick_file:
+            file_buttons.append(ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip=i18n.t("library.license_file_choose"),
+                                              icon_color=th["accent"], on_click=lambda e: self.pick_file(chosen)))
+        file_buttons.append(ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip=i18n.t("library.license_file_open"),
+                                          icon_color=th["accent"],
+                                          on_click=lambda e: self.open_license_file(inputs["license_file"].value)))
+        url_button = ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip=i18n.t("library.license_url_open"),
+                                   icon_color=th["accent"],
+                                   on_click=lambda e: self.open_license_url(inputs["license_url"].value))
+        section = ft.Column([
+            self._text(i18n.t("library.license_section"), size=14, weight=ft.FontWeight.BOLD),
+            inputs["origin"], inputs["license_type"], inputs["license_notes"],
+            ft.Row([inputs["license_file"], *file_buttons], spacing=4),
+            ft.Row([inputs["license_url"], url_button], spacing=4),
+            self._text(i18n.t("library.license_help"), size=12, secondary=True, italic=True),
+        ], tight=True, spacing=10)
+        return inputs, section
+
+    def open_license_file(self, path):
+        """Abre el justificante con el programa del sistema (solo si el archivo está en este dispositivo)."""
+        path = _plain(path)
+        if not path or not os.path.isfile(path):
+            snack(self.page, i18n.t("library.license_file_missing"))
+            return False
+        try:
+            self.page.launch_url(pathlib.Path(path).resolve().as_uri())
+        except Exception as ex:
+            _log.warning("No se pudo abrir el justificante %s", path, exc_info=True)
+            snack(self.page, i18n.t("library.license_open_failed", error=ex))
+            return False
+        return True
+
+    def open_license_url(self, url):
+        """Abre el enlace del justificante en el navegador: solo http(s), nunca otro esquema."""
+        url = _plain(url)
+        if not catalog.is_web_link(url):
+            snack(self.page, i18n.t("library.license_bad_url"))
+            return False
+        try:
+            self.page.launch_url(url)
+        except Exception as ex:
+            _log.warning("No se pudo abrir el enlace del justificante", exc_info=True)
+            snack(self.page, i18n.t("library.license_open_failed", error=ex))
+            return False
+        return True
+
     def open(self, track):
         """La ficha de una pista: se edita y se guarda en el catálogo; el archivo no se toca."""
         rec = catalog.get_track(track.get("id"))
@@ -136,6 +247,7 @@ class SheetDialogs:
                                  value="" if value is None else str(value),
                                  keyboard_type=ft.KeyboardType.NUMBER if name == "bpm" else None)
         error = self._text("", size=12, visible=False, color=self.theme["danger"])
+        lic_inputs, lic_section = self._license_inputs(rec, lambda: self._refresh(dlg))
         try:
             info = self._info_lines(track, rec)
         except Exception:
@@ -144,13 +256,19 @@ class SheetDialogs:
 
         def save():
             changes, problem = parse_edit(rec, {k: f.value for k, f in inputs.items()})
+            lic_changes = {}
+            if not problem:
+                lic_changes, problem = parse_license(rec, {k: f.value for k, f in lic_inputs.items()})
             if problem:
                 error.value, error.visible = problem, True
                 self._refresh(dlg)
                 return False
-            if changes:
+            if changes or lic_changes:
                 try:
-                    catalog.edit_track(rec["id"], **changes)
+                    if lic_changes:
+                        catalog.set_license(rec["id"], **lic_changes)
+                    if changes:
+                        catalog.edit_track(rec["id"], **changes)
                 except (sqlite3.Error, OSError, KeyError, ValueError) as ex:
                     _log.warning("No se pudo guardar la ficha %s", rec.get("id"), exc_info=True)
                     snack(self.page, i18n.t("library.sheet_save_failed", error=ex))
@@ -183,7 +301,7 @@ class SheetDialogs:
             modal=True,
             title=ft.Text(i18n.t("library.sheet_title", title=rec.get("title") or os.path.basename(rec["path"])),
                           color=self.theme["text_primary"], size=17),
-            content=ft.Column([*inputs.values(), error, *info,
+            content=ft.Column([*inputs.values(), error, lic_section, *info,
                                self._text(i18n.t("library.sheet_catalog_only"), size=12, secondary=True,
                                           italic=True)],
                               tight=True, width=self._width(), scroll=ft.ScrollMode.AUTO, spacing=10),
