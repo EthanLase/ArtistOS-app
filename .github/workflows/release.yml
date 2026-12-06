@@ -36,6 +36,9 @@ jobs:
         run: python -m pip install git-cliff==2.14.2
       - name: Generar las notas de esta versión
         run: git-cliff --latest --strip header --output notas.md
+      # Lo que no sale de los commits: avisos que el usuario tiene que leer antes de instalar.
+      - name: Añadir los problemas conocidos
+        run: cat .github/notas-problemas-conocidos.md >> notas.md
       - name: Crear la Release en GitHub
         env:
           GH_TOKEN: ${{ github.token }}
