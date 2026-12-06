@@ -312,6 +312,74 @@ class RutasTest(Base):
         self.assertTrue(os.path.isfile(os.path.join(dest_folder, "beat.mp3")))
 
 
+def load_data_store(env, home):
+    """Carga una copia aparte de data_store con esas variables de entorno y ese «~», sin tocar la de las pruebas."""
+    import importlib.util
+    from unittest import mock
+    spec = importlib.util.spec_from_file_location("ds_probe", os.path.join(HERE, "data_store.py"))
+    probe = importlib.util.module_from_spec(spec)
+    clean = {k: v for k, v in os.environ.items() if k not in ("FLET_APP_STORAGE_DATA", "FLET_PLATFORM")}
+    with mock.patch.dict(os.environ, {**clean, **env}, clear=True), \
+            mock.patch("os.path.expanduser", lambda p: p.replace("~", home, 1)):
+        spec.loader.exec_module(probe)
+    return probe
+
+
+class CarpetaDeMusicaTest(unittest.TestCase):
+    """Dónde busca la música cada forma de abrir la app (arreglo del .exe, 2026-12-06)."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(dir=TMP)
+        self.store = os.path.join(self.home, "Documents", "flet", "artistos")
+        self.documents = os.path.join(self.home, "Documents", "ArtistOS", "Proyectos")
+
+    def put(self, *parts):
+        path = os.path.join(*parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("x")
+        return path
+
+    def test_desde_vscode_la_musica_esta_en_documentos_y_los_datos_junto_al_codigo(self):
+        probe = load_data_store({}, self.home)
+        self.assertEqual(probe.MUSIC_DIR, self.documents)
+        self.assertEqual(probe.BASE_DIR, os.path.dirname(HERE))
+        self.assertEqual(probe.EXTRA_MUSIC_DIRS, ())
+
+    def test_el_exe_busca_la_musica_en_documentos_como_vscode(self):
+        probe = load_data_store({"FLET_APP_STORAGE_DATA": self.store, "FLET_PLATFORM": "windows"}, self.home)
+        self.assertEqual(probe.MUSIC_DIR, self.documents)
+        self.assertEqual(probe.BASE_DIR, self.store)                    # los datos, en su carpeta de siempre
+        beat = self.put(self.documents, "Album Debut", "Tema", "beat.mp3")
+        self.assertEqual(probe.resolve_path("Album Debut/Tema/beat.mp3"), beat)
+        self.assertEqual(probe.to_stored_path(beat), "Album Debut/Tema/beat.mp3")
+
+    def test_el_exe_sigue_encontrando_lo_que_quedo_en_su_carpeta_de_datos(self):
+        probe = load_data_store({"FLET_APP_STORAGE_DATA": self.store, "FLET_PLATFORM": "windows"}, self.home)
+        old = self.put(self.store, "Proyectos", "Album", "recibido.mp3")
+        self.assertEqual(probe.resolve_path("Album/recibido.mp3", by_name=False), old)
+        self.assertEqual(probe.resolve_path("C:/Users/x/Documents/ArtistOS/Proyectos/Album/recibido.mp3",
+                                            by_name=False), old)
+        self.assertEqual(probe.expected_path("Album/otro.mp3"),
+                         os.path.join(self.documents, "Album", "otro.mp3"))      # lo nuevo va a Documentos
+
+    def test_si_esta_en_los_dos_sitios_gana_documentos(self):
+        probe = load_data_store({"FLET_APP_STORAGE_DATA": self.store, "FLET_PLATFORM": "macos"}, self.home)
+        self.put(self.store, "Proyectos", "Album", "beat.mp3")
+        beat = self.put(self.documents, "Album", "beat.mp3")
+        self.assertEqual(probe.resolve_path("Album/beat.mp3"), beat)
+
+    def test_android_no_cambia(self):
+        probe = load_data_store({"FLET_APP_STORAGE_DATA": self.store, "FLET_PLATFORM": "android"}, self.home)
+        self.assertEqual(probe.MUSIC_DIR, os.path.join(self.store, "Proyectos"))
+        self.assertEqual(probe.EXTRA_MUSIC_DIRS, ())
+        self.assertFalse(probe.PACKAGED_DESKTOP)
+
+    def test_las_pruebas_sin_flet_platform_no_tocan_documentos(self):
+        probe = load_data_store({"FLET_APP_STORAGE_DATA": self.store}, self.home)
+        self.assertEqual(probe.MUSIC_DIR, os.path.join(self.store, "Proyectos"))
+
+
 class DatosQueViajanTest(Base):
     """Claves del dispositivo (LOCAL_KEYS) frente a los datos que se exportan o sincronizan."""
 
