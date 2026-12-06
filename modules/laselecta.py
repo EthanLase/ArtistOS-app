@@ -502,7 +502,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     def library_menu(t):
         use = []
-        if library_sheet.is_beat(t) and not t.get("missing"):
+        if lib.get("beat_type") is not None and t.get("type") == lib["beat_type"] and not t.get("missing"):
             use = [ft.PopupMenuItem(text=i18n.t("library.menu_use"), icon=ft.Icons.MUSIC_NOTE,
                                     on_click=lambda e: sheet.use_in_song(t))]
         return [
@@ -544,6 +544,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             _log.warning("No se pudo leer la biblioteca del catálogo", exc_info=True)
             every, folders, kinds, tags = [], [], [], []
         lib["tracks"] = [t for t in every if not t["missing"]]
+        # El tipo «Beat», leído una vez por carga: el menú de cada fila lo consulta (tarea 15)
+        lib["beat_type"] = next((k["id"] for k in kinds if k.get("builtin") == "beat"), None)
         lib_view.set_data(every, folders, kinds, tags)
         render_library()
 
