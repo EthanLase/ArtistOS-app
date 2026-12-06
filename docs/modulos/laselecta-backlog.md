@@ -450,6 +450,7 @@ biblioteca cargada también pudo crear tracklists.
   - **Sin comprobar:** Flet real en pantalla, la copia de un WAV grande (va en un hilo, sin barra de progreso), Android
     y la sincronización real con el móvil (probada con la fusión y `sync_files.referenced`, no de punta a punta). Un
     beat `.webm` se copia al tema pero «Copiar beats» no lo lleva al móvil (`sync_files.AUDIO_EXT`).
+  - **Probada por el usuario en PC y fusionada** (PR #92, 2026-12-06).
 
 ### 16. `feat(library): origen y licencia`
 
