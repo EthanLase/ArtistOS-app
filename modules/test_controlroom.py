@@ -105,7 +105,8 @@ class ControlRoomTest(unittest.TestCase):
     # ------------------------------------------------------------ montaje
     def build(self, page=None):
         self.page = page or Page()
-        self.view = cr.build_controlroom_view(self.page, fake_flet.Ctl())
+        self.picker = fake_flet.Ctl(pick_files=lambda **kw: None)
+        self.view = cr.build_controlroom_view(self.page, self.picker)
         self.tabs = self.view.controls[0].content
         self.producer = self.tabs.tabs[0].content.content
         self.side_panel, editor_area = self.tabs.tabs[1].content.content.controls
@@ -244,6 +245,32 @@ class ControlRoomTest(unittest.TestCase):
         self.assertEqual(ds.STATE["controlroom_tab"], cr.TAB_LYRICRAFT)
         self.track_tile("Outro").on_click(None)
         self.assertEqual(self.lyrics_field.value, "barra final")
+
+    def test_cargar_otro_beat_a_mano_vacia_su_origen(self):
+        """Tarea 15 de LaSelecta (ADR 0016): un beat cargado desde LyriCraft ya no sale de una ficha."""
+        data = sample_data()
+        data["projects"][0]["tracks"][1].update(beat_path="Album_A/Outro/viejo.mp3", beat_origin="trk_de_la_ficha")
+        self.write(data)
+        self.build()
+        self.track_tile("Outro").on_click(None)
+        src = os.path.join(TMP, "fuera", "nuevo.mp3")
+        os.makedirs(os.path.dirname(src), exist_ok=True)
+        with open(src, "wb") as f:
+            f.write(b"beat")
+        self.picker.on_result(types.SimpleNamespace(files=[types.SimpleNamespace(path=src)]))
+        outro = self.on_disk()["projects"][0]["tracks"][1]
+        self.assertEqual(outro["beat_path"], "Album_A/Outro/nuevo.mp3")
+        self.assertEqual(outro["beat_origin"], "")
+        self.assertTrue(os.path.isfile(os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "nuevo.mp3")))
+
+    def test_un_tema_nuevo_nace_sin_origen_de_beat_y_los_antiguos_no_lo_ganan(self):
+        self.build()
+        self.button("+ Tema").on_click(None)
+        self.last_dialog().content.controls[0].value = "Nuevo tema"
+        self.accept_dialog()
+        tracks = self.on_disk()["projects"][0]["tracks"]
+        self.assertEqual(tracks[-1]["beat_origin"], "")
+        self.assertNotIn("beat_origin", tracks[0])          # cargar no la añade: no cuenta como cambio al sincronizar
 
     def test_el_proyecto_elegido_en_el_hub_queda_seleccionado(self):
         ds.STATE["project_id"] = "proj_b"

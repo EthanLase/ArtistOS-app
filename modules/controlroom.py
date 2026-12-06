@@ -4,7 +4,6 @@ Sustituye a la vista única de LyriCraft. Aquí vive lo que comparten las pesta�
 seleccionado y los avisos entre ellas. Producer (modules/producer.py) y LyriCraft
 (modules/lyricraft.py) no se llaman nunca directamente: lo hacen a través de ControlRoomState.
 """
-import os
 import flet as ft
 from modules import data_store as ds
 from modules import applog
@@ -56,13 +55,11 @@ class ControlRoomState:
     def paths(self):
         """(carpeta del proyecto, carpeta del tema). Las crea si no existen."""
         proj = self.project()
-        proj_folder = os.path.join(ds.MUSIC_DIR, proj.get("folder") or ds.safe_name(proj.get("name"))) \
-            if proj else ds.MUSIC_DIR
+        proj_folder = ds.project_folder(proj)
         ds.ensure_folder(proj_folder)
         trk = self.track()
         if trk:
-            trk.setdefault("folder", ds.safe_name(trk.get("title")))  # estable aunque se renombre el tema
-            track_folder = os.path.join(proj_folder, trk["folder"])
+            track_folder = ds.track_folder(proj, trk)  # fija trk["folder"]: estable aunque se renombre el tema
             ds.ensure_folder(track_folder)
         else:
             track_folder = proj_folder

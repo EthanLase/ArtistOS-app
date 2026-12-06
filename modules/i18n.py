@@ -147,6 +147,24 @@ ES = {
     "library.sheet_catalog_only": "«Guardar» cambia solo el catálogo: el archivo no se toca. El tipo y las etiquetas "
                                   "nunca se escriben en el archivo.",
     "library.sheet_write": "Guardar y escribir en el archivo…",
+    "library.sheet_used_in": "Usado en",
+    "library.sheet_use": "Guardar y usar en un tema…",
+
+    # ---------------- Biblioteca: usar un beat en un tema (tarea 15, ADR 0016)
+    "library.menu_use": "Usar en un tema…",
+    "library.use_title": "Usar «{title}» en un tema",
+    "library.use_song": "Tema",
+    "library.use_help": "Se copia el audio en la carpeta del tema y queda anotado de qué ficha salió. El original no "
+                        "se toca.",
+    "library.use_ok": "Usar",
+    "library.use_pick_one": "Elige un tema.",
+    "library.use_replaces": "Este tema ya tiene beat ({beat}): se sustituirá. El archivo anterior se queda en su "
+                            "carpeta.",
+    "library.use_no_songs": "Todavía no hay temas: créalos en ControlRoom › Producer.",
+    "library.use_missing": "No se encuentra el archivo de esta ficha.",
+    "library.use_song_gone": "Ese tema ya no existe.",
+    "library.use_failed": "No se pudo copiar el beat: {error}",
+    "library.use_done": "Beat copiado en «{song}».",
     "library.write_title": "Escribir en los archivos",
     "library.write_reading": {"one": "Leyendo {n} archivo…", "other": "Leyendo {n} archivos…"},
     "library.write_preview_failed": "No se pudo terminar: {error}",

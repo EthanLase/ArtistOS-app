@@ -501,6 +501,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         return play_b
 
     def library_menu(t):
+        use = []
+        if library_sheet.is_beat(t) and not t.get("missing"):
+            use = [ft.PopupMenuItem(text=i18n.t("library.menu_use"), icon=ft.Icons.MUSIC_NOTE,
+                                    on_click=lambda e: sheet.use_in_song(t))]
         return [
             ft.PopupMenuItem(text="Añadir a tracklist", icon=ft.Icons.PLAYLIST_ADD,
                              on_click=lambda e: pick_playlist_dialog([t])),
@@ -510,6 +514,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                              on_click=lambda e: labels.choose_tags(t)),
             ft.PopupMenuItem(text=i18n.t("library.menu_sheet"), icon=ft.Icons.EDIT,
                              on_click=lambda e: sheet.open(t)),
+            *use,
         ]
 
     @one_at_a_time
