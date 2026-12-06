@@ -3,7 +3,8 @@ La lista de la Biblioteca sin Flet: búsqueda, filtros, orden y tandas (tarea 11
 
 Trabaja con las fichas tal como las da `laselecta.track_from_catalog`: diccionarios con `title`, `artist`,
 `album`, `genre`, `file`, `bpm` (texto), `key`, `duration`, `folder_id`, `added_at` y `missing`; desde la
-tarea 12, también `type` (id del tipo o None) y `tags` (conjunto de ids de etiqueta).
+tarea 12, también `type` (id del tipo o None) y `tags` (conjunto de ids de etiqueta); desde la tarea 17,
+`permissions` (los estados del permiso de sus samples, "" = sin indicar).
 
     query = Query(text="noche am", folders={1}, sort="bpm")
     shown = apply(tracks, query, index)       # index = SearchIndex(tracks), se rehace al recargar
@@ -12,7 +13,8 @@ tarea 12, también `type` (id del tipo o None) y `tags` (conjunto de ids de etiq
 - La búsqueda no distingue mayúsculas ni tildes, y con varias palabras tienen que estar todas.
 - Una ficha sin el dato por el que se ordena va al final, en los dos sentidos.
 - Tipos: vale cualquiera de los marcados (`NO_TYPE` = «Sin tipo»). Etiquetas: tiene que tener todas las
-  marcadas, porque sirven para afinar.
+  marcadas, porque sirven para afinar. Permiso de samples: vale cualquiera de los marcados en alguno de sus
+  samples (una pista sin samples no sale).
 """
 import unicodedata
 from dataclasses import dataclass, field
@@ -36,6 +38,7 @@ class Query:
     folders: set = field(default_factory=set)     # ids de carpeta; vacío = todas
     types: set = field(default_factory=set)       # ids de tipo o NO_TYPE; vacío = todos
     tags: set = field(default_factory=set)        # ids de etiqueta: tiene que tenerlas todas
+    permissions: set = field(default_factory=set)  # estados del permiso de sus samples ("" = sin indicar)
     only_unanalyzed: bool = False                 # sin BPM o sin tonalidad
     show_missing: bool = False                    # también las fichas cuyo archivo no está
     sort: str = "title"
@@ -87,6 +90,8 @@ def matches(track, query, index=None, words=None):
     if query.types and (track.get("type") or NO_TYPE) not in query.types:
         return False
     if query.tags and not query.tags <= (track.get("tags") or set()):
+        return False
+    if query.permissions and not query.permissions & (track.get("permissions") or set()):
         return False
     if query.only_unanalyzed and is_analyzed(track):
         return False
@@ -164,4 +169,4 @@ def layout_for(width):
 def active_filters(query):
     """Cuántos filtros hay puestos (sin contar la búsqueda ni el orden): el número del botón «Filtros»."""
     return (1 if query.folders else 0) + (1 if query.types else 0) + (1 if query.tags else 0) \
-        + int(query.only_unanalyzed) + int(query.show_missing)
+        + (1 if query.permissions else 0) + int(query.only_unanalyzed) + int(query.show_missing)

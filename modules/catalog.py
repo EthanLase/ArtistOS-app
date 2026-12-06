@@ -44,7 +44,7 @@ BACKUP_DIR_NAME = "catalog_backups"
 AUX_SUFFIXES = ("-wal", "-shm", "-journal")
 BUSY_TIMEOUT = 10
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def _create_v1(conn):
@@ -195,7 +195,38 @@ def _create_v5(conn):
         conn.execute(f"ALTER TABLE tracks ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
 
 
-_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3, 3: _create_v4, 4: _create_v5}
+# Fuentes de samples y sus usos (tarea 17, ADR 0017). Todo texto opcional, `''` por defecto.
+SOURCE_FIELDS = ("title", "artist", "obtained_from", "conditions")
+USE_FIELDS = ("fragment", "permission", "proof")
+# Estados del permiso de cada uso (decisión del usuario, 2026-12-06). Se guarda la clave; "" = sin indicar.
+PERMISSION_STATES = ("not_needed", "pending", "granted", "denied")
+
+
+def _create_v6(conn):
+    """Versión 6 (tarea 17): fuentes de samples y sus usos en las fichas (ADR 0017).
+
+    - `sample_sources`: obra o pack, artista, de dónde se consiguió y condiciones. Se escribe una vez.
+    - `sample_uses`: cada vez que una ficha usa una fuente, con su fragmento, el estado del permiso y el
+      justificante (texto libre: un enlace o una nota). El permiso va en el uso, no en la fuente.
+    - Borrar una ficha borra sus usos. Borrar una fuente también (la pantalla avisa antes, con `source_usage`).
+    """
+    cols = "".join(f", {name} TEXT NOT NULL DEFAULT ''" for name in SOURCE_FIELDS)
+    conn.execute(f"""CREATE TABLE sample_sources (
+        id INTEGER PRIMARY KEY{cols},
+        added_at TEXT NOT NULL,
+        changed_at TEXT NOT NULL)""")
+    cols = "".join(f", {name} TEXT NOT NULL DEFAULT ''" for name in USE_FIELDS)
+    conn.execute(f"""CREATE TABLE sample_uses (
+        id INTEGER PRIMARY KEY,
+        track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        source_id INTEGER NOT NULL REFERENCES sample_sources(id) ON DELETE CASCADE{cols},
+        added_at TEXT NOT NULL,
+        changed_at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX sample_uses_track ON sample_uses (track_id)")
+    conn.execute("CREATE INDEX sample_uses_source ON sample_uses (source_id)")
+
+
+_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3, 3: _create_v4, 4: _create_v5, 5: _create_v6}
 
 _lock = threading.Lock()
 _local = threading.local()
@@ -695,11 +726,12 @@ def add_folder(folder):
 
 def removal_impact(folder_id):
     """Lo que se pierde al quitar una carpeta: {tracks: fichas, manual: fichas con datos escritos a mano,
-    también un tipo elegido, etiquetas, o origen y licencia}."""
+    también un tipo elegido, etiquetas, origen y licencia, o samples}."""
     license_set = "".join(f" OR {name} != ''" for name in LICENSE_FIELDS)
     row = connection().execute(
         "SELECT count(*), coalesce(sum(manual_fields != '[]' "
-        f"OR EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = tracks.id){license_set}), 0) "
+        "OR EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = tracks.id) "
+        f"OR EXISTS (SELECT 1 FROM sample_uses u WHERE u.track_id = tracks.id){license_set}), 0) "
         "FROM tracks WHERE folder_id = ?",
         (folder_id,)).fetchone()
     return {"tracks": row[0], "manual": row[1]}
@@ -1514,3 +1546,180 @@ def set_license(track_id, **changes):
         if not conn.execute(f"UPDATE tracks SET {sets}, changed_at = ? WHERE id = ?",
                             (*changes.values(), _now(), track_id)).rowcount:
             raise LicenseError("unknown")
+
+
+# ------------------------------------------------------------------ fuentes de samples (tarea 17, ADR 0017)
+
+class SampleError(ValueError):
+    """Una fuente o un uso que no se puede guardar. `reason`:
+
+    - empty: una fuente sin título ni artista (no se distinguiría en la lista).
+    - bad_permission: el estado del permiso no es de PERMISSION_STATES.
+    - unknown: la fuente, el uso o la ficha no existen.
+    - read_only: el catálogo es de una versión más nueva que la app.
+    """
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _sample_writable():
+    if is_read_only():
+        raise SampleError("read_only")
+    return connection()
+
+
+def _clean_fields(changes, allowed):
+    unknown = set(changes) - set(allowed)
+    if unknown:
+        raise ValueError(f"Campos desconocidos: {sorted(unknown)}")
+    return {name: (value or "").strip() for name, value in changes.items()}
+
+
+def sample_sources():
+    """Las fuentes, por título y artista: [{id, title, artist, obtained_from, conditions, uses}].
+    `uses`: en cuántos usos (de cualquier ficha) aparece."""
+    rows = connection().execute(
+        f"SELECT s.id, {', '.join('s.' + n for n in SOURCE_FIELDS)}, "
+        "(SELECT count(*) FROM sample_uses u WHERE u.source_id = s.id) FROM sample_sources s").fetchall()
+    out = [dict(zip(("id",) + SOURCE_FIELDS + ("uses",), r)) for r in rows]
+    out.sort(key=lambda s: (_name_key(s["title"]), _name_key(s["artist"]), s["id"]))
+    return out
+
+
+def add_source(**fields):
+    """Crea una fuente con los campos de SOURCE_FIELDS. Necesita título o artista. Devuelve su id."""
+    fields = _clean_fields(fields, SOURCE_FIELDS)
+    if not (fields.get("title") or fields.get("artist")):
+        raise SampleError("empty")
+    conn = _sample_writable()
+    now = _now()
+    names = list(fields)
+    with transaction(conn):
+        source_id = conn.execute(
+            f"INSERT INTO sample_sources ({''.join(n + ', ' for n in names)}added_at, changed_at) "
+            f"VALUES ({''.join('?, ' for _ in names)}?, ?)", (*fields.values(), now, now)).lastrowid
+    _log.info("Fuente de sample creada: %s", source_id)
+    return source_id
+
+
+def edit_source(source_id, **changes):
+    """Cambia campos de una fuente. No puede quedarse sin título ni artista."""
+    changes = _clean_fields(changes, SOURCE_FIELDS)
+    conn = _sample_writable()
+    with transaction(conn):
+        row = conn.execute("SELECT title, artist FROM sample_sources WHERE id = ?", (source_id,)).fetchone()
+        if row is None:
+            raise SampleError("unknown")
+        after = {"title": row[0], "artist": row[1], **changes}
+        if not (after["title"] or after["artist"]):
+            raise SampleError("empty")
+        if changes:
+            sets = "".join(f"{n} = ?, " for n in changes)
+            conn.execute(f"UPDATE sample_sources SET {sets}changed_at = ? WHERE id = ?",
+                         (*changes.values(), _now(), source_id))
+
+
+def source_usage(source_id):
+    """Dónde se usa una fuente: [{use_id, track_id, title, path, missing, fragment, permission}], por título."""
+    rows = connection().execute(
+        "SELECT u.id, t.id, t.title, t.path, t.missing, u.fragment, u.permission FROM sample_uses u "
+        "JOIN tracks t ON t.id = u.track_id WHERE u.source_id = ? ORDER BY t.title COLLATE NOCASE, t.path, u.id",
+        (source_id,)).fetchall()
+    return [{"use_id": r[0], "track_id": r[1], "title": r[2], "path": r[3], "missing": bool(r[4]),
+             "fragment": r[5], "permission": r[6]} for r in rows]
+
+
+def delete_source(source_id):
+    """Borra una fuente **y sus usos**. Devuelve cuántos usos tenía (la pantalla lo enseña antes y pide
+    confirmación si son más de cero)."""
+    conn = _sample_writable()
+    with transaction(conn):
+        used = [r[0] for r in conn.execute("SELECT DISTINCT track_id FROM sample_uses WHERE source_id = ?",
+                                           (source_id,))]
+        uses = conn.execute("SELECT count(*) FROM sample_uses WHERE source_id = ?", (source_id,)).fetchone()[0]
+        if not conn.execute("DELETE FROM sample_sources WHERE id = ?", (source_id,)).rowcount:
+            raise SampleError("unknown")
+        now = _now()
+        conn.executemany("UPDATE tracks SET changed_at = ? WHERE id = ?", [(now, t) for t in used])
+    _log.info("Fuente de sample %s borrada con %s usos", source_id, uses)
+    return uses
+
+
+def _check_use(changes):
+    if changes.get("permission") and changes["permission"] not in PERMISSION_STATES:
+        raise SampleError("bad_permission")
+
+
+def track_samples(track_id):
+    """Los samples de una ficha, en el orden en que se añadieron: [{id, source_id, fragment, permission, proof,
+    source: {campos de la fuente}}]."""
+    rows = connection().execute(
+        f"SELECT u.id, u.source_id, {', '.join('u.' + n for n in USE_FIELDS)}, "
+        f"{', '.join('s.' + n for n in SOURCE_FIELDS)} FROM sample_uses u "
+        "JOIN sample_sources s ON s.id = u.source_id WHERE u.track_id = ? ORDER BY u.id", (track_id,)).fetchall()
+    n = len(USE_FIELDS)
+    return [{"id": r[0], "source_id": r[1], **dict(zip(USE_FIELDS, r[2:2 + n])),
+             "source": dict(zip(SOURCE_FIELDS, r[2 + n:]))} for r in rows]
+
+
+def add_sample_use(track_id, source_id, **fields):
+    """Enlaza una fuente con una ficha (campos de USE_FIELDS). La misma fuente puede estar dos veces en una
+    ficha (dos fragmentos distintos). Devuelve el id del uso."""
+    fields = _clean_fields(fields, USE_FIELDS)
+    _check_use(fields)
+    conn = _sample_writable()
+    now = _now()
+    names = list(fields)
+    with transaction(conn):
+        if not conn.execute("SELECT 1 FROM tracks WHERE id = ?", (track_id,)).fetchone() or \
+                not conn.execute("SELECT 1 FROM sample_sources WHERE id = ?", (source_id,)).fetchone():
+            raise SampleError("unknown")
+        use_id = conn.execute(
+            f"INSERT INTO sample_uses (track_id, source_id, {''.join(n + ', ' for n in names)}added_at, changed_at) "
+            f"VALUES (?, ?, {''.join('?, ' for _ in names)}?, ?)",
+            (track_id, source_id, *fields.values(), now, now)).lastrowid
+        conn.execute("UPDATE tracks SET changed_at = ? WHERE id = ?", (now, track_id))
+    return use_id
+
+
+def edit_sample_use(use_id, **changes):
+    """Cambia el fragmento, el permiso o el justificante de un uso (`source_id` cambia la fuente)."""
+    source_id = changes.pop("source_id", None)
+    changes = _clean_fields(changes, USE_FIELDS)
+    _check_use(changes)
+    conn = _sample_writable()
+    now = _now()
+    with transaction(conn):
+        row = conn.execute("SELECT track_id FROM sample_uses WHERE id = ?", (use_id,)).fetchone()
+        if row is None:
+            raise SampleError("unknown")
+        if source_id is not None:
+            if not conn.execute("SELECT 1 FROM sample_sources WHERE id = ?", (source_id,)).fetchone():
+                raise SampleError("unknown")
+            changes["source_id"] = source_id
+        if changes:
+            sets = "".join(f"{n} = ?, " for n in changes)
+            conn.execute(f"UPDATE sample_uses SET {sets}changed_at = ? WHERE id = ?", (*changes.values(), now, use_id))
+            conn.execute("UPDATE tracks SET changed_at = ? WHERE id = ?", (now, row[0]))
+
+
+def remove_sample_use(use_id):
+    """Quita un uso de su ficha (la fuente se queda)."""
+    conn = _sample_writable()
+    with transaction(conn):
+        row = conn.execute("SELECT track_id FROM sample_uses WHERE id = ?", (use_id,)).fetchone()
+        if row is None:
+            raise SampleError("unknown")
+        conn.execute("DELETE FROM sample_uses WHERE id = ?", (use_id,))
+        conn.execute("UPDATE tracks SET changed_at = ? WHERE id = ?", (_now(), row[0]))
+
+
+def track_permissions():
+    """{id de ficha: {estados del permiso de sus usos}} de las fichas con samples ("" = sin indicar), para el
+    filtro de la Biblioteca."""
+    out = {}
+    for track_id, permission in connection().execute("SELECT track_id, permission FROM sample_uses"):
+        out.setdefault(track_id, set()).add(permission)
+    return out

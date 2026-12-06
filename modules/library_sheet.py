@@ -14,6 +14,9 @@ La ficha tiene además «Origen y licencia» (tarea 16, ADR 0017): origen, tipo 
 como archivo y como enlace. Se guardan con `catalog.set_license` y nunca llegan al archivo de audio. `pick_file(fn)`,
 si se da, abre el selector de archivos de LaSelecta y llama a `fn(ruta)`; sin él no sale «Elegir archivo…».
 
+Y «Samples» (tarea 17): la lista de los samples de la pista y un botón que guarda la ficha y abre sus samples
+(`library_samples.SampleDialogs.for_track`); al cerrarlos vuelve la ficha.
+
 Tras guardar se llama a `on_changed()`, con el que LaSelecta recarga la Biblioteca. Escribir no cambia el catálogo:
 no hace falta recargar.
 """
@@ -30,6 +33,7 @@ from modules import catalog
 from modules import data_store as ds
 from modules import i18n
 from modules import tag_writer
+from modules.library_samples import SampleDialogs, permission_label, source_label
 from modules.library_view import type_name
 from modules.ui_helpers import field, snack
 
@@ -123,6 +127,7 @@ class SheetDialogs:
         self.page, self.theme, self.on_changed, self.pick_file = page, theme, on_changed, pick_file
         # `run(fn)` ejecuta fn fuera del hilo de la pantalla; las pruebas pasan uno que la llama sin más.
         self.run = run or (lambda fn: threading.Thread(target=fn, daemon=True).start())
+        self.samples = SampleDialogs(page, theme, on_changed=on_changed)
 
     def _text(self, value, size=13, secondary=False, **kw):
         color = kw.pop("color", None) or (self.theme["text_secondary"] if secondary else self.theme["text_primary"])
@@ -205,6 +210,18 @@ class SheetDialogs:
             self._text(i18n.t("library.license_help"), size=12, secondary=True, italic=True),
         ], tight=True, spacing=10)
         return inputs, section
+
+    # ------------------------------------------------------------ samples (tarea 17)
+    def _sample_lines(self, rec):
+        """Una línea por sample de la ficha: fuente, permiso y fragmento. Solo se ven; se editan en su diálogo."""
+        try:
+            uses = catalog.track_samples(rec["id"])
+        except sqlite3.Error:
+            _log.warning("No se pudieron leer los samples de la ficha %s", rec.get("id"), exc_info=True)
+            uses = []
+        lines = [" · ".join(x for x in (source_label(u["source"]), permission_label(u["permission"]), u["fragment"])
+                            if x) for u in uses] or [i18n.t("samples.sheet_none")]
+        return [self._text(line, size=12, secondary=True, selectable=True) for line in lines]
 
     def open_license_file(self, path):
         """Abre el justificante con el programa del sistema (solo si el archivo está en este dispositivo)."""
@@ -293,6 +310,12 @@ class SheetDialogs:
                 self.page.close(dlg)
                 self.use_in_song(track)
 
+        def on_samples(e):
+            if save():
+                self.page.close(dlg)
+                title = (catalog.get_track(rec["id"]) or rec).get("title") or os.path.basename(rec["path"])
+                self.samples.for_track(dict(track, id=rec["id"], title=title), on_close=lambda: self.open(track))
+
         use_button = []
         if is_beat(rec):
             use_button = [ft.TextButton(i18n.t("library.sheet_use"), icon=ft.Icons.MUSIC_NOTE, on_click=on_use,
@@ -301,7 +324,12 @@ class SheetDialogs:
             modal=True,
             title=ft.Text(i18n.t("library.sheet_title", title=rec.get("title") or os.path.basename(rec["path"])),
                           color=self.theme["text_primary"], size=17),
-            content=ft.Column([*inputs.values(), error, lic_section, *info,
+            content=ft.Column([*inputs.values(), error, lic_section,
+                               self._text(i18n.t("samples.sheet_section"), size=14, weight=ft.FontWeight.BOLD),
+                               *self._sample_lines(rec),
+                               ft.TextButton(i18n.t("samples.sheet_button"), icon=ft.Icons.LIBRARY_MUSIC,
+                                             on_click=on_samples, style=ft.ButtonStyle(color=self.theme["accent"])),
+                               *info,
                                self._text(i18n.t("library.sheet_catalog_only"), size=12, secondary=True,
                                           italic=True)],
                               tight=True, width=self._width(), scroll=ft.ScrollMode.AUTO, spacing=10),

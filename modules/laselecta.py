@@ -26,6 +26,7 @@ from modules import downloads
 from modules import gig_sync
 from modules import legacy_import
 from modules import library_labels
+from modules import library_samples
 from modules import library_sheet
 from modules import library_list
 from modules import library_view
@@ -459,6 +460,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         on_open=lambda t: sheet.open(t))
     list_view = lib_view.list_view
     labels = library_labels.LabelDialogs(page, theme, on_changed=lambda: load_library())
+    samples = library_samples.SampleDialogs(page, theme, on_changed=lambda: load_library())
     sheet = library_sheet.SheetDialogs(page, theme, on_changed=lambda: load_library(),
                                        pick_file=pick_license_file if can_pick else None)
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
@@ -548,8 +550,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             every = [track_from_catalog(rec) for rec in catalog.tracks()]
             folders = catalog.folders()
             kinds, tags, tagged = catalog.types(), catalog.tags(), catalog.track_tag_ids()
+            permissions = catalog.track_permissions()
             for t in every:
                 t["tags"] = tagged.get(t["id"], set())
+                t["permissions"] = permissions.get(t["id"], set())
         except Exception:
             _log.warning("No se pudo leer la biblioteca del catálogo", exc_info=True)
             every, folders, kinds, tags = [], [], [], []
@@ -1219,6 +1223,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                     btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
                         bgcolor=theme["neutral_btn"]),
                     btn(theme, i18n.t("library.labels_button"), ft.Icons.LABEL_OUTLINE, labels.manage,
+                        bgcolor=theme["neutral_btn"]),
+                    btn(theme, i18n.t("samples.manage_button"), ft.Icons.LIBRARY_MUSIC, samples.manage,
                         bgcolor=theme["neutral_btn"]),
                     btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
                     cancel_scan_btn, analyze_btn, cancel_analysis_btn,

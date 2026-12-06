@@ -1,8 +1,10 @@
 # 0017. Origen y licencia en la ficha; fuentes de samples reutilizables
 
-- **Estado:** aceptada; la ficha implementada el 2026-12-06 (tarea 16 de LaSelecta); las fuentes de samples, pendientes
+- **Estado:** aceptada; la ficha implementada el 2026-12-06 (tarea 16 de LaSelecta) y las fuentes de samples el mismo día
+  (tarea 17)
 - **Fecha:** 2026-11-27
-- **Código relacionado:** ninguno todavía. Enlaza con Composer ([controlroom.md](../modulos/controlroom.md))
+- **Código relacionado:** `modules/catalog.py`, `modules/library_sheet.py`, `modules/library_samples.py`. Enlaza con
+  Composer ([controlroom.md](../modulos/controlroom.md))
 
 ## Contexto
 
@@ -47,3 +49,13 @@ dónde sale cada sample, y una misma fuente (un disco, un pack) se usa en varios
   cosa. La ruta del archivo vale solo en este equipo (el catálogo no se sincroniza, ADR 0015).
 - No cuentan como etiquetas escritas a mano (`manual_fields`): el escaneo no los toca y `tag_writer` nunca los
   escribe. `removal_impact` sí los cuenta como datos que se pierden al quitar una carpeta.
+
+## Anotación (2026-12-06, tarea 17)
+
+- Esquema 6 del catálogo: `sample_sources` (obra o pack, artista, de dónde salió, condiciones) y `sample_uses`
+  (ficha, fuente, fragmento, permiso, justificante). La lógica, en `catalog.py`; la pantalla, en `library_samples.py`.
+- **Estados del permiso** (decisión del usuario), lista fija en `catalog.PERMISSION_STATES`: `not_needed` (no hace
+  falta), `pending`, `granted` (concedido) y `denied`. Vacío = «Sin indicar».
+- **Versión mínima** (decisión del usuario: poca importancia a este nivel de la app): el justificante del uso es un solo
+  campo de texto, enlace o nota, sin selector de archivos. Una fuente necesita al menos título o artista.
+- Borrar una fuente borra sus usos; la pantalla avisa antes con cuántos son.
