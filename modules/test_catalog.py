@@ -239,7 +239,7 @@ class SchemaTests(CatalogCase):
         conn.commit()
         conn.close()
         conn = catalog.connection()
-        self.assertEqual(catalog._version(conn), 5)
+        self.assertEqual(catalog._version(conn), catalog.SCHEMA_VERSION)
         for track in catalog.tracks():
             self.assertEqual([track[n] for n in catalog.LICENSE_FIELDS], [""] * 5)
         self.assertEqual(len(catalog.track_tag_ids()), 2)
@@ -1032,3 +1032,177 @@ class LicenseTests(LabelCase):
             with self.assertRaises(catalog.LicenseError) as cm:
                 catalog.set_license(self.ids["uno"], origin="x")
         self.assertEqual(cm.exception.reason, "read_only")
+
+
+# ------------------------------------------------------------------ fuentes de samples (tarea 17)
+
+class SampleSchemaTests(CatalogCase):
+    def test_a_version_5_catalog_gets_sample_tables_keeping_everything(self):
+        """El catálogo de la tarea 16 (versión 5) pasa a la 6 con copia previa, sin fuentes ni usos."""
+        conn = sqlite3.connect(catalog.path())
+        for create in (catalog._create_v1, catalog._create_v2, catalog._create_v3, catalog._create_v4,
+                       catalog._create_v5):
+            create(conn)
+        _add_folder_and_tracks(conn)
+        _add_playlist(conn)
+        conn.execute("UPDATE tracks SET license_type = 'lease'")
+        conn.execute("PRAGMA user_version = 5")
+        conn.commit()
+        conn.close()
+        conn = catalog.connection()
+        self.assertEqual(catalog._version(conn), 6)
+        self.assertEqual(catalog.sample_sources(), [])
+        self.assertEqual(catalog.track_permissions(), {})
+        self.assertEqual({t["license_type"] for t in catalog.tracks()}, {"lease"})
+        self.assertEqual(len(catalog.playlist_entries("pl_1")), 1)
+        backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v5.db")
+        self.assertEqual(version_of(backup), 5)
+        self.assertNotIn("sample_sources", tables_of(backup))
+
+
+class SampleTests(LabelCase):
+    """Fuentes de samples y sus usos (tarea 17, ADR 0017)."""
+
+    def source(self, **fields):
+        return catalog.add_source(**({"title": "Disco Z", "artist": "Grupo"} | fields))
+
+    def test_a_source_is_written_once_and_trimmed(self):
+        sid = catalog.add_source(title="  Pack Soul Vol. 2 ", artist="", obtained_from="Splice",
+                                 conditions="Libre de derechos salvo reventa")
+        [src] = catalog.sample_sources()
+        self.assertEqual(src, {"id": sid, "title": "Pack Soul Vol. 2", "artist": "", "obtained_from": "Splice",
+                               "conditions": "Libre de derechos salvo reventa", "uses": 0})
+
+    def test_a_source_needs_a_title_or_an_artist(self):
+        for fields in ({}, {"title": "  ", "obtained_from": "eBay"}):
+            with self.assertRaises(catalog.SampleError) as cm:
+                catalog.add_source(**fields)
+            self.assertEqual(cm.exception.reason, "empty")
+        sid = catalog.add_source(artist="Solo artista")
+        with self.assertRaises(catalog.SampleError) as cm:
+            catalog.edit_source(sid, artist="")
+        self.assertEqual(cm.exception.reason, "empty")
+        catalog.edit_source(sid, title="Ahora con título", artist="")
+        self.assertEqual(catalog.sample_sources()[0]["title"], "Ahora con título")
+        with self.assertRaises(ValueError):
+            catalog.add_source(title="x", notes="no existe")
+
+    def test_sources_are_sorted_without_case_or_accents(self):
+        for title in ("zeta", "Ábaco", "beta"):
+            catalog.add_source(title=title)
+        self.assertEqual([s["title"] for s in catalog.sample_sources()], ["Ábaco", "beta", "zeta"])
+
+    def test_the_same_source_can_have_different_permissions_in_two_tracks(self):
+        sid = self.source()
+        catalog.add_sample_use(self.ids["uno"], sid, fragment="0:12–0:20, bajo", permission="granted",
+                               proof="https://example.com/correo")
+        catalog.add_sample_use(self.ids["dos"], sid, fragment="intro", permission="pending")
+        [a] = catalog.track_samples(self.ids["uno"])
+        [b] = catalog.track_samples(self.ids["dos"])
+        self.assertEqual((a["permission"], a["fragment"], a["proof"]),
+                         ("granted", "0:12–0:20, bajo", "https://example.com/correo"))
+        self.assertEqual((b["permission"], b["proof"]), ("pending", ""))
+        self.assertEqual(a["source"]["title"], "Disco Z")
+        self.assertEqual(catalog.track_permissions(), {self.ids["uno"]: {"granted"}, self.ids["dos"]: {"pending"}})
+        self.assertEqual(catalog.sample_sources()[0]["uses"], 2)
+        self.assertEqual([u["title"] for u in catalog.source_usage(sid)], ["dos", "uno"])
+
+    def test_editing_a_source_shows_in_every_track(self):
+        sid = self.source()
+        catalog.add_sample_use(self.ids["uno"], sid)
+        catalog.add_sample_use(self.ids["dos"], sid)
+        catalog.edit_source(sid, title="Disco Z (reedición)")
+        self.assertEqual({catalog.track_samples(self.ids[n])[0]["source"]["title"] for n in ("uno", "dos")},
+                         {"Disco Z (reedición)"})
+
+    def test_editing_and_removing_a_use(self):
+        sid, other = self.source(), self.source(title="Otro")
+        use = catalog.add_sample_use(self.ids["uno"], sid, permission="pending")
+        catalog.edit_sample_use(use, permission="granted", proof="Correo del 3 de mayo", source_id=other)
+        [u] = catalog.track_samples(self.ids["uno"])
+        self.assertEqual((u["permission"], u["proof"], u["source_id"]), ("granted", "Correo del 3 de mayo", other))
+        catalog.edit_sample_use(use, permission="")
+        self.assertEqual(catalog.track_permissions(), {self.ids["uno"]: {""}})
+        catalog.remove_sample_use(use)
+        self.assertEqual(catalog.track_samples(self.ids["uno"]), [])
+        self.assertEqual(len(catalog.sample_sources()), 2)               # la fuente se queda
+
+    def test_wrong_values_change_nothing(self):
+        sid = self.source()
+        with self.assertRaises(catalog.SampleError) as cm:
+            catalog.add_sample_use(self.ids["uno"], sid, permission="quizá")
+        self.assertEqual(cm.exception.reason, "bad_permission")
+        for track_id, source_id in (("no-existe", sid), (self.ids["uno"], 999)):
+            with self.assertRaises(catalog.SampleError) as cm:
+                catalog.add_sample_use(track_id, source_id)
+            self.assertEqual(cm.exception.reason, "unknown")
+        self.assertEqual(catalog.track_permissions(), {})
+        use = catalog.add_sample_use(self.ids["uno"], sid, permission="pending")
+        for changes, reason in (({"permission": "x"}, "bad_permission"), ({"source_id": 999}, "unknown")):
+            with self.assertRaises(catalog.SampleError) as cm:
+                catalog.edit_sample_use(use, fragment="no debe quedar", **changes)
+            self.assertEqual(cm.exception.reason, reason)
+        self.assertEqual(catalog.track_samples(self.ids["uno"])[0]["fragment"], "")
+        for action in (lambda: catalog.edit_sample_use(999, fragment="x"), lambda: catalog.remove_sample_use(999),
+                       lambda: catalog.edit_source(999, title="x"), lambda: catalog.delete_source(999)):
+            with self.assertRaises(catalog.SampleError) as cm:
+                action()
+            self.assertEqual(cm.exception.reason, "unknown")
+
+    def test_every_permission_state_is_accepted(self):
+        sid = self.source()
+        use = catalog.add_sample_use(self.ids["uno"], sid)
+        for state in catalog.PERMISSION_STATES:
+            catalog.edit_sample_use(use, permission=state)
+            self.assertEqual(catalog.track_samples(self.ids["uno"])[0]["permission"], state)
+
+    def test_deleting_a_source_in_use_says_how_many_uses_it_had(self):
+        sid, kept = self.source(), self.source(title="Se queda")
+        catalog.add_sample_use(self.ids["uno"], sid)
+        catalog.add_sample_use(self.ids["uno"], sid, fragment="otro trozo")
+        catalog.add_sample_use(self.ids["dos"], sid)
+        catalog.add_sample_use(self.ids["dos"], kept)
+        self.assertEqual(len(catalog.source_usage(sid)), 3)
+        self.assertEqual(catalog.delete_source(sid), 3)
+        self.assertEqual(catalog.track_samples(self.ids["uno"]), [])
+        self.assertEqual([u["source"]["title"] for u in catalog.track_samples(self.ids["dos"])], ["Se queda"])
+        self.assertEqual(catalog.delete_source(kept), 1)
+        self.assertEqual(catalog.delete_source(self.source()), 0)
+
+    def test_a_rescan_and_a_relocation_keep_them(self):
+        sid = self.source()
+        catalog.add_sample_use(self.ids["uno"], sid, permission="granted")
+        self.rescan()
+        catalog.finish_folder_scan(self.folder, {catalog.path_key(os.path.join(self.music, n + ".mp3"))
+                                                 for n in ("dos", "tres")})
+        moved = catalog.save_scanned(self.folder, new=[_rec(os.path.join(self.music, "uno (1).mp3"))])["new_ids"][0]
+        catalog.relink(self.ids["uno"], moved)
+        self.assertEqual(catalog.track_permissions(), {self.ids["uno"]: {"granted"}})
+
+    def test_removing_the_folder_counts_them_and_removes_the_uses_but_not_the_sources(self):
+        catalog.add_sample_use(self.ids["tres"], self.source())
+        self.assertEqual(catalog.removal_impact(self.folder), {"tracks": 3, "manual": 1})
+        catalog.remove_folder(self.folder)
+        self.assertEqual(catalog.track_permissions(), {})
+        self.assertEqual(catalog.sample_sources()[0]["uses"], 0)
+
+    def test_they_travel_in_the_export(self):
+        sid = self.source(conditions="Solo con crédito")
+        catalog.add_sample_use(self.ids["uno"], sid, fragment="loop", permission="denied", proof="no contestan")
+        out = os.path.join(tempfile.mkdtemp(dir=TMP), "copia.db")
+        catalog.export_to(out)
+        catalog.delete_source(sid)
+        catalog.import_from(out)
+        [src] = catalog.sample_sources()
+        self.assertEqual((src["conditions"], src["uses"]), ("Solo con crédito", 1))
+        [use] = catalog.track_samples(self.ids["uno"])
+        self.assertEqual((use["fragment"], use["permission"], use["proof"]), ("loop", "denied", "no contestan"))
+
+    def test_a_catalog_from_a_newer_app_cannot_be_changed(self):
+        sid = self.source()
+        with mock.patch.object(catalog, "is_read_only", return_value=True):
+            for action in (lambda: catalog.add_source(title="x"), lambda: catalog.edit_source(sid, title="y"),
+                           lambda: catalog.delete_source(sid), lambda: catalog.add_sample_use(self.ids["uno"], sid)):
+                with self.assertRaises(catalog.SampleError) as cm:
+                    action()
+                self.assertEqual(cm.exception.reason, "read_only")

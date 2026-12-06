@@ -481,6 +481,20 @@ biblioteca cargada también pudo crear tracklists.
   estado del permiso. Antes, acordar los estados.
 - **Hecho cuando:** la misma fuente en dos fichas puede tener permisos distintos; borrar una fuente en uso avisa; van en
   la exportación.
+- **Implementada el 2026-12-06, en versión mínima** (el usuario la considera poco importante a este nivel de la app).
+  Esquema 6 del catálogo (`catalog._create_v6`: `sample_sources` y `sample_uses`) y `modules/library_samples.py`.
+  Decisiones del usuario (2026-12-06), en la anotación del ADR 0017:
+  - **Estados del permiso** (se guarda la clave): sin indicar, no hace falta, pendiente, concedido y denegado.
+  - **Justificante:** un solo campo de texto (enlace o nota); solo se abre si es http(s). Sin selector de archivos.
+  - Una fuente necesita título o artista. Borrar una fuente en uso avisa con cuántos usos tiene y los quita también.
+  - En la ficha, la lista de samples y «Guardar y editar samples…»; el botón «Fuentes de samples» de la Biblioteca para
+    buscar, editar, borrar y ver dónde se usa cada una; el grupo «Permiso de samples» en los filtros.
+  - Pruebas: 14 más en `test_catalog` (migración de la 5 con copia, misma fuente con permisos distintos, borrar en uso,
+    valores erróneos, reescaneo y relocalizar, quitar carpeta, exportar/importar, catálogo más nuevo) y la suite nueva
+    `test_library_samples` (16, con Flet simulado: textos, búsqueda, filtro, añadir con fuente nueva sin perder lo
+    escrito, editar y quitar, borrar con aviso, la sección de la ficha).
+  - **Sin comprobar:** Flet real en pantalla (el paso de un diálogo a otro, el desplegable al buscar) y Android.
+  - **Fuera, para «Después»:** samples en Composer y en ControlRoom, justificante como archivo.
 
 ## Entrega 7: Tracklist
 

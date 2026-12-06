@@ -20,7 +20,9 @@ import flet as ft
 
 from modules import applog
 from modules import i18n
+from modules import catalog
 from modules import library_list as ll
+from modules.library_samples import permission_label
 from modules.musickeys import camelot
 from modules.ui_helpers import field, fmt_time
 
@@ -103,6 +105,7 @@ class LibraryList:
         self.folder_boxes = ft.Column([], spacing=0)
         self.type_boxes = ft.Column([], spacing=0)
         self.tag_boxes = ft.Column([], spacing=0)
+        self.permission_boxes = ft.Column([], spacing=0)
 
         def title(key_text):
             return ft.Text(key_text, size=12, weight=ft.FontWeight.BOLD, color=theme["text_secondary"])
@@ -113,6 +116,7 @@ class LibraryList:
             ft.Column([title(i18n.t("library.filter_types")), self.type_boxes], spacing=4),
             ft.Column([self.tags_title, self.tag_boxes], spacing=4),
             ft.Column([title(i18n.t("library.filter_folders")), self.folder_boxes], spacing=4),
+            ft.Column([title(i18n.t("samples.filter")), self.permission_boxes], spacing=4),
         ]
         self.filter_box = ft.Container()
         self.unanalyzed_sw = ft.Switch(label=i18n.t("library.only_unanalyzed"), value=False,
@@ -441,11 +445,18 @@ class LibraryList:
             (self.query.tags.add if on else self.query.tags.discard)(tag_id)
         self.render()
 
+    def toggle_permission(self, state, on):
+        """Marca o desmarca un estado del permiso de samples ("" = sin indicar)."""
+        with self.lock:
+            (self.query.permissions.add if on else self.query.permissions.discard)(state)
+        self.render()
+
     def clear_filters(self, e=None):
         with self.lock:
             self.query.folders.clear()
             self.query.types.clear()
             self.query.tags.clear()
+            self.query.permissions.clear()
             self.query.only_unanalyzed = self.query.show_missing = False
             self._refresh_panel()
         self.render()
@@ -474,6 +485,12 @@ class LibraryList:
                 lambda e, gid=g["id"]: self.toggle_tag(gid, bool(e.control.value)))
             for g in self.tags]
         self.filter_groups[1].visible = bool(self.tags)
+        self.permission_boxes.controls = [
+            box(permission_label(k), k in self.query.permissions,
+                lambda e, k=k: self.toggle_permission(k, bool(e.control.value)))
+            for k in ("",) + catalog.PERMISSION_STATES]
+        # Solo si alguna pista tiene samples (o el filtro está puesto, para poder quitarlo)
+        self.filter_groups[3].visible = bool(self.query.permissions) or any(t.get("permissions") for t in self.tracks)
         for group in self.filter_groups:
             group.expand = self.layout != "narrow"
         if self.layout == "narrow":
