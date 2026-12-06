@@ -14,6 +14,7 @@ corren en «Instalación desde cero», que instala el lockfile.
 """
 import hashlib
 import os
+import pathlib
 import struct
 import sys
 import tempfile
@@ -394,6 +395,105 @@ class SheetTests(Case):
             dlg = self.sheet.write_files([track])
         self.assertIn("No se puede escribir: falta la biblioteca mutagen.", texts(dlg.content))
         self.assertEqual([b.args[0] for b in dlg.actions], ["Cerrar"])
+
+
+# ------------------------------------------------------------------ origen y licencia en la ficha (tarea 16)
+
+class LicenseSheetTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.page, self.snacks, self.launched, self.changes = FakePage(), [], [], 0
+        self.page.launch_url = self.launched.append
+        p = mock.patch.object(library_sheet, "snack", side_effect=lambda page, msg: self.snacks.append(msg))
+        p.start()
+        self.addCleanup(p.stop)
+        self.picks = []
+        self.sheet = library_sheet.SheetDialogs(self.page, Theme(), on_changed=self.changed, run=lambda fn: fn(),
+                                                pick_file=self.picks.append)
+        self.path = self.put("uno.mp3", samples.mp3_frames(1))
+        self.track = self.scan()["uno.mp3"]
+
+    def changed(self):
+        self.changes += 1
+
+    def license_inputs(self, dlg):
+        return {c.label: c for c in walk(dlg.content) if getattr(c, "label", None)}
+
+    def save(self, dlg):
+        next(b for b in dlg.actions if b.args and b.args[0] == "Guardar").on_click(None)
+
+    def lic(self):
+        rec = catalog.get_track(self.track["id"])
+        return {n: rec[n] for n in catalog.LICENSE_FIELDS}
+
+    def test_parse_license_only_keeps_what_changes_and_checks_the_link(self):
+        rec = dict.fromkeys(catalog.LICENSE_FIELDS, "")
+        same = dict(rec, license_type=library_sheet.NO_LICENSE)
+        self.assertEqual(library_sheet.parse_license(rec, same), ({}, None))
+        self.assertEqual(library_sheet.parse_license(rec, dict(same, origin=" Prod. X ", license_type="lease")),
+                         ({"origin": "Prod. X", "license_type": "lease"}, None))
+        for bad in ("www.example.com", "ftp://example.com/x", "javascript:alert(1)"):
+            self.assertIn("http", library_sheet.parse_license(rec, dict(same, license_url=bad))[1], bad)
+        self.assertEqual(library_sheet.parse_license(dict(rec, license_type="exclusive"), same),
+                         ({"license_type": ""}, None))
+
+    def test_every_license_type_has_a_text(self):
+        for key in ("",) + catalog.LICENSE_TYPES:
+            self.assertNotEqual(library_sheet.license_label(key), key)
+
+    def test_saving_the_sheet_keeps_origin_and_license_and_the_file_is_untouched(self):
+        before = (digest(self.path), os.stat(self.path).st_mtime_ns)
+        dlg = self.sheet.open({"id": self.track["id"]})
+        f = self.license_inputs(dlg)
+        self.assertEqual(f["Tipo de licencia"].value, library_sheet.NO_LICENSE)
+        f["Origen"].value = "BeatStars – Prod. X"
+        f["Tipo de licencia"].value = "lease"
+        f["Notas"].value = "Hasta 10 000 streams"
+        f["Justificante: archivo"].value = "C:/licencias/x.pdf"
+        f["Justificante: enlace"].value = "https://example.com/pedido/1"
+        self.save(dlg)
+        self.assertEqual(self.page.closed, [dlg])
+        self.assertEqual(self.lic(), {"origin": "BeatStars – Prod. X", "license_type": "lease",
+                                      "license_notes": "Hasta 10 000 streams", "license_file": "C:/licencias/x.pdf",
+                                      "license_url": "https://example.com/pedido/1"})
+        self.assertEqual(self.changes, 1)
+        self.assertEqual((digest(self.path), os.stat(self.path).st_mtime_ns), before)
+        again = self.license_inputs(self.sheet.open({"id": self.track["id"]}))
+        self.assertEqual((again["Origen"].value, again["Tipo de licencia"].value), ("BeatStars – Prod. X", "lease"))
+
+    def test_a_wrong_link_keeps_the_sheet_open_and_saves_nothing(self):
+        dlg = self.sheet.open({"id": self.track["id"]})
+        f = self.license_inputs(dlg)
+        f["Origen"].value, f["Título"].value = "Prod. X", "Otro título"
+        f["Justificante: enlace"].value = "example.com"
+        self.save(dlg)
+        self.assertEqual(self.page.closed, [])
+        self.assertIn("El enlace tiene que empezar por http:// o https://, o quedar vacío.", texts(dlg.content))
+        self.assertEqual((self.lic()["origin"], catalog.get_track(self.track["id"])["title"], self.changes),
+                         ("", "uno", 0))
+
+    def test_choosing_the_file_fills_the_field(self):
+        dlg = self.sheet.open({"id": self.track["id"]})
+        choose = next(c for c in walk(dlg.content) if getattr(c, "tooltip", None) == "Elegir archivo…")
+        choose.on_click(None)
+        self.picks[0]("C:/licencias/elegido.pdf")
+        self.assertEqual(self.license_inputs(dlg)["Justificante: archivo"].value, "C:/licencias/elegido.pdf")
+
+    def test_without_a_picker_there_is_no_choose_button(self):
+        sheet = library_sheet.SheetDialogs(self.page, Theme(), run=lambda fn: fn())
+        dlg = sheet.open({"id": self.track["id"]})
+        self.assertNotIn("Elegir archivo…", [getattr(c, "tooltip", None) for c in walk(dlg.content)])
+
+    def test_opening_the_proof(self):
+        proof = self.put("licencia.pdf", b"%PDF-1.4 inventado")
+        self.assertTrue(self.sheet.open_license_file(proof))
+        self.assertEqual(self.launched, [pathlib.Path(proof).resolve().as_uri()])
+        self.assertFalse(self.sheet.open_license_file(os.path.join(self.music, "no-esta.pdf")))
+        self.assertFalse(self.sheet.open_license_file(""))
+        self.assertTrue(self.sheet.open_license_url(" https://example.com/pedido "))
+        self.assertFalse(self.sheet.open_license_url("file:///C:/Windows/system32/calc.exe"))
+        self.assertEqual(self.launched[1:], ["https://example.com/pedido"])
+        self.assertEqual(len(self.snacks), 3)
 
 
 if __name__ == "__main__":

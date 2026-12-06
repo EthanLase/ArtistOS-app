@@ -44,7 +44,7 @@ BACKUP_DIR_NAME = "catalog_backups"
 AUX_SUFFIXES = ("-wal", "-shm", "-journal")
 BUSY_TIMEOUT = 10
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _create_v1(conn):
@@ -178,7 +178,24 @@ def _create_v4(conn):
     conn.execute("CREATE INDEX track_tags_tag ON track_tags (tag_id)")
 
 
-_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3, 3: _create_v4}
+# Tipos de licencia de la ficha (tarea 16, ADR 0017). Se guarda la clave; la interfaz la traduce. "" = sin indicar.
+LICENSE_TYPES = ("own", "exclusive", "lease", "free_credit", "non_commercial", "royalty_free", "commission", "other")
+# Origen y licencia: los escribe el usuario, ningún escaneo los toca y nunca se escriben en los archivos.
+LICENSE_FIELDS = ("origin", "license_type", "license_notes", "license_file", "license_url")
+
+
+def _create_v5(conn):
+    """Versión 5 (tarea 16): origen y licencia de cada ficha (ADR 0017).
+
+    - Cinco columnas de texto, `''` por defecto: todas opcionales, y las fichas que ya había quedan sin indicar.
+    - `license_type` es una clave de LICENSE_TYPES; `license_file`, la ruta de un archivo de este dispositivo (el
+      catálogo no se sincroniza, ADR 0015); `license_url`, un enlace http(s).
+    """
+    for name in LICENSE_FIELDS:
+        conn.execute(f"ALTER TABLE tracks ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
+
+
+_MIGRATIONS = {0: _create_v1, 1: _create_v2, 2: _create_v3, 3: _create_v4, 4: _create_v5}
 
 _lock = threading.Lock()
 _local = threading.local()
@@ -678,10 +695,12 @@ def add_folder(folder):
 
 def removal_impact(folder_id):
     """Lo que se pierde al quitar una carpeta: {tracks: fichas, manual: fichas con datos escritos a mano,
-    también un tipo elegido o etiquetas}."""
+    también un tipo elegido, etiquetas, o origen y licencia}."""
+    license_set = "".join(f" OR {name} != ''" for name in LICENSE_FIELDS)
     row = connection().execute(
         "SELECT count(*), coalesce(sum(manual_fields != '[]' "
-        "OR EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = tracks.id)), 0) FROM tracks WHERE folder_id = ?",
+        f"OR EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = tracks.id){license_set}), 0) "
+        "FROM tracks WHERE folder_id = ?",
         (folder_id,)).fetchone()
     return {"tracks": row[0], "manual": row[1]}
 
@@ -701,7 +720,7 @@ def remove_folder(folder_id):
 
 
 _TRACK_COLUMNS = ("id", "folder_id", "path", "size", "mtime_ns", "fingerprint", "fp_version") + TAG_FIELDS + (
-    "manual_fields", "missing", "added_at", "changed_at", "type_id")
+    "manual_fields", "missing", "added_at", "changed_at", "type_id") + LICENSE_FIELDS
 # Lo que se lee de una ficha `t`: sus columnas y, al final, el tipo por defecto de su carpeta.
 _TRACK_SELECT = ", ".join(f"t.{c}" for c in _TRACK_COLUMNS) + \
     ", (SELECT f.default_type_id FROM folders f WHERE f.id = t.folder_id)"
@@ -1444,3 +1463,54 @@ def track_tag_ids():
     for track_id, tag_id in connection().execute("SELECT track_id, tag_id FROM track_tags"):
         out.setdefault(track_id, set()).add(tag_id)
     return out
+
+
+# ------------------------------------------------------------------ origen y licencia (tarea 16, ADR 0017)
+
+class LicenseError(ValueError):
+    """Origen o licencia que no se pueden guardar. `reason`:
+
+    - bad_type: el tipo de licencia no es de LICENSE_TYPES.
+    - bad_url: el enlace no es http:// ni https:// (otro esquema podría abrir cualquier cosa).
+    - unknown: la ficha no existe.
+    - read_only: el catálogo es de una versión más nueva que la app.
+    """
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def is_web_link(url):
+    """True si `url` es un enlace http(s) con servidor: lo único que la ficha guarda y abre como enlace."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return False
+    return parts.scheme.lower() in ("http", "https") and bool(parts.netloc)
+
+
+def set_license(track_id, **changes):
+    """Cambia el origen y la licencia de una ficha (campos de LICENSE_FIELDS; `""` = sin indicar).
+
+    No cuentan como etiquetas escritas a mano (`manual_fields`): ningún escaneo los toca y nunca llegan al archivo.
+    """
+    unknown = set(changes) - set(LICENSE_FIELDS)
+    if unknown:
+        raise ValueError(f"Campos que no son de origen y licencia: {sorted(unknown)}")
+    if is_read_only():
+        raise LicenseError("read_only")
+    changes = {name: (value or "").strip() for name, value in changes.items()}
+    if changes.get("license_type") and changes["license_type"] not in LICENSE_TYPES:
+        raise LicenseError("bad_type")
+    if changes.get("license_url") and not is_web_link(changes["license_url"]):
+        raise LicenseError("bad_url")
+    if not changes:
+        return
+    conn = connection()
+    with transaction(conn):
+        sets = ", ".join(f"{name} = ?" for name in changes)
+        if not conn.execute(f"UPDATE tracks SET {sets}, changed_at = ? WHERE id = ?",
+                            (*changes.values(), _now(), track_id)).rowcount:
+            raise LicenseError("unknown")

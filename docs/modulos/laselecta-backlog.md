@@ -457,6 +457,23 @@ biblioteca cargada también pudo crear tracklists.
 - **Qué:** los cuatro campos de la ficha. Antes, acordar los tipos de licencia y si el justificante es una ruta, un
   enlace o ambos.
 - **Hecho cuando:** son opcionales, migran el esquema del catálogo con su copia y van en la exportación.
+- **Implementada el 2026-12-06.** Esquema 5 del catálogo (`catalog._create_v5`: cinco columnas de texto en `tracks`,
+  `''` por defecto), `catalog.set_license` y `LicenseError`, y la sección «Origen y licencia» de la ficha
+  (`library_sheet.py`); `laselecta.py` le pasa el selector de archivos. Decisiones del usuario (2026-12-06) en la
+  anotación del ADR 0017:
+  - **Tipos de licencia** (lista fija, se guarda la clave): propio, exclusiva, no exclusiva (lease), gratis con crédito,
+    solo uso no comercial, libre de derechos, encargo o colaboración, y otra. Vacío = «Sin indicar». Los límites de
+    cada lease van en Notas.
+  - **Justificante: archivo y enlace**, dos campos. El archivo, con «Elegir archivo…» y «Abrir»; el enlace, solo
+    http(s), se abre en el navegador.
+  - No son etiquetas: ningún escaneo los toca, relocalizar los conserva y nunca se escriben en el audio. Cuentan como
+    «escrito a mano» al quitar una carpeta.
+  - Pruebas: 11 más en `test_catalog` (migración de la 4 con copia, guardar, valores erróneos, reescaneo, relocalizar,
+    quitar carpeta, exportar/importar, catálogo más nuevo) y 7 en `test_tag_writer` (la ficha con Flet simulado: guardar
+    sin tocar el archivo, enlace erróneo, elegir archivo, abrir el justificante).
+  - **Sin comprobar:** Flet real en pantalla (la ficha es más larga: tiene scroll), abrir un PDF con `launch_url` y
+    una ruta `file:` en Windows, el selector de archivos con la ficha abierta, y Android (la ruta que devuelve el
+    selector puede ser una copia temporal y abrir archivos locales puede no funcionar).
 
 ### 17. `feat(library): fuentes de samples`
 

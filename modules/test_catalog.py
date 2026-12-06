@@ -18,6 +18,14 @@ from modules import catalog  # noqa: E402
 from modules import data_store as ds  # noqa: E402
 
 
+def _shape_of(file):
+    conn = sqlite3.connect(file)
+    try:
+        return catalog._shape(conn)
+    finally:
+        conn.close()
+
+
 def version_of(file):
     conn = sqlite3.connect(file)
     try:
@@ -206,7 +214,7 @@ class SchemaTests(CatalogCase):
         conn.commit()
         conn.close()
         conn = catalog.connection()
-        self.assertEqual(catalog._version(conn), 4)
+        self.assertEqual(catalog._version(conn), catalog.SCHEMA_VERSION)
         self.assertEqual([(t["builtin"], t["name"]) for t in catalog.types()],
                          [(b, "") for b in catalog.BUILTIN_TYPES])
         self.assertEqual(catalog.tags(), [])
@@ -216,6 +224,29 @@ class SchemaTests(CatalogCase):
         backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v3.db")
         self.assertEqual(version_of(backup), 3)
         self.assertNotIn("types", tables_of(backup))
+
+    def test_a_version_4_catalog_gets_origin_and_license_keeping_everything(self):
+        """El catálogo de la tarea 12 (versión 4) pasa a la 5 con copia previa: las fichas quedan sin origen ni
+        licencia y conservan su tipo, sus etiquetas y sus tracklists."""
+        conn = sqlite3.connect(catalog.path())
+        for create in (catalog._create_v1, catalog._create_v2, catalog._create_v3, catalog._create_v4):
+            create(conn)
+        _add_folder_and_tracks(conn)
+        _add_playlist(conn)
+        conn.execute("INSERT INTO tags (name, name_key, added_at) VALUES ('directo', 'directo', 'x')")
+        conn.execute("INSERT INTO track_tags (track_id, tag_id) SELECT id, 1 FROM tracks")
+        conn.execute("PRAGMA user_version = 4")
+        conn.commit()
+        conn.close()
+        conn = catalog.connection()
+        self.assertEqual(catalog._version(conn), 5)
+        for track in catalog.tracks():
+            self.assertEqual([track[n] for n in catalog.LICENSE_FIELDS], [""] * 5)
+        self.assertEqual(len(catalog.track_tag_ids()), 2)
+        self.assertEqual(len(catalog.playlist_entries("pl_1")), 1)
+        backup = os.path.join(catalog.backup_dir(), "artist_os_catalog.v4.db")
+        self.assertEqual(version_of(backup), 4)
+        self.assertNotIn("license_type", _shape_of(backup)["tracks"])
 
     def test_removing_a_folder_keeps_the_tracklist_entries_without_their_track(self):
         conn = catalog.connection()
@@ -922,3 +953,82 @@ class TagTests(LabelCase):
                 with self.assertRaises(catalog.LabelError) as cm:
                     call()
                 self.assertEqual(cm.exception.reason, "read_only")
+
+
+class LicenseTests(LabelCase):
+    """Origen y licencia de la ficha (tarea 16, ADR 0017)."""
+
+    def lic(self, name):
+        track = catalog.get_track(self.ids[name])
+        return {n: track[n] for n in catalog.LICENSE_FIELDS}
+
+    def test_new_tracks_have_no_origin_or_license(self):
+        self.assertEqual(self.lic("uno"), dict.fromkeys(catalog.LICENSE_FIELDS, ""))
+
+    def test_saving_only_changes_what_is_given_and_trims_it(self):
+        catalog.set_license(self.ids["uno"], origin="  BeatStars – Prod. X ", license_type="lease",
+                            license_url="https://example.com/pedido/1")
+        catalog.set_license(self.ids["uno"], license_notes="Hasta 10 000 streams", license_file="C:/lic/x.pdf")
+        self.assertEqual(self.lic("uno"), {"origin": "BeatStars – Prod. X", "license_type": "lease",
+                                           "license_notes": "Hasta 10 000 streams", "license_file": "C:/lic/x.pdf",
+                                           "license_url": "https://example.com/pedido/1"})
+        self.assertEqual(self.lic("dos"), dict.fromkeys(catalog.LICENSE_FIELDS, ""))
+        catalog.set_license(self.ids["uno"], license_type="", license_url="")
+        self.assertEqual((self.lic("uno")["license_type"], self.lic("uno")["license_url"]), ("", ""))
+
+    def test_they_are_not_tag_fields_written_by_hand(self):
+        catalog.set_license(self.ids["uno"], origin="Propio")
+        self.assertEqual(catalog.get_track(self.ids["uno"])["manual_fields"], [])
+
+    def test_wrong_values_change_nothing(self):
+        for changes, reason in (({"license_type": "gratis"}, "bad_type"),
+                                ({"license_url": "javascript:alert(1)"}, "bad_url"),
+                                ({"license_url": "file:///C:/lic.pdf"}, "bad_url"),
+                                ({"license_url": "https://"}, "bad_url")):
+            with self.assertRaises(catalog.LicenseError) as cm:
+                catalog.set_license(self.ids["uno"], origin="no debe quedar", **changes)
+            self.assertEqual(cm.exception.reason, reason)
+        self.assertEqual(self.lic("uno"), dict.fromkeys(catalog.LICENSE_FIELDS, ""))
+        with self.assertRaises(ValueError):
+            catalog.set_license(self.ids["uno"], title="no es de licencia")
+        with self.assertRaises(catalog.LicenseError) as cm:
+            catalog.set_license("no-existe", origin="x")
+        self.assertEqual(cm.exception.reason, "unknown")
+
+    def test_every_license_type_is_accepted(self):
+        for key in catalog.LICENSE_TYPES:
+            catalog.set_license(self.ids["uno"], license_type=key)
+            self.assertEqual(self.lic("uno")["license_type"], key)
+
+    def test_a_rescan_keeps_them(self):
+        catalog.set_license(self.ids["uno"], origin="Pack Y", license_type="royalty_free")
+        self.rescan()
+        self.assertEqual((self.lic("uno")["origin"], self.lic("uno")["license_type"]), ("Pack Y", "royalty_free"))
+
+    def test_a_relocated_track_keeps_them(self):
+        catalog.set_license(self.ids["uno"], license_type="exclusive", license_url="http://example.com/c")
+        catalog.finish_folder_scan(self.folder, {catalog.path_key(os.path.join(self.music, n + ".mp3"))
+                                                 for n in ("dos", "tres")})
+        moved = catalog.save_scanned(self.folder, new=[_rec(os.path.join(self.music, "uno (1).mp3"))])["new_ids"][0]
+        catalog.relink(self.ids["uno"], moved)
+        self.assertEqual((self.lic("uno")["license_type"], self.lic("uno")["license_url"]),
+                         ("exclusive", "http://example.com/c"))
+
+    def test_they_count_as_lost_when_removing_the_folder(self):
+        catalog.set_license(self.ids["tres"], license_notes="contrato firmado")
+        self.assertEqual(catalog.removal_impact(self.folder), {"tracks": 3, "manual": 1})
+
+    def test_they_travel_in_the_export(self):
+        catalog.set_license(self.ids["uno"], origin="Prod. X", license_type="lease", license_file="C:/l.pdf")
+        out = os.path.join(tempfile.mkdtemp(dir=TMP), "copia.db")
+        catalog.export_to(out)
+        catalog.set_license(self.ids["uno"], origin="", license_type="", license_file="")
+        catalog.import_from(out)
+        self.assertEqual(self.lic("uno"), {"origin": "Prod. X", "license_type": "lease", "license_notes": "",
+                                           "license_file": "C:/l.pdf", "license_url": ""})
+
+    def test_a_catalog_from_a_newer_app_cannot_be_changed(self):
+        with mock.patch.object(catalog, "is_read_only", return_value=True):
+            with self.assertRaises(catalog.LicenseError) as cm:
+                catalog.set_license(self.ids["uno"], origin="x")
+        self.assertEqual(cm.exception.reason, "read_only")

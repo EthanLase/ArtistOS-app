@@ -343,6 +343,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             if e.files:
                 catalog_import_picked(e.files[0].path)
             return
+        if pick["mode"] == "license_file":          # el justificante de la ficha (tarea 16)
+            if e.files and e.files[0].path:
+                pick["on_chosen"](e.files[0].path)
+            return
         if not e.path:
             return
         if pick["mode"] == "relocate_folder":
@@ -376,6 +380,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     def pick_sync_dest(e):
         pick["mode"] = "sync_dest"
         file_picker.get_directory_path(dialog_title="Destino de directo (USB / Disco Externo)")
+
+    def pick_license_file(on_chosen):
+        pick.update(mode="license_file", on_chosen=on_chosen)
+        file_picker.pick_files(dialog_title=i18n.t("library.license_file_pick"), file_type=ft.FilePickerFileType.ANY,
+                               allow_multiple=False)
 
     def pick_original(folder):
         pick["mode"] = "relocate"
@@ -450,7 +459,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         on_open=lambda t: sheet.open(t))
     list_view = lib_view.list_view
     labels = library_labels.LabelDialogs(page, theme, on_changed=lambda: load_library())
-    sheet = library_sheet.SheetDialogs(page, theme, on_changed=lambda: load_library())
+    sheet = library_sheet.SheetDialogs(page, theme, on_changed=lambda: load_library(),
+                                       pick_file=pick_license_file if can_pick else None)
     pl_list = ft.ListView(expand=True, spacing=6, padding=4)
 
     @one_at_a_time
