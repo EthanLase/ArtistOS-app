@@ -3,6 +3,29 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.9.0 - 2026-12-06
+
+### Funciones nuevas
+
+- **library:** ficha y escritura a petición (ccb80ce)
+- **library:** selección múltiple (3531cbe)
+- **library:** filtros en columnas y ordenar por tipo (ab9350a)
+- **library:** tipos y etiquetas en pantalla, con sus filtros (613a924)
+- **library:** tipos y etiquetas en el catálogo y sus filtros (0ecff38)
+- **library:** lista con búsqueda y filtros (6af7791)
+
+### Correcciones
+
+- **player:** un solo aviso por sesión para que la barra no se congele (a71fad0)
+
+### Pruebas
+
+- **live_lists:** esperar a que acabe el escaneo antes de cada prueba (d3e8aca)
+
+### Documentación
+
+- **release:** anota la 0.8.0 publicada (5545914)
+
 ## 0.8.0 - 2026-12-04
 
 ### Funciones nuevas
