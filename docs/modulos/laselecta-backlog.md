@@ -421,6 +421,7 @@ biblioteca cargada también pudo crear tracklists.
   - **Sin comprobar:** Flet real en pantalla (la ficha, el diálogo que cambia de contenido mientras escribe), archivos
     reales del usuario, un archivo que se está reproduciendo (en Windows puede estar bloqueado: saldría como fallo),
     Opus escrito (solo se probó OGG Vorbis) y Android.
+  - **Probada por el usuario en PC con copias y fusionada** (PR #87). Cierra la entrega 5.
 
 ## Entrega 6: parte creativa
 
