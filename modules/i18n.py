@@ -381,6 +381,9 @@ ES = {
     "serato.single_file_mixed": "El archivo mezcla canciones de varios discos: Serato solo encontrará bien las "
                                 "del disco donde lo pongas.",
 
+    # ---------------- Tracklist: reordenar arrastrando (tarea 18)
+    "tracklist.drag": "Arrastra para mover",
+
     # ---------------- Buscar archivo
     "relocate.find": "Buscar archivo",
     "relocate.title": "Buscar archivo",

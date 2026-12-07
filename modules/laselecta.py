@@ -892,8 +892,29 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             save_lists()
             sync_tracklist_views()
 
-        return ft.Container(
+        def drop(e):
+            # Solo el asa se arrastra (tarea 4: arrastrando la fila entera se movía sin querer).
+            src = page.get_control(e.src_id)
+            data = getattr(src, "data", None)
+            if not (isinstance(data, tuple) and data[0] == playlist["id"]):
+                return  # un asa de otra tracklist o de un repintado anterior
+            if tl.move_entry_to(playlist, data[1], i):
+                save_lists()
+                render_playlist()
+
+        handle = ft.Draggable(
+            group="tracklist", axis=ft.Axis.VERTICAL, data=(playlist["id"], i),
+            content=ft.Icon(ft.Icons.DRAG_INDICATOR, size=20, color=theme["text_secondary"],
+                            tooltip=i18n.t("tracklist.drag")),
+            content_feedback=ft.Container(
+                content=ft.Text(t["title"], size=13, color=theme["text_primary"], max_lines=1),
+                padding=8, bgcolor=theme["card_bg"], border_radius=8,
+                border=ft.border.all(1, theme["accent"])),
+        )
+
+        return ft.DragTarget(group="tracklist", on_accept=drop, content=ft.Container(
             content=ft.Row([
+                handle,
                 ft.Text(f"{i + 1}", size=12, color=theme["text_secondary"], width=24,
                         text_align=ft.TextAlign.CENTER),
                 play_b,
@@ -915,7 +936,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                               icon_color=theme["danger"], on_click=lambda e: remove()),
             ], vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
             padding=6, bgcolor=theme["card_bg"], border_radius=8, border=ft.border.all(1, theme["border_color"]),
-        )
+        ))
 
     @one_at_a_time
     def render_playlist():

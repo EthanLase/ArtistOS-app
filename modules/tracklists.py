@@ -77,6 +77,16 @@ def move_entry(playlist, index, delta):
     return True
 
 
+def move_entry_to(playlist, index, target):
+    """Lleva el tema de `index` a la posición `target` (arrastrar): los de en medio se desplazan.
+    Devuelve False, sin tocar nada, si alguno está fuera de rango o es el mismo sitio."""
+    items = playlist["tracks"]
+    if index == target or not (0 <= index < len(items) and 0 <= target < len(items)):
+        return False
+    items.insert(target, items.pop(index))
+    return True
+
+
 def remove_entry(playlist, index):
     if 0 <= index < len(playlist["tracks"]):
         del playlist["tracks"][index]
