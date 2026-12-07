@@ -503,6 +503,17 @@ biblioteca cargada también pudo crear tracklists.
 - **Qué:** arrastre **solo desde un asa**, según la prueba de la tarea 4. Subir y bajar se quedan.
 - **Hecho cuando:** pruebas del nuevo orden (principio, final, mismo sitio); probado en PC y móvil. Si en móvil estorba,
   allí quedan solo los botones.
+- **Implementada el 2026-12-07** (plan aprobado por el usuario ese día). `tracklists.move_entry_to(playlist, origen,
+  destino)`: el tema va a la posición de la fila donde se suelta y los de en medio se desplazan; el mismo sitio o un
+  índice fuera de rango no cambia nada (False). En `laselecta.playlist_row`, el asa (`ft.Icons.DRAG_INDICATOR`) es un
+  `ft.Draggable` vertical con `data=(id de la tracklist, índice)` y la fila entera, un `ft.DragTarget` del mismo grupo;
+  al soltar se guarda y se repinta con `render_playlist` (lista nueva, con `lists_lock`). Un asa de otra tracklist no hace
+  nada. Las flechas de subir y bajar siguen igual.
+  - Pruebas: 7 más en `test_tracklists` (principio, final, entre dos, vecinos, mismo sitio, fuera de rango, lista de uno
+    o vacía) y 1 en `test_live_lists` con el Flet real (soltar el asa de la fila 1 en la 6: orden guardado en el
+    catálogo, lista sana y el asa vieja fuera de la página).
+  - **Sin comprobar:** arrastrar de verdad con Flet real en PC y en el móvil (el evento llega simulado en la prueba) y si
+    en el móvil el asa estorba al desplazar.
 
 ### 19. `feat(tracklist): duplicar`
 

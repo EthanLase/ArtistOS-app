@@ -750,7 +750,8 @@ class MissingOriginalTests(LaSelectaCase):
         return next((c for c in row_column.controls if c.text == "Buscar archivo"), None)
 
     def tracklist_button(self):
-        return self.find_button(self.tracklist[-1].controls[0].content.controls[2])
+        # Cada fila es DragTarget → Container → Row (asa, número, reproducir, datos…), desde la tarea 18.
+        return self.find_button(self.tracklist[-1].controls[0].content.content.controls[3])
 
     def gig_button(self):
         return self.find_button(self.sync[-1].controls[0].content.controls[0])
@@ -1130,7 +1131,7 @@ class CatalogLibraryTests(LaSelectaCase):
         self.build()
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_TRACKLIST)))
         rows = self.tracklist[-1].controls
-        rows[0].content.controls[-1].on_click(None)                          # quitar la primera
+        rows[0].content.content.controls[-1].on_click(None)                  # quitar la primera
         self.assertEqual([t["title"] for t in self.lists()[0]["tracks"]], ["dos"])
         self.assertEqual(ds.get_data()["laselecta"]["playlists"], self.cfg["playlists"])
 

@@ -231,5 +231,42 @@ class ExportTests(unittest.TestCase):
                          [("Ana", "Disco"), ("", ""), ("", ""), ("", "")])
 
 
+class MoveToTests(unittest.TestCase):
+    """Reordenar arrastrando (tarea 18): el tema va a la posición de la fila donde se suelta."""
+
+    def order(self, index, target, n=4):
+        playlist = {"id": "pl", "name": "Set", "tracks": [{"path": c} for c in "abcd"[:n]]}
+        moved = tl.move_entry_to(playlist, index, target)
+        return moved, "".join(e["path"] for e in playlist["tracks"])
+
+    def test_al_principio(self):
+        self.assertEqual(self.order(2, 0), (True, "cabd"))
+        self.assertEqual(self.order(3, 0), (True, "dabc"))
+
+    def test_al_final(self):
+        self.assertEqual(self.order(0, 3), (True, "bcda"))
+        self.assertEqual(self.order(1, 3), (True, "acdb"))
+
+    def test_entre_dos(self):
+        self.assertEqual(self.order(0, 2), (True, "bcad"))
+        self.assertEqual(self.order(3, 1), (True, "adbc"))
+
+    def test_vecinos_como_las_flechas(self):
+        self.assertEqual(self.order(1, 2), (True, "acbd"))
+        self.assertEqual(self.order(2, 1), (True, "acbd"))
+
+    def test_mismo_sitio_no_cambia(self):
+        for i in range(4):
+            self.assertEqual(self.order(i, i), (False, "abcd"))
+
+    def test_fuera_de_rango_no_cambia(self):
+        for index, target in ((-1, 0), (0, -1), (4, 0), (0, 4), (9, 9)):
+            self.assertEqual(self.order(index, target), (False, "abcd"))
+
+    def test_lista_de_uno_o_vacia(self):
+        self.assertEqual(self.order(0, 0, n=1), (False, "a"))
+        self.assertEqual(self.order(0, 0, n=0), (False, ""))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

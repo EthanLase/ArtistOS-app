@@ -286,6 +286,22 @@ class LiveListTests(unittest.TestCase):
         self.assert_healthy(live_list)
         self.assertEqual(len(live_list.controls), 20)
 
+    def test_tracklist_moves_a_track_dropped_from_its_handle(self):
+        """Tarea 18: soltar el asa de la fila 1 sobre la 6 lleva el tema allí, se guarda y la lista sigue sana."""
+        live_list = find(self.tracklist_tab, ft.ListView)
+        first = tl.catalog_load()["playlists"][0]["tracks"][0]["path"]
+        handle = find(live_list.controls[0], ft.Draggable)
+        target = live_list.controls[5]
+        self.assertIsInstance(target, ft.DragTarget)
+        self.assertEqual(handle.group, target.group)
+        target.on_accept(types.SimpleNamespace(src_id=handle.uid))
+        self.page.update()
+        self.assert_healthy(live_list)
+        self.assertEqual(len(live_list.controls), 20)
+        saved = [e["path"] for e in tl.catalog_load()["playlists"][0]["tracks"]]
+        self.assertEqual(saved.index(first), 5)
+        self.assertIsNone(self.page.get_control(handle.uid), "el asa vieja sigue en la página")
+
     # En estas dos, el hilo actualiza otro control antes de tocar la lista, así que al interrumpir una
     # actualización desde fuera se queda esperando y no se cruzan. Se comprueba la regla directamente.
     def test_gig_sync_does_not_change_the_list_on_screen_in_place(self):
