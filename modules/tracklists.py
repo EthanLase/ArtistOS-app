@@ -11,6 +11,7 @@ Exportación:
     CSV    -> hoja de cálculo / otros programas (incluye BPM, tonalidad y Camelot).
     Serato -> archivo .crate: en modules/serato.py.
 """
+import copy
 import csv
 import os
 from modules import catalog
@@ -41,6 +42,33 @@ def create_playlist(cfg, name):
     playlist = {"id": ds.new_id("pl"), "name": name.strip() or "Tracklist", "tracks": []}
     get_playlists(cfg).append(playlist)
     return playlist
+
+
+def copy_name(name, taken, label):
+    """El primer nombre libre para la copia de `name`: label(1), label(2)…
+
+    `label(n)` da el nombre con su número (lo traduce la pantalla). Se compara sin mayúsculas ni espacios
+    de los lados, para que la copia no se confunda con ninguna tracklist que ya exista.
+    """
+    used = {str(t).strip().casefold() for t in taken}
+    n = 1
+    while label(n).strip().casefold() in used:
+        n += 1
+    return label(n)
+
+
+def duplicate_playlist(cfg, playlist, name):
+    """Copia `playlist` con otro id y el nombre `name`, justo detrás de la original. Devuelve la copia.
+
+    Los temas se copian enteros (copia profunda): cambiar una lista no toca la otra. Cada tema conserva
+    su ficha del catálogo (`track_id` y la ruta con que se leyó), como en la original.
+    """
+    pls = get_playlists(cfg)
+    clone = {"id": ds.new_id("pl"), "name": name.strip() or playlist["name"],
+             "tracks": copy.deepcopy(playlist["tracks"])}
+    at = next((i for i, p in enumerate(pls) if p is playlist), len(pls) - 1)
+    pls.insert(at + 1, clone)
+    return clone
 
 
 def entry_from_track(t):

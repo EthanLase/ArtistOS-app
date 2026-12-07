@@ -518,6 +518,21 @@ biblioteca cargada también pudo crear tracklists.
 ### 19. `feat(tracklist): duplicar`
 
 - **Hecho cuando:** la copia es independiente y recibe un nombre que no se confunde con el original.
+- **Implementada el 2026-12-07** (plan aprobado por el usuario ese día). Botón «Duplicar tracklist»
+  (`ft.Icons.CONTENT_COPY`) junto a «Renombrar»: abre el diálogo de siempre con el nombre propuesto. Sin ADR ni cambio
+  de esquema (una tracklist nueva ya cabe en el catálogo).
+  - **Nombre:** `tracklists.copy_name(nombre, usados, etiqueta)` da el primero libre de «X (copia)», «X (copia 2)»…
+    (reutiliza huecos; compara sin mayúsculas ni espacios de los lados). El texto sale de `i18n`
+    (`tracklist.copy_name`, plural). El usuario puede cambiarlo; vacío no se acepta.
+  - **Copia:** `tracklists.duplicate_playlist(cfg, original, nombre)`: id nuevo, temas en copia profunda y detrás de la
+    original. Cada tema conserva su ficha (`track_id` y `loaded_path`), así que la copia sigue a los archivos
+    relocalizados igual que la original. La copia pasa a ser la activa y se repinta con `sync_tracklist_views`. No
+    hereda nada de Gig Sync: lleva otro id.
+  - Pruebas: 12 más en `test_tracklists` (nombres: copia, numeración, hueco, mayúsculas, parecidos, copia de una copia;
+    copia: orden e id, independiente en los dos sentidos, nombre vacío, la última y vacía; guardar y releer del
+    catálogo con las mismas fichas) y 1 en `test_laselecta_analysis` con Flet simulado (el botón, el nombre propuesto,
+    vacío rechazado, la copia activa, y quitar un tema de la copia no toca la original).
+  - **Sin comprobar:** Flet real en pantalla y el móvil.
 
 ### 20. `feat(tracklist): importar M3U y M3U8`
 
