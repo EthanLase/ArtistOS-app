@@ -512,8 +512,8 @@ biblioteca cargada también pudo crear tracklists.
   - Pruebas: 7 más en `test_tracklists` (principio, final, entre dos, vecinos, mismo sitio, fuera de rango, lista de uno
     o vacía) y 1 en `test_live_lists` con el Flet real (soltar el asa de la fila 1 en la 6: orden guardado en el
     catálogo, lista sana y el asa vieja fuera de la página).
-  - **Sin comprobar:** arrastrar de verdad con Flet real en PC y en el móvil (el evento llega simulado en la prueba) y si
-    en el móvil el asa estorba al desplazar.
+  - **Probada por el usuario en PC el 2026-12-07** («funciona»), antes de fusionar el PR #96; sin detallar los casos.
+  - **Sin comprobar:** el móvil (arrastrar y si el asa estorba al desplazar).
 
 ### 19. `feat(tracklist): duplicar`
 
