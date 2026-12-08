@@ -15,6 +15,7 @@ os.environ["FLET_APP_STORAGE_DATA"] = os.path.join(TMP, "store")
 from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 from modules import tracklists as tl  # noqa: E402
+from modules import catalog, i18n  # noqa: E402
 
 
 def track(name, **meta):
@@ -266,6 +267,117 @@ class MoveToTests(unittest.TestCase):
     def test_lista_de_uno_o_vacia(self):
         self.assertEqual(self.order(0, 0, n=1), (False, "a"))
         self.assertEqual(self.order(0, 0, n=0), (False, ""))
+
+
+def copy_label(name):
+    return lambda n: i18n.t("tracklist.copy_name", n=n, name=name)
+
+
+class DuplicateTests(unittest.TestCase):
+    """Tarea 19: la copia es independiente y su nombre no se confunde con el original."""
+
+    def setUp(self):
+        self.cfg = {"playlists": [
+            {"id": "pl_a", "name": "Set sábado", "tracks": [
+                {"path": "a.mp3", "title": "A", "track_id": "t1", "loaded_path": "a.mp3"},
+                {"path": "b.mp3", "title": "B", "track_id": "t2", "loaded_path": "b.mp3"}]},
+            {"id": "pl_b", "name": "Calentamiento", "tracks": []}]}
+        self.original = self.cfg["playlists"][0]
+
+    def name_for(self, name, taken):
+        return tl.copy_name(name, taken, copy_label(name))
+
+    def test_el_primer_nombre_es_copia(self):
+        self.assertEqual(self.name_for("Set sábado", ["Set sábado", "Calentamiento"]), "Set sábado (copia)")
+
+    def test_si_ya_hay_copia_numera(self):
+        taken = ["Set sábado", "Set sábado (copia)", "Set sábado (copia 2)"]
+        self.assertEqual(self.name_for("Set sábado", taken), "Set sábado (copia 3)")
+
+    def test_un_hueco_en_la_numeracion_se_reutiliza(self):
+        taken = ["Set sábado", "Set sábado (copia)", "Set sábado (copia 3)"]
+        self.assertEqual(self.name_for("Set sábado", taken), "Set sábado (copia 2)")
+
+    def test_mayusculas_y_espacios_cuentan_como_el_mismo_nombre(self):
+        taken = ["Set sábado", "  SET SÁBADO (COPIA) "]
+        self.assertEqual(self.name_for("Set sábado", taken), "Set sábado (copia 2)")
+
+    def test_un_nombre_parecido_no_ocupa_el_sitio(self):
+        taken = ["Set sábado", "Set sábado copia", "Set sábado (copia) bis"]
+        self.assertEqual(self.name_for("Set sábado", taken), "Set sábado (copia)")
+
+    def test_la_copia_de_una_copia(self):
+        taken = ["Set", "Set (copia)"]
+        self.assertEqual(self.name_for("Set (copia)", taken), "Set (copia) (copia)")
+
+    def test_la_copia_queda_detras_con_otro_id_y_los_mismos_temas(self):
+        clone = tl.duplicate_playlist(self.cfg, self.original, "Set sábado (copia)")
+        self.assertEqual([p["id"] for p in self.cfg["playlists"]], ["pl_a", clone["id"], "pl_b"])
+        self.assertNotEqual(clone["id"], "pl_a")
+        self.assertEqual(clone["name"], "Set sábado (copia)")
+        self.assertEqual(clone["tracks"], self.original["tracks"])
+
+    def test_cambiar_la_copia_no_toca_la_original(self):
+        clone = tl.duplicate_playlist(self.cfg, self.original, "Copia")
+        tl.move_entry_to(clone, 0, 1)
+        tl.remove_entry(clone, 0)
+        clone["tracks"][0]["title"] = "Otro"
+        self.assertEqual([e["title"] for e in self.original["tracks"]], ["A", "B"])
+
+    def test_cambiar_la_original_no_toca_la_copia(self):
+        clone = tl.duplicate_playlist(self.cfg, self.original, "Copia")
+        tl.add_tracks(self.original, [track("c.mp3", title="C")])
+        self.original["tracks"][0]["path"] = "otra.mp3"
+        self.original["name"] = "Renombrada"
+        self.assertEqual([e["path"] for e in clone["tracks"]], ["a.mp3", "b.mp3"])
+        self.assertEqual(clone["name"], "Copia")
+
+    def test_nombre_vacio_se_queda_con_el_de_la_original(self):
+        self.assertEqual(tl.duplicate_playlist(self.cfg, self.original, "   ")["name"], "Set sábado")
+
+    def test_la_ultima_y_una_vacia_tambien(self):
+        empty = self.cfg["playlists"][1]
+        clone = tl.duplicate_playlist(self.cfg, empty, "Calentamiento (copia)")
+        self.assertEqual(self.cfg["playlists"][-1], clone)
+        self.assertEqual(clone["tracks"], [])
+
+
+class DuplicateCatalogTests(unittest.TestCase):
+    """La copia se guarda y se relee del catálogo con las mismas fichas (catálogo temporal)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        patcher = mock.patch.object(ds, "BASE_DIR", self.dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(catalog.close_all)
+        catalog.close_all()
+        self.music = os.path.join(self.dir, "musica")
+        os.makedirs(self.music)
+        folder_id = catalog.add_folder(self.music)["id"]
+        recs = [{"path": os.path.join(self.music, f"{n}.mp3"), "size": 1, "mtime_ns": 1, "fingerprint": n,
+                 "fp_version": 1, "title": n, "artist": "", "album": "", "genre": "", "bpm": None,
+                 "musical_key": "", "duration": 60.0} for n in ("uno", "dos")]
+        catalog.save_scanned(folder_id, new=recs)
+
+    def test_se_guarda_y_se_relee_independiente_y_con_sus_fichas(self):
+        lists = {"playlists": []}
+        playlist = tl.create_playlist(lists, "Set")
+        tl.add_tracks(playlist, [track(os.path.join(self.music, f"{n}.mp3"), title=n) for n in ("uno", "dos")])
+        tl.catalog_save(lists)
+        lists = tl.catalog_load()
+        [original] = lists["playlists"]
+        ids = [e["track_id"] for e in original["tracks"]]
+        self.assertTrue(all(ids))
+
+        clone = tl.duplicate_playlist(lists, original, "Set (copia)")
+        tl.remove_entry(clone, 0)
+        tl.catalog_save(lists)
+        again = tl.catalog_load()["playlists"]
+        self.assertEqual([p["name"] for p in again], ["Set", "Set (copia)"])
+        self.assertEqual([p["id"] for p in again], [original["id"], clone["id"]])
+        self.assertEqual([e["track_id"] for e in again[0]["tracks"]], ids)
+        self.assertEqual([e["track_id"] for e in again[1]["tracks"]], ids[1:])
 
 
 if __name__ == "__main__":

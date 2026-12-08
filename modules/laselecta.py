@@ -1022,6 +1022,29 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
         form_dialog(page, theme, "Renombrar tracklist", [name_in], "Guardar", ok)
 
+    def duplicate_playlist_dialog(e=None):
+        p = active_playlist()
+        if p is None:
+            snack(page, "No hay ninguna tracklist seleccionada.")
+            return
+        taken = [x["name"] for x in tl.get_playlists(lists)]
+        proposed = tl.copy_name(p["name"], taken, lambda n: i18n.t("tracklist.copy_name", n=n, name=p["name"]))
+        name_in = field(theme, i18n.t("tracklist.duplicate_name"), value=proposed, autofocus=True)
+
+        def ok():
+            name = (name_in.value or "").strip()
+            if not name:
+                name_in.error_text = i18n.t("tracklist.name_required")
+                _upd(name_in)
+                return False
+            clone = tl.duplicate_playlist(lists, p, name)
+            cfg["active_playlist"] = clone["id"]
+            save_lists()
+            sync_tracklist_views()
+
+        form_dialog(page, theme, i18n.t("tracklist.duplicate_title", name=p["name"]), [name_in],
+                    i18n.t("tracklist.duplicate_ok"), ok)
+
     def delete_playlist(e=None):
         p = active_playlist()
         if p is None:
@@ -1268,6 +1291,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 btn(theme, "Nueva", ft.Icons.ADD, new_playlist_dialog),
                 ft.IconButton(ft.Icons.EDIT, icon_color=theme["text_secondary"], tooltip="Renombrar tracklist",
                               on_click=rename_playlist_dialog),
+                ft.IconButton(ft.Icons.CONTENT_COPY, icon_color=theme["text_secondary"],
+                              tooltip=i18n.t("tracklist.duplicate"), on_click=duplicate_playlist_dialog),
                 ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color=theme["danger"], tooltip="Eliminar tracklist",
                               on_click=delete_playlist),
             ], wrap=True, spacing=8, run_spacing=6),

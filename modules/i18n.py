@@ -384,6 +384,14 @@ ES = {
     # ---------------- Tracklist: reordenar arrastrando (tarea 18)
     "tracklist.drag": "Arrastra para mover",
 
+    # ---------------- Tracklist: duplicar (tarea 19)
+    "tracklist.duplicate": "Duplicar tracklist",
+    "tracklist.duplicate_title": "Duplicar «{name}»",
+    "tracklist.duplicate_ok": "Duplicar",
+    "tracklist.duplicate_name": "Nombre de la copia",
+    "tracklist.name_required": "Obligatorio",
+    "tracklist.copy_name": {"one": "{name} (copia)", "other": "{name} (copia {n})"},
+
     # ---------------- Buscar archivo
     "relocate.find": "Buscar archivo",
     "relocate.title": "Buscar archivo",

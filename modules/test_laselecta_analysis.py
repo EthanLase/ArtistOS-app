@@ -1135,6 +1135,33 @@ class CatalogLibraryTests(LaSelectaCase):
         self.assertEqual([t["title"] for t in self.lists()[0]["tracks"]], ["dos"])
         self.assertEqual(ds.get_data()["laselecta"]["playlists"], self.cfg["playlists"])
 
+    def test_duplicating_a_tracklist_proposes_a_free_name_and_saves_an_independent_copy(self):
+        """Tarea 19: el botón propone «(copia)», la copia queda detrás, pasa a ser la activa y es independiente."""
+        self.build()
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_TRACKLIST)))
+        dup = next(c for c in self.tracklist[0].controls if getattr(c, "tooltip", None) == "Duplicar tracklist")
+        sent = []
+        with mock.patch.object(la, "form_dialog", side_effect=lambda page, theme, title, controls, ok_text, on_ok,
+                               **kw: sent.append((title, controls, ok_text, on_ok))):
+            dup.on_click(None)
+            title, controls, ok_text, on_ok = sent[-1]
+            self.assertEqual((title, ok_text, controls[0].value), ("Duplicar «Set»", "Duplicar", "Set (copia)"))
+            controls[0].value = "  "
+            self.assertIs(on_ok(), False)                                  # vacío: no se cierra ni se crea
+            self.assertEqual(len(self.lists()), 1)
+            controls[0].value = "Set (copia)"
+            on_ok()
+            dup.on_click(None)                                             # la activa ya es la copia
+            self.assertEqual(sent[-1][1][0].value, "Set (copia) (copia)")
+        lists = self.lists()
+        self.assertEqual([p["name"] for p in lists], ["Set", "Set (copia)"])
+        self.assertEqual(ds.get_data()["laselecta"]["active_playlist"], lists[1]["id"])
+        self.assertEqual([t["track_id"] for t in lists[1]["tracks"]], [t["track_id"] for t in lists[0]["tracks"]])
+        rows = self.tracklist[-1].controls
+        rows[0].content.content.controls[-1].on_click(None)                  # quitar la primera de la copia
+        lists = self.lists()
+        self.assertEqual([[t["title"] for t in p["tracks"]] for p in lists], [["uno", "dos"], ["dos"]])
+
     def test_a_second_folder_adds_its_files(self):
         self.build()
         other = tempfile.mkdtemp(dir=TMP)
