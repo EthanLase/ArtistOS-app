@@ -392,6 +392,31 @@ ES = {
     "tracklist.name_required": "Obligatorio",
     "tracklist.copy_name": {"one": "{name} (copia)", "other": "{name} (copia {n})"},
 
+    # ---------------- Tracklist: importar M3U y M3U8 (tarea 20)
+    "m3u.import": "Importar M3U",
+    "m3u.import_tooltip": "Crea una tracklist desde una lista .m3u o .m3u8",
+    "m3u.picker_title": "Elegir la lista M3U o M3U8",
+    "m3u.title": "Importar «{name}»",
+    "m3u.name_label": "Nombre de la tracklist",
+    "m3u.name": {"one": "{name}", "other": "{name} ({n})"},
+    "m3u.hint": "Lo que está en su ruta entra solo. Lo demás se busca en la biblioteca por nombre y duración: "
+                "revisa lo propuesto. No se crea nada hasta que pulses «Importar».",
+    "m3u.count_path": {"one": "{n} en su ruta", "other": "{n} en su ruta"},
+    "m3u.count_sure": {"one": "{n} por nombre, sin dudas", "other": "{n} por nombre, sin dudas"},
+    "m3u.count_doubtful": {"one": "{n} para decidir", "other": "{n} para decidir"},
+    "m3u.count_none": {"one": "{n} sin coincidencias", "other": "{n} sin coincidencias"},
+    "m3u.count_repeated": {"one": "{n} repetido", "other": "{n} repetidos"},
+    "m3u.count_invalid": {"one": "{n} línea no válida", "other": "{n} líneas no válidas"},
+    "m3u.in_list": "En la lista: {path}",
+    "m3u.skip": "No importar",
+    "m3u.no_match": "Sin coincidencias en la biblioteca: no se importa.",
+    "m3u.apply": "Importar ({n})",
+    "m3u.done": {"one": "{n} tema importado en «{name}».", "other": "{n} temas importados en «{name}»."},
+    "m3u.done_left": {"one": "{n} sin importar.", "other": "{n} sin importar."},
+    "m3u.error_unreadable": "No se ha podido leer la lista.",
+    "m3u.error_too_big": "La lista es demasiado grande para ser un M3U.",
+    "m3u.error_empty": "La lista no tiene ningún archivo de audio que importar.",
+
     # ---------------- Buscar archivo
     "relocate.find": "Buscar archivo",
     "relocate.title": "Buscar archivo",

@@ -1162,6 +1162,38 @@ class CatalogLibraryTests(LaSelectaCase):
         lists = self.lists()
         self.assertEqual([[t["title"] for t in p["tracks"]] for p in lists], [["uno", "dos"], ["dos"]])
 
+    def test_importing_an_m3u_creates_a_new_active_tracklist_after_review(self):
+        """Tarea 20: «Importar M3U» abre el selector; lo que está en su ruta entra solo, lo demás se elige y la
+        tracklist nueva (con otro nombre si ya existe) pasa a ser la activa."""
+        self.build()
+        self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=la.TAB_TRACKLIST)))
+        lists_dir = tempfile.mkdtemp(dir=TMP)
+        m3u_path = os.path.join(lists_dir, "Set.m3u")
+        foreign = "/otro/Ana - dos.flac" if os.name == "nt" else "C:\\otro\\Ana - dos.flac"
+        with open(m3u_path, "w", encoding="cp1252") as fh:
+            fh.write(f"#EXTM3U\n{self.a}\n#EXTINF:-1,Ana - dos\n{foreign}\nhttp://radio/x.mp3\n")
+        picked, opened = [], []
+        self.picker.pick_files = lambda **kw: picked.append(kw)
+        with mock.patch.object(la.ft, "FilePickerFileType", fake_flet._Names(), create=True), \
+                mock.patch.object(Page, "open", lambda page, dialog: opened.append(dialog), create=True):
+            BUTTONS["Importar M3U"].on_click(None)
+            self.assertEqual(picked[-1]["allowed_extensions"], ["m3u", "m3u8"])
+            self.picker.on_result(types.SimpleNamespace(path=None, files=[types.SimpleNamespace(path=m3u_path)]))
+        [dialog] = opened
+        group = next(c for c in walk_all(dialog.content) if type(c).__name__ == "RadioGroup")
+        self.assertEqual(group.value, "-")                                 # sin duración: no viene marcado
+        group.value = os.path.normpath(self.b)
+        group.on_change(types.SimpleNamespace(control=group))
+        importer = dialog.actions[1]
+        self.assertEqual(importer.text, "Importar (2)")
+        importer.on_click(None)
+        lists = self.lists()
+        self.assertEqual([p["name"] for p in lists], ["Set", "Set (2)"])
+        self.assertEqual([t["title"] for t in lists[1]["tracks"]], ["uno", "dos"])
+        self.assertTrue(all(t["track_id"] for t in lists[1]["tracks"]))     # enlazadas a sus fichas
+        self.assertEqual(ds.get_data()["laselecta"]["active_playlist"], lists[1]["id"])
+        self.assertEqual(SNACKS[-1], "2 temas importados en «Set (2)». 1 sin importar.")
+
     def test_a_second_folder_adds_its_files(self):
         self.build()
         other = tempfile.mkdtemp(dir=TMP)

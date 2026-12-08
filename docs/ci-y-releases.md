@@ -46,6 +46,7 @@ venv\Scripts\python.exe -m unittest modules.test_library_list
 venv\Scripts\python.exe -m unittest modules.test_tag_writer
 venv\Scripts\python.exe -m unittest modules.test_beat_use
 venv\Scripts\python.exe -m unittest modules.test_library_samples
+venv\Scripts\python.exe -m unittest modules.test_m3u_import
 # Con el Flet real (necesita las dependencias instaladas):
 venv\Scripts\python.exe -m unittest modules.test_live_lists
 ```
