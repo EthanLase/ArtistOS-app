@@ -532,7 +532,8 @@ biblioteca cargada también pudo crear tracklists.
     copia: orden e id, independiente en los dos sentidos, nombre vacío, la última y vacía; guardar y releer del
     catálogo con las mismas fichas) y 1 en `test_laselecta_analysis` con Flet simulado (el botón, el nombre propuesto,
     vacío rechazado, la copia activa, y quitar un tema de la copia no toca la original).
-  - **Sin comprobar:** Flet real en pantalla y el móvil.
+  - **Probada por el usuario en PC el 2026-12-08** («funciona»), antes de fusionar el PR #98; sin detallar los casos.
+  - **Sin comprobar:** el móvil.
 
 ### 20. `feat(tracklist): importar M3U y M3U8`
 
