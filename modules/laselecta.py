@@ -31,6 +31,7 @@ from modules import library_sheet
 from modules import library_list
 from modules import library_view
 from modules import library_scan
+from modules import m3u_review
 from modules import relocate
 from modules import serato
 from modules import serato_ui
@@ -343,6 +344,10 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         if pick["mode"] == "catalog_import":
             if e.files:
                 catalog_import_picked(e.files[0].path)
+            return
+        if pick["mode"] == "m3u":                   # importar una lista M3U o M3U8 (tarea 20)
+            if e.files and e.files[0].path:
+                m3u_picked(e.files[0].path)
             return
         if pick["mode"] == "license_file":          # el justificante de la ficha (tarea 16)
             if e.files and e.files[0].path:
@@ -1124,6 +1129,32 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             ft.Container(rows, height=300, border=ft.border.all(1, theme["border_color"]), border_radius=6),
         ], "Añadir", ok, width=520)
 
+    # ---------------- importar M3U y M3U8 (tarea 20; la revisión está en m3u_review)
+    def import_m3u(name, tracks):
+        p = tl.create_playlist(lists, name)
+        tl.add_tracks(p, tracks)
+        cfg["active_playlist"] = p["id"]
+        save_lists()
+        sync_tracklist_views()
+
+    m3u_importer = m3u_review.ImportReview(page, theme, on_import=import_m3u)
+
+    def pick_m3u(e=None):
+        pick["mode"] = "m3u"
+        # En Android, el filtro por extensión depende de que el sistema conozca el tipo del archivo: se enseña todo.
+        if desktop:
+            file_picker.pick_files(dialog_title=i18n.t("m3u.picker_title"), file_type=ft.FilePickerFileType.CUSTOM,
+                                   allowed_extensions=["m3u", "m3u8"], allow_multiple=False)
+        else:
+            file_picker.pick_files(dialog_title=i18n.t("m3u.picker_title"), file_type=ft.FilePickerFileType.ANY,
+                                   allow_multiple=False)
+
+    def m3u_picked(path):
+        if not lib["tracks"]:
+            load_library()
+        m3u_importer.open(path, lib["tracks"], [p["name"] for p in tl.get_playlists(lists)],
+                          read_info=lambda f: read_track_info(f, cfg))
+
     def do_export(fmt, dest, tracks):
         try:
             if fmt == "m3u8":
@@ -1300,6 +1331,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, add_tracks_dialog, bgcolor=theme["neutral_btn"]),
                 btn(theme, "Reproducir lista", ft.Icons.PLAY_ARROW, lambda e: play_playlist(0, restart=True)),
                 btn(theme, "Exportar", ft.Icons.IOS_SHARE, export_dialog, bgcolor=theme["neutral_btn"]),
+                btn(theme, i18n.t("m3u.import"), ft.Icons.FILE_OPEN, pick_m3u, bgcolor=theme["neutral_btn"],
+                    tooltip=i18n.t("m3u.import_tooltip")),
                 find_all_btn,
             ], wrap=True, spacing=8, run_spacing=6),
             pl_info, pl_list,

@@ -136,3 +136,5 @@ jobs:
         run: python -m unittest -v modules.test_beat_use
       - name: Pruebas de las fuentes de samples en pantalla
         run: python -m unittest -v modules.test_library_samples
+      - name: Pruebas de importar M3U y M3U8
+        run: python -m unittest -v modules.test_m3u_import

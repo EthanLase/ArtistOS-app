@@ -540,6 +540,25 @@ biblioteca cargada también pudo crear tracklists.
 - **Qué:** leer la lista, emparejar por ruta y proponer lo demás por nombre y duración para que **confirme el usuario**.
 - **Hecho cuando:** pruebas con rutas relativas, absolutas y de otro sistema, codificaciones distintas, líneas
   inválidas, duplicados y archivos que no están; se importa lo que exporta la propia app.
+- **Implementada el 2026-12-08** (plan aprobado por el usuario ese día). Botón «Importar M3U» en Tracklist; sin ADR ni
+  cambio de esquema (la regla de qué viene marcado es la del ADR 0020).
+  - **Lógica sin Flet** en `modules/m3u_import.py`: lee UTF-8 (con o sin BOM), UTF-16 con BOM y, si no, Windows-1252;
+    `#EXTINF` (duración y «Artista - Título»), `#PLAYLIST` y rutas absolutas, relativas a la lista (con `\` o `/`) y
+    `file:///`. Los enlaces y las líneas que no son de audio se cuentan como no válidas.
+  - **Emparejar:** si el archivo está en su ruta, entra solo (con su ficha si está en la biblioteca; si no, se lee).
+    Si no, hasta 5 candidatos de la biblioteca por nombre de archivo, «Artista - Título» o título, y duración (±3 s).
+    **Solo viene marcado** un candidato único con el mismo nombre y la misma duración que no esté ya en la lista ni
+    marcado para otra entrada. Lo que no tiene candidatos no se importa. Cada archivo entra una vez.
+  - **Pantalla** en `modules/m3u_review.py`: nombre de la tracklist (el del archivo o el de `#PLAYLIST`; «X (2)» si ya
+    existe), recuentos, las filas para decidir primero y «Importar (N)». Crea una tracklist nueva, que pasa a ser la
+    activa. En PC el selector filtra `.m3u` y `.m3u8`; en Android enseña todo.
+  - Pruebas: suite nueva `test_m3u_import` (34: codificaciones, líneas inválidas, `#EXTINF`, rutas relativas,
+    absolutas, `file:` y de otro sistema, candidatos y cuándo se marcan, duplicados, archivos que no están, lo que
+    exporta «Exportar» y lo que deja Gig Sync, y la pantalla con Flet simulado) y 1 en `test_laselecta_analysis`
+    (botón, selector, revisión, tracklist nueva enlazada a sus fichas y activa).
+  - **Probada por el usuario en PC el 2026-12-13** («funciona»), antes de fusionar el PR #99; sin detallar los casos.
+  - **Sin comprobar:** Android (allí el selector puede dar una copia del archivo: las rutas relativas no se
+    encontrarían y quedaría solo el emparejamiento por nombre).
 
 ---
 
