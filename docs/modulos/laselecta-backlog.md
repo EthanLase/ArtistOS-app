@@ -556,8 +556,9 @@ biblioteca cargada también pudo crear tracklists.
     absolutas, `file:` y de otro sistema, candidatos y cuándo se marcan, duplicados, archivos que no están, lo que
     exporta «Exportar» y lo que deja Gig Sync, y la pantalla con Flet simulado) y 1 en `test_laselecta_analysis`
     (botón, selector, revisión, tracklist nueva enlazada a sus fichas y activa).
-  - **Sin comprobar:** Flet real en pantalla y Android (allí el selector puede dar una copia del archivo: las rutas
-    relativas no se encontrarían y quedaría solo el emparejamiento por nombre). Falta que el usuario lo pruebe en PC.
+  - **Probada por el usuario en PC el 2026-12-13** («funciona»), antes de fusionar el PR #99; sin detallar los casos.
+  - **Sin comprobar:** Android (allí el selector puede dar una copia del archivo: las rutas relativas no se
+    encontrarían y quedaría solo el emparejamiento por nombre).
 
 ---
 
