@@ -4,7 +4,7 @@
 # requirements.txt (comprobado en el código de flet-cli 0.25.0).
 [project]
 name = "artistos"
-version = "0.9.0"
+version = "0.10.0"
 description = "Suite de gestión y producción para artistas musicales, hecha con Flet"
 
 # --- Configuración de `flet build` (APK y escritorio) ---

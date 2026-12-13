@@ -3,6 +3,37 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.10.0 - 2026-12-13
+
+### Funciones nuevas
+
+- **tracklist:** importar M3U y M3U8 (c8cb004)
+- **tracklist:** duplicar una tracklist (00e8b6f)
+- **tracklist:** reordenar arrastrando (4524239)
+- **library:** fuentes de samples (fe5f769)
+- **library:** origen y licencia en la ficha (ba0a07c)
+- **library:** usar un beat en un tema (68002ff)
+
+### Correcciones
+
+- **data_store:** el .exe busca la música en Documentos como VS Code (4e5c51f)
+
+### Documentación
+
+- **tracklist:** la tarea 20, probada en PC (31bbbf6)
+- **tracklist:** la tarea 19, probada en PC (c44d589)
+- **tracklist:** la tarea 18, probada en PC (a2ebfa3)
+- Claude mueve la copia local del usuario al abrir y fusionar PR (f7df65c)
+- **library:** la tarea 15, probada y fusionada (7fadee3)
+- **estado:** sin referencia a una sección que no habla de firmar (3e04471)
+- **estado:** pista de una VPN en el fallo del primer arranque (9d86829)
+- **release:** aviso del primer arranque en Windows y tarea para investigarlo (6bee6a8)
+- **release:** anota la 0.9.0 publicada (a1c81b5)
+
+### Mantenimiento
+
+- **laselecta:** el tipo Beat se lee una vez por carga, no en cada fila (b226ecd)
+
 ## 0.9.0 - 2026-12-06
 
 ### Funciones nuevas
@@ -24,6 +55,7 @@ Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los comm
 
 ### Documentación
 
+- **library:** la tarea 14, probada y fusionada (3d7946d)
 - **release:** anota la 0.8.0 publicada (5545914)
 
 ## 0.8.0 - 2026-12-04
