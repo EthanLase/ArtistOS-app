@@ -181,8 +181,9 @@ jobs:
           if [ ! -f "$iscc" ]; then
             choco install innosetup -y --no-progress
           fi
-          "$iscc" "/DAppVersion=${{ steps.pkg.outputs.version }}" \
-            "/DOutputName=${{ steps.pkg.outputs.nombre }}-setup" packaging/windows/artistos.iss
+          # Opciones con «-» y no con «/»: el bash de Git convierte «/DAppVersion=…» en una ruta de Windows.
+          "$iscc" "-DAppVersion=${{ steps.pkg.outputs.version }}" \
+            "-DOutputName=${{ steps.pkg.outputs.nombre }}-setup" packaging/windows/artistos.iss
           ls -la dist
       - name: Adjuntar el instalador y el .zip a la Release
         env:

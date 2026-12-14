@@ -1,10 +1,10 @@
 ; Instalador de ArtistOS para Windows (Inno Setup 6). Lo compila release.yml después de `flet build windows`:
-;   iscc /DAppVersion=X.Y.Z /DOutputName=ArtistOS-vX.Y.Z-windows-setup packaging\windows\artistos.iss
+;   iscc -DAppVersion=X.Y.Z -DOutputName=ArtistOS-vX.Y.Z-windows-setup packaging\windows\artistos.iss
 ; Motivo (ADR 0023): con el .zip, el primer arranque fallaba («no se encontró python312.dll»). El instalador escribe
 ; todos los archivos antes de abrir la app, en vez de que se descompriman a mano y se abran recién extraídos.
 
 #ifndef AppVersion
-  #error Falta /DAppVersion=X.Y.Z
+  #error Falta -DAppVersion=X.Y.Z
 #endif
 #ifndef OutputName
   #define OutputName "ArtistOS-v" + AppVersion + "-windows-setup"
