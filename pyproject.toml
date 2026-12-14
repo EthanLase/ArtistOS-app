@@ -24,6 +24,9 @@ exclude = [
     ".github",
     ".vscode",
     "docs",
+    # Script del instalador de Windows (ADR 0023) y su salida.
+    "packaging",
+    "dist",
     "artist_os_data.json",
     "artist_os_data.json.bak",
     # Copias previas a migrar el JSON (hay una por versión antigua; ver data_store._migrate).
