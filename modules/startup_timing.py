@@ -42,8 +42,16 @@ def _age_windows():
     import ctypes
     from ctypes import wintypes
 
-    k32 = ctypes.windll.kernel32
+    # Tipos declarados en una copia propia de kernel32: sin ellos, ctypes pasa el pseudo-handle (-1) como un int de
+    # 32 bits y la llamada falla en Windows de 64 bits (lo detectó el CI en windows-latest).
+    k32 = ctypes.WinDLL("kernel32")
+    pft = ctypes.POINTER(wintypes.FILETIME)
     k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.GetCurrentProcess.argtypes = []
+    k32.GetProcessTimes.restype = wintypes.BOOL
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE, pft, pft, pft, pft]
+    k32.GetSystemTimeAsFileTime.restype = None
+    k32.GetSystemTimeAsFileTime.argtypes = [pft]
     created, exited, kernel, user, now = (wintypes.FILETIME() for _ in range(5))
     if not k32.GetProcessTimes(k32.GetCurrentProcess(), ctypes.byref(created), ctypes.byref(exited),
                                ctypes.byref(kernel), ctypes.byref(user)):
