@@ -22,3 +22,6 @@ venv/
 
 # Permisos locales de Claude Code (de cada máquina, no se versionan)
 .claude/settings.local.json
+
+# Instalador de Windows (packaging/windows/artistos.iss)
+dist/

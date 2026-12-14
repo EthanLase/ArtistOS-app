@@ -172,10 +172,23 @@ jobs:
             nombre="ArtistOS-v${version}-${GITHUB_SHA::7}-windows"
           fi
           echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
-      - name: Adjuntar el .zip a la Release
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Instalador (ADR 0023): evita abrir la app recién descomprimida del .zip, que fallaba al primer arranque.
+      # La imagen windows-2022 trae Inno Setup 6; si un día no está, se instala con choco.
+      - name: Construir el instalador
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$iscc" ]; then
+            choco install innosetup -y --no-progress
+          fi
+          "$iscc" "/DAppVersion=${{ steps.pkg.outputs.version }}" \
+            "/DOutputName=${{ steps.pkg.outputs.nombre }}-setup" packaging/windows/artistos.iss
+          ls -la dist
+      - name: Adjuntar el instalador y el .zip a la Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.draft.outputs.tag || github.ref_name }}
         run: |
           (cd build/windows && 7z a -tzip "../../${{ steps.pkg.outputs.nombre }}.zip" .)
-          gh release upload "$RELEASE_TAG" "${{ steps.pkg.outputs.nombre }}.zip"
+          gh release upload "$RELEASE_TAG" "dist/${{ steps.pkg.outputs.nombre }}-setup.exe" \
+            "${{ steps.pkg.outputs.nombre }}.zip"
