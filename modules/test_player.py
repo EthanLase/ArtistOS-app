@@ -92,6 +92,28 @@ class RepeatTests(unittest.TestCase):
             finish(pl); self.assertEqual(pl.index, expected)
         self.assertTrue(pl.playing)
 
+    def test_release_mode_follows_repeat(self):
+        """«Repetir uno» deja el bucle al audio; los demás modos usan STOP (no RELEASE, que suelta el archivo)."""
+        pl = self.pl
+        pl.play(self.q[0], self.q, "Lib", 0)
+        self.assertEqual(pl.ctl.release_mode, "stop")
+        seen = []
+        for _ in range(3):
+            pl.cycle_repeat(); seen.append((pl.repeat, pl.ctl.release_mode))
+        self.assertEqual(seen, [("queue", "stop"), ("one", "loop"), ("off", "stop")])
+
+    def test_release_mode_set_on_new_track(self):
+        pl = self.pl; pl.repeat = "one"
+        pl.play(self.q[0], self.q, "Lib", 0)
+        self.assertEqual(pl.ctl.release_mode, "loop")
+        pl.repeat = "off"
+        pl.next()
+        self.assertEqual(pl.ctl.release_mode, "stop")
+
+    def test_cycle_repeat_without_audio(self):
+        self.pl.cycle_repeat()                    # sin tema sonando: no debe lanzar
+        self.assertEqual(self.pl.repeat, "queue")
+
     def test_one_restarts_same_track(self):
         pl = self.pl; pl.repeat = "one"
         pl.play(self.q[1], self.q, "Lib", 1)

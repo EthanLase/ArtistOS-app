@@ -80,6 +80,7 @@ ES = {
     "library.order_asc": "De menor a mayor (pulsa para invertir)",
     "library.order_desc": "De mayor a menor (pulsa para invertir)",
     "library.filters": "Filtros",
+    "library.actions": "Acciones",
     "library.filters_count": "Filtros ({count})",
     "library.filter_folders": "Carpetas (sin marcar ninguna, se ven todas)",
     "library.only_unanalyzed": "Solo las que no tienen BPM o tonalidad",
