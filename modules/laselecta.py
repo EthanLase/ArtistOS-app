@@ -733,6 +733,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     if not have_librosa:
         analyze_btn.disabled = True
         analyze_btn.tooltip = "Requiere librosa (escritorio): pip install librosa"
+        analyze_btn.visible = False      # en el APK no va librosa: un botón que no hace nada solo estorba
 
     def set_analysis_ui(running):
         analyze_btn.disabled = running or not have_librosa
@@ -1291,8 +1292,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         find_all=relocator.start_all if desktop else None, missing_count=missing_count)
 
     # ============================================================ MONTAJE DE VISTAS
-    library_tab = ft.Container(
-        content=ft.Column([
+    lib_view.set_actions(
             ft.Row([btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library,
                         visible=can_pick),
                     btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
@@ -1309,7 +1309,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                         else i18n.t("catalog.export_desktop_only")),
                     btn(theme, i18n.t("catalog.import"), ft.Icons.DOWNLOAD, pick_catalog_import,
                         bgcolor=theme["neutral_btn"], tooltip=i18n.t("catalog.import_tooltip"))],
-                   spacing=8, run_spacing=6, wrap=True),
+                   spacing=8, run_spacing=6, wrap=True))
+    library_tab = ft.Container(
+        content=ft.Column([
             lib_view.top, lib_folder_text, count_text,
             analysis_text, analysis_bar, access_text, scan_text, scan_bar, lib_view.selection_bar, lib_view.header,
             list_view,

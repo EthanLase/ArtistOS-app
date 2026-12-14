@@ -163,8 +163,29 @@ class Player:
     def cycle_repeat(self, e=None):
         """Alterna sin repetición -> repetir cola -> repetir un tema -> sin repetición."""
         self.repeat = REPEAT_MODES[(REPEAT_MODES.index(self.repeat) + 1) % len(REPEAT_MODES)]
+        self._apply_release_mode()
         self._apply_prefs_ui()
         self._save_prefs()
+
+    def _release_mode(self):
+        """«Repetir uno»: el bucle lo hace el propio audio. Si no, STOP, que conserva el archivo al acabar.
+
+        Con el modo por defecto (RELEASE), Android suelta el archivo al terminar el tema y el `seek(0)` +
+        `resume()` de repetir el mismo tema no volvía a sonar: la reproducción se quedaba parada (visto por el
+        usuario en el móvil con la 0.10.0; causa leída en el código de audioplayers, sin reproducir).
+        Además, el bucle nativo sigue funcionando con la app en segundo plano, donde Flet no aplica un `src` nuevo.
+        """
+        return ft.audio.ReleaseMode.LOOP if self.repeat == "one" else ft.audio.ReleaseMode.STOP
+
+    def _apply_release_mode(self):
+        ctl = self.ctl
+        if ctl is None:
+            return
+        try:
+            ctl.release_mode = self._release_mode()
+            ctl.update()
+        except Exception:
+            _log.debug("No se pudo cambiar el modo de repetición del audio", exc_info=True)
 
     def _apply_volume(self):
         ctl = self.ctl
@@ -206,12 +227,13 @@ class Player:
         audio, same = self._audio, False
         if audio is None:
             audio = self._audio = ft.Audio(src=path, autoplay=True, volume=self.volume,
+                                           release_mode=self._release_mode(),
                                            on_duration_changed=self._on_duration,
                                            on_position_changed=self._on_position, on_state_changed=self._on_state)
             self.page.overlay.append(audio)
         else:
             same = audio.src == path       # el mismo archivo: cambiar `src` no lo haría empezar de nuevo
-            audio.src, audio.volume = path, self.volume
+            audio.src, audio.volume, audio.release_mode = path, self.volume, self._release_mode()
         self.ctl, self.track = audio, track
         self._t0 = time.monotonic()
         self.playing, self.duration_ms, self.position_ms = True, 0, 0

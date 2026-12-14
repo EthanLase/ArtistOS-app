@@ -171,11 +171,12 @@ class AnalysisTests(LaSelectaCase):
             if present else (lambda n, *a, **k: None if n == "librosa" else real(n, *a, **k))
 
     def build(self):
-        view = la.build_laselecta_view(Page(), fake_flet.Ctl())
+        self.page = Page()
+        view = la.build_laselecta_view(self.page, fake_flet.Ctl())
         tabs = view.controls[0].content
         lib_col = tabs.tabs[la.TAB_LIBRARY].content.content          # Column de la pestaña Biblioteca
         self.col = lib_col.controls
-        self.count_text, self.analysis_text, self.analysis_bar = self.col[3], self.col[4], self.col[5]
+        self.count_text, self.analysis_text, self.analysis_bar = self.col[2], self.col[3], self.col[4]
         BUTTONS["Refrescar"].on_click(None)
         self.assertTrue(wait(lambda: self.count_text.value == f"{len(self.names)} / {len(self.names)} pistas"))
         return view
@@ -186,11 +187,33 @@ class AnalysisTests(LaSelectaCase):
 
     def test_button_in_library_layout(self):
         self.build()
-        first_row = self.col[0]
+        first_row = self.col[0].controls[0].content    # en PC, los botones van encima del buscador
         self.assertIn(BUTTONS["Analizar BPM y tonalidad"], first_row.controls)
         self.assertIn(BUTTONS["Cancelar"], first_row.controls)
         self.assertTrue(first_row.wrap)                      # en móvil los botones saltan de línea
         self.assertIn(self.analysis_text, self.col); self.assertIn(self.analysis_bar, self.col)
+
+    def test_buttons_fold_behind_actions_on_a_phone(self):
+        """En el móvil los botones se pliegan tras «Acciones», debajo del buscador; en PC siguen a la vista."""
+        self.build()
+        top = self.col[0]
+        actions = top.controls[0]
+        toolbar = top.controls[1]
+        self.assertIn(BUTTONS["Refrescar"], actions.content.controls)
+        fold = toolbar.controls[-1]
+        self.assertEqual(fold.text, "Acciones")
+        self.assertTrue(actions.visible); self.assertFalse(fold.visible)
+        self.page.width = 400
+        self.page.on_resized(None)
+        self.assertEqual(top.controls[:2], [toolbar, actions])   # buscador primero, botones debajo
+        self.assertTrue(fold.visible); self.assertFalse(actions.visible)
+        fold.on_click(None)
+        self.assertTrue(actions.visible)
+        fold.on_click(None)
+        self.assertFalse(actions.visible)
+        self.page.width = 1000
+        self.page.on_resized(None)
+        self.assertEqual(top.controls[0], actions); self.assertTrue(actions.visible); self.assertFalse(fold.visible)
 
     def test_full_analysis_caches_and_reuses(self):
         self.build()
@@ -261,6 +284,7 @@ class AnalysisTests(LaSelectaCase):
         self.build()
         b = BUTTONS["Analizar BPM y tonalidad"]
         self.assertTrue(b.disabled); self.assertIn("librosa", b.tooltip)
+        self.assertFalse(b.visible)                          # en el APK no se enseña
         b.on_click(None)
         self.assertEqual(self.calls, []); self.assertTrue(any("librosa" in m for m in SNACKS))
 
@@ -448,7 +472,7 @@ class DownloadWiringTests(LaSelectaCase):
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         tabs = view.controls[0].content.tabs
         downloads_col = tabs[la.TAB_DOWNLOADS].content.content.controls
-        count_text = tabs[la.TAB_LIBRARY].content.content.controls[3]
+        count_text = tabs[la.TAB_LIBRARY].content.content.controls[2]
         # La biblioteca se escanea al abrir: se espera a ese primer escaneo antes de descargar.
         self.assertTrue(wait(lambda: count_text.value == "0 / 0 pistas"), count_text.value)
         downloads_col[0].content.value = "https://www.youtube.com/watch?v=inventado"
@@ -509,7 +533,7 @@ class DownloadWiringTests(LaSelectaCase):
             jobs.pop()()
             column = second.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls
             self.assertTrue(any("completada" in c.value for c in column[-1].content.controls))
-            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[3]
+            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[2]
             self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
 
 
@@ -534,7 +558,7 @@ class TabOrderTests(LaSelectaCase):
 
     def build(self):
         self.tabs = la.build_laselecta_view(Page(), fake_flet.Ctl()).controls[0].content
-        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[3]
+        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[2]
 
     def test_the_order(self):
         self.build()
@@ -610,14 +634,14 @@ class UnknownMetaTests(LaSelectaCase):
         abre como al volver de Ajustes a Descargas, que no escanea nada."""
         with mock.patch.dict(ds.STATE, {"restore_view": "/laselecta", "laselecta_tab": la.TAB_DOWNLOADS}):
             self.build()
-        self.assertEqual(self.library[3].value, "")
+        self.assertEqual(self.library[2].value, "")
 
     def open_tab(self, index):
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=index)))
 
     def scan(self):
         BUTTONS["Refrescar"].on_click(None)
-        self.assertTrue(wait(lambda: self.library[3].value == "3 / 3 pistas"))
+        self.assertTrue(wait(lambda: self.library[2].value == "3 / 3 pistas"))
 
     def test_gig_sync_ensena_el_texto_traducido(self):
         self.playlist({"path": self.files["zeta.mp3"], "title": "zeta", "artist": "", "album": ""})
@@ -888,8 +912,8 @@ class AndroidFolderTests(LaSelectaCase):
             page.data["media_permissions"] = handler
         col = la.build_laselecta_view(page, self.picker).controls[0].content.tabs[la.TAB_LIBRARY].content.content
         self.col = col.controls
-        self.count_text = self.col[3]
-        self.access_text = self.col[6]
+        self.count_text = self.col[2]
+        self.access_text = self.col[5]
         self.list_view = self.col[-1]
 
     def test_the_button_is_shown_on_android_and_hidden_elsewhere(self):
@@ -1094,9 +1118,9 @@ class CatalogLibraryTests(LaSelectaCase):
         view = la.build_laselecta_view(Page(), self.picker)
         self.tabs = view.controls[0].content
         self.lib = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls
-        self.count_text, self.list_view = self.lib[3], self.lib[-1]
+        self.count_text, self.list_view = self.lib[2], self.lib[-1]
         self.scan_text = next(c for c in self.lib if getattr(c, "value", None) is not None
-                              and c is not self.count_text and c in self.lib[7:9])
+                              and c is not self.count_text and c in self.lib[6:8])
         self.tracklist = self.tabs.tabs[la.TAB_TRACKLIST].content.content.controls
         self.assertTrue(wait(lambda: not la.library_scan.is_running() and "Biblioteca al día" in
                              (self.scan_text.value or "")), self.scan_text.value)

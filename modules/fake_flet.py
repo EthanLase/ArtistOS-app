@@ -81,6 +81,7 @@ def install():
     m = _Mod("flet")
     for cls in (Ctl, IconButton, Text, Audio):
         setattr(m, cls.__name__ if cls is not Ctl else "Control", cls)
+    m.audio = types.SimpleNamespace(ReleaseMode=types.SimpleNamespace(RELEASE="release", LOOP="loop", STOP="stop"))
     m.Icons = m.Colors = m.colors = m.icons = _Names()
     m.FontWeight = m.TextOverflow = m.CrossAxisAlignment = m.MainAxisAlignment = _Names()
     m.ScrollMode = m.TextAlign = m.InputBorder = m.KeyboardType = m.ControlState = m.Axis = _Names()

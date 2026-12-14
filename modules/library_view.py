@@ -98,7 +98,13 @@ class LibraryList:
                                    value=self.query.sort, width=200, on_change=self._on_sort_dd)
         self.order_btn = ft.IconButton(on_click=self._toggle_order, icon_color=theme["text_secondary"])
         self.filters_btn = ft.TextButton(icon=ft.Icons.FILTER_LIST, on_click=self._toggle_panel)
-        self.toolbar = ft.Row([self.search_field, self.sort_dd, self.order_btn, self.filters_btn],
+        # Los botones del módulo (Añadir carpeta, Refrescar…): siempre a la vista en PC; en el móvil, plegados
+        # tras «Acciones», porque ocupaban casi toda la pantalla y dejaban sitio para una sola fila de la lista.
+        self.actions_open = False                # solo cuenta en el móvil
+        self.actions_btn = ft.TextButton(text=i18n.t("library.actions"), icon=ft.Icons.MORE_HORIZ,
+                                         on_click=self._toggle_actions, visible=False)
+        self.actions_box = ft.Container(visible=False)
+        self.toolbar = ft.Row([self.search_field, self.sort_dd, self.order_btn, self.filters_btn, self.actions_btn],
                               spacing=8, run_spacing=6, wrap=True,
                               vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
@@ -132,7 +138,7 @@ class LibraryList:
                 self.clear_btn,
             ], spacing=6),
             padding=10, border_radius=8, bgcolor=theme["card_bg"], border=ft.border.all(1, theme["border_color"]))
-        self.top = ft.Column([self.toolbar, self.panel], spacing=8)
+        self.top = ft.Column([self.actions_box, self.toolbar, self.panel], spacing=8)
 
         self.count_text = ft.Text("", size=12, color=theme["text_secondary"])
         self.selected_text = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["accent"])
@@ -418,6 +424,28 @@ class LibraryList:
         self._refresh_panel()
         _upd(self.top)
 
+    def set_actions(self, control):
+        """Los botones del módulo, que se enseñan encima del buscador (PC) o tras «Acciones» (móvil)."""
+        with self.lock:
+            self.actions_box.content = control
+            self._refresh_actions()
+
+    def _toggle_actions(self, e=None):
+        with self.lock:
+            self.actions_open = not self.actions_open
+            self._refresh_actions()
+        _upd(self.top)
+
+    def _refresh_actions(self):
+        narrow = self.layout == "narrow"
+        has = self.actions_box.content is not None
+        self.actions_btn.visible = narrow and has
+        self.actions_btn.icon = ft.Icons.EXPAND_LESS if self.actions_open else ft.Icons.MORE_HORIZ
+        self.actions_box.visible = has and (self.actions_open or not narrow)
+        # Lista nueva, no cambio en el sitio (ver «No ampliar en el sitio una lista que está en pantalla»)
+        self.top.controls = ([self.toolbar, self.actions_box, self.panel] if narrow
+                             else [self.actions_box, self.toolbar, self.panel])
+
     def _on_unanalyzed(self, e=None):
         self.query.only_unanalyzed = bool(self.unanalyzed_sw.value)
         self.render()
@@ -510,4 +538,5 @@ class LibraryList:
         self.missing_sw.visible = bool(missing) or self.query.show_missing
         opened = self.panel_open if self.panel_open is not None else self.layout != "narrow"
         self.panel.visible = opened
+        self._refresh_actions()
         self._refresh_toolbar()
