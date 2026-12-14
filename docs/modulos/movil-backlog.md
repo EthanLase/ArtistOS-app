@@ -50,13 +50,15 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 
 ## 4. `feat: pantalla de carga en el primer arranque`
 
-- **Qué:** la primera vez que se abre (tras instalar o actualizar), la app tarda un rato con la pantalla vacía y parece
-  que no funciona (visto por el usuario en el móvil, 2026-12-14).
+- **Qué:** la primera vez que se abre (tras descomprimir o actualizar), la app tarda un rato con la pantalla vacía y
+  parece que no funciona. Visto por el usuario en el **`.exe` de Windows**, no en el móvil (2026-12-14); va aquí porque
+  salió en esta ronda, y la medida sirve para los dos. Está ligado al fallo de `python312.dll` del primer arranque,
+  que se trata aparte.
 - **Lo que se sabe:** antes de Python, la plantilla de arranque de Flet 0.25 descomprime la app (`extractAssetZip`) y
   enseña mientras tanto una pantalla vacía (`BlankScreen`) que no se puede configurar desde `pyproject.toml`. Después,
   Python importa todos los módulos antes de llamar a `main`.
 - **Paso 1, medir (hecho el 2026-12-14):** `modules/startup_timing.py` anota la edad del proceso al empezar Python, al
   entrar en `main` y al enseñar el Hub. Lo escribe en el registro (`Arranque: …`) y en Ajustes, en «Dónde están tus
-  datos» («Este arranque: …»). Falta que el usuario lo mire en el móvil en el primer arranque y en el segundo.
+  datos» («Este arranque: …»). Falta que el usuario lo mire en el `.exe` en el primer arranque y en el segundo.
 - **Paso 2, según lo medido:** si pesa lo de después de Python, un «Cargando…» propio antes de importar los módulos;
   si pesa lo de antes, una plantilla de arranque propia (`--template`) con logo y texto. Se decide con el usuario.
