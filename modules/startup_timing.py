@@ -5,7 +5,8 @@ punto dice cuánto se esperó hasta ahí:
 
 - «python»: al importar este módulo, lo primero de main.py. Incluye lo que hace Flet antes de Python (en la primera ejecución, descomprimir la
   app) y el arranque del intérprete.
-- «main»: empieza `main(page)`, con todos los módulos ya importados.
+- «main»: empieza `main(page)`. Las pantallas aún no se han importado: main.py las importa después de enseñar
+  «Cargando…», así que su peso cae en «hub».
 - «hub»: el Hub enviado a la pantalla.
 
 Si no se puede saber la edad del proceso (otro sistema, permisos), se mide solo desde «python» con `time.monotonic`.
