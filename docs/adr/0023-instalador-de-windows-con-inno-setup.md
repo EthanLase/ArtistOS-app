@@ -1,6 +1,6 @@
 # 0023. La app de Windows se reparte con un instalador de Inno Setup
 
-- **Estado:** aceptada; implementada, **sin comprobar todavía en un PC real** que quite el fallo del primer arranque
+- **Estado:** aceptada e implementada; probada por el autor el 2026-12-14 en su PC, con una VPN activo, una vez
 - **Fecha:** 2026-12-14
 - **Código relacionado:** `packaging/windows/artistos.iss`, trabajo `windows` de `.github/workflows/release.yml`
 
@@ -35,6 +35,9 @@ quitada, abrió a la primera; esa protección analiza los ejecutables y DLL reci
 ## Consecuencias
 
 - Al abrir la app, todos sus archivos llevan tiempo escritos y analizados: no se abre nada recién descomprimido.
-  **Hipótesis, no comprobada:** hay que verlo en el PC del autor con la protección de una VPN puesta.
+  Comprobado una vez en el PC del autor con la protección de una VPN activa: arrancó a la primera.
 - El instalador no está firmado: SmartScreen puede avisar al ejecutarlo por primera vez.
 - El build de Windows tarda un poco más (comprimir el instalador).
+- La carpeta donde la app descomprime su código (`AppData\Roaming\Your Company\ArtistOS\flet\app`) la comparten el
+  `.zip` y la versión instalada, y se borra en el primer arranque de cada versión: si hay otra copia abierta, ese
+  arranque falla con `PathAccessException` (errno 32). Hay que cerrar la otra antes.
