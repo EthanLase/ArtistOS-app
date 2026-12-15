@@ -34,16 +34,46 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 - **Estado (2026-12-14):** implementada; tres pruebas nuevas en `test_player`. **Sin probar en Flet real**: ni en
   Android ni en Windows (el `STOP` cambia el modo del audio también en el `.exe`, donde audioplayers ya dio problemas).
 
-## 3. `spike(player): servicio de audio nativo (segundo plano y notificación)`
+## 3. Reproductor nativo en Android (segundo plano y notificación)
 
-- **Qué:** dos peticiones con la misma raíz:
-  - Con la app en segundo plano, la música sigue pero **no pasa al siguiente tema** hasta volver a la app. Causa
-    probable: `flet_audio` aplica un `src` nuevo en el `build()` del control, y Flutter no dibuja con la app en segundo
-    plano; el aviso «completed» llega a Python, pero el cambio de tema se queda esperando.
-  - Que el reproductor salga en la **zona de notificaciones** como el de Spotify o YouTube (con título y botones).
-- **Por qué es grande:** Flet 0.25 no lo trae. Haría falta una extensión propia de Flutter (por ejemplo, sobre
-  `audio_service`) metida en el `flet build apk`, con la cola en el lado nativo. Hay que comprobar antes que Flet 0.25
-  permite extensiones propias en el build, y cómo encaja con el `ft.Audio` único del reproductor.
-- **Hecho cuando:** un APK de prueba desde una rama `spike/` (que no se fusiona) enseña la notificación y pasa de
-  tema con la pantalla bloqueada, o queda anotado por qué no se puede. Resultado en un ADR.
-- **Estado:** sin empezar.
+- **Qué:** dos peticiones con la misma raíz: con la app en segundo plano la música sigue pero **no pasa al siguiente
+  tema**, y el usuario quiere el reproductor en la **zona de notificaciones**, como Spotify o YouTube.
+- **Decisión:** [ADR 0024](../adr/0024-reproductor-nativo-en-android.md): extensión propia `artistos_audio` (just_audio
+  y just_audio_background) y la plantilla de arranque de Flet 0.25.0 con un parche.
+- **Spike hecho el 2026-12-14 y probado por el usuario en su móvil el 2026-12-15:** «todo funciona increíble» (sale la
+  notificación, pasa de tema con la pantalla bloqueada, botones y repetición). Rama `spike/audio-nativo`, que **no se
+  fusiona**: tiene una pantalla de prueba en Ajustes.
+- Lo que queda, en este orden, un PR cada una:
+
+### 3a. `build(android): extensión artistos_audio y plantilla parcheada en main`
+
+- **Qué:** traer del spike `flutter_ext/artistos_audio`, `packaging/flet-build-template-0.25.0.patch`,
+  `.github/scripts/prepare_build_template.sh`, los permisos y la dependencia de `pyproject.toml` (en tablas normales:
+  las tablas en línea rompen el `pubspec.yaml`, visto en el spike) y el paso de `release.yml`. Sin pantalla de prueba y
+  sin usarlo aún. Un trabajo nuevo en el CI con Flutter 3.24.5 que pase `dart analyze` a la extensión.
+- **Hecho cuando:** el CI y el build del APK y de Windows están en verde, y el APK lleva el servicio (se comprueba en
+  su manifiesto).
+
+### 3b. `feat(player): el reproductor usa el audio nativo en Android`
+
+- **Qué:** `modules/player.py` elige el audio: `NativeAudio` en Android, `ft.Audio` en el resto. Con el nativo, la cola
+  entera se manda al empezar a reproducir; `next`, `prev`, la repetición y el salto de temas que faltan los hace el lado
+  nativo, y los avisos (tema, estado, posición, duración) actualizan la barra. La API pública no cambia.
+- **Hecho cuando:** pruebas con `fake_flet` de los dos caminos, y el usuario lo ve en el móvil: notificación, paso de
+  tema con la pantalla bloqueada y la barra al día al volver a la app. En PC, todo igual.
+
+### 3c. `feat(player): detalles de la notificación`
+
+- **Qué:** lo que salga al usar 3b (carátula si el archivo la trae, texto del artista, qué pasa al cerrar la app).
+- **Hecho cuando:** lo decide el usuario al probar 3b.
+
+## 5. `fix(sync): la copia de audios se corta con la pantalla apagada`
+
+- **Qué:** al sincronizar los archivos de audio entre el PC y el móvil, si la pantalla del móvil se apaga, la
+  transferencia se corta y da error (visto por el usuario, 2026-12-14).
+- **Causa probable, sin comprobar:** con la pantalla apagada Android duerme la red y congela las apps sin servicio en
+  primer plano. El servicio del reproductor nativo (tarea 3) solo vive mientras suena la música.
+- **Propuesta:** lo más barato es que la pantalla no se apague mientras se copian archivos (el `wakelock_plus` que ya
+  trae Flet); si no basta o no se puede usar desde Flet 0.25, un método en `artistos_audio` que mantenga despierto el
+  proceso (WakeLock y WifiLock) durante la copia. Primero comprobar la causa con el registro del móvil.
+- **Hecho cuando:** el usuario sincroniza beats con la pantalla apagada sin que se corte.
