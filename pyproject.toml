@@ -43,12 +43,23 @@ exclude = [
     "cookies.txt",
     "CLAUDE.md",
     "CHANGELOG.md",
+    # Extensión Flutter propia (ADR 0024): va al build de Flutter, no dentro de la app.
+    "flutter_ext",
 ]
 
 # ft.Audio (el reproductor) y ft.PermissionHandler (leer la música en Android, ADR 0015)
 # necesitan su paquete Flutter en el build.
 [tool.flet.flutter]
-dependencies = ["flet_audio", "flet_permission_handler"]
+# artistos_audio es la extensión propia de flutter_ext/ (reproductor nativo en Android, ADR 0024). La ruta es relativa a
+# build/flutter, donde flet build arma el proyecto de Flutter. Tablas normales y no en línea: flet-cli lee
+# con `toml`, que da las tablas en línea como un tipo propio, y yaml.dump lo escribe con una etiqueta de
+# Python que rompe el pubspec.yaml («Invalid tag for mapping», visto en el build).
+[tool.flet.flutter.dependencies]
+flet_audio = "any"
+flet_permission_handler = "any"
+
+[tool.flet.flutter.dependencies.artistos_audio]
+path = "../../flutter_ext/artistos_audio"
 
 # Identidad visual (logo «Clips», ver docs/branding/). Los PNG viven en assets/
 # (icon.png, icon_android.png, splash.png) y se generan con docs/branding/make_icons.py.
@@ -61,6 +72,10 @@ adaptive_icon_background = "#0E1013"
 [tool.flet.android.permission]
 "android.permission.READ_MEDIA_AUDIO" = true
 "android.permission.READ_MEDIA_VIDEO" = true
+# El servicio en primer plano de audio_service y la notificación del reproductor (ADR 0024).
+"android.permission.WAKE_LOCK" = true
+"android.permission.FOREGROUND_SERVICE" = true
+"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
 
 [tool.flet.splash]
 color = "#0E1013"

@@ -53,6 +53,7 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   sin usarlo aún. Un trabajo nuevo en el CI con Flutter 3.24.5 que pase `dart analyze` a la extensión.
 - **Hecho cuando:** el CI y el build del APK y de Windows están en verde, y el APK lleva el servicio (se comprueba en
   su manifiesto).
+- **Estado (2026-12-15):** implementada; el reproductor aún no la usa.
 
 ### 3b. `feat(player): el reproductor usa el audio nativo en Android`
 

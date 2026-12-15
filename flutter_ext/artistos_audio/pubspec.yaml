@@ -1,0 +1,18 @@
+name: artistos_audio
+description: Reproductor nativo de ArtistOS (cola en segundo plano y notificación). Ver docs/adr/0024-reproductor-nativo-en-android.md.
+publish_to: 'none'
+version: 0.0.1
+
+environment:
+  sdk: '>=3.2.3 <4.0.0'
+  flutter: ">=3.10.0"
+
+# Versiones de la época de Flutter 3.24.5 (la del build de Flet 0.25): las de 2025 piden un Dart más nuevo.
+dependencies:
+  flutter:
+    sdk: flutter
+  flet: 0.25.1
+  just_audio: 0.9.42
+  just_audio_background: 0.0.1-beta.13
+  audio_service: 0.18.15
+  audio_session: 0.1.21
