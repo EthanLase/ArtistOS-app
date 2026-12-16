@@ -62,6 +62,10 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   nativo, y los avisos (tema, estado, posición, duración) actualizan la barra. La API pública no cambia.
 - **Hecho cuando:** pruebas con `fake_flet` de los dos caminos, y el usuario lo ve en el móvil: notificación, paso de
   tema con la pantalla bloqueada y la barra al día al volver a la app. En PC, todo igual.
+- **Estado (2026-12-16):** implementada. `modules/native_audio.py` (el control de Python; `install` lo pone en el
+  overlay al arrancar, solo en Android) y `Player` con `_start_native` y `_on_native_event`. La extensión gana el
+  método `stop`, que quita la notificación. Pruebas: 11 nuevas en `test_player` (`NativeAudioTests`) y la suite
+  `test_native_audio`. **Sin probar en el móvil.**
 
 ### 3c. `feat(player): detalles de la notificación`
 

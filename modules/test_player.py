@@ -522,5 +522,137 @@ class BarTests(unittest.TestCase):
         self.assertFalse(pl.ui["box"].visible)
 
 
+
+class FakeNative:
+    """Lo que el reproductor le pide al audio nativo de Android (modules/native_audio.NativeAudio)."""
+
+    def __init__(self):
+        self.calls, self.on_event = [], None
+
+    def __getattr__(self, name):
+        if name in ("set_queue", "play", "pause", "stop", "seek", "next", "previous", "set_loop", "set_volume"):
+            return lambda *a, **k: self.calls.append((name,) + a)
+        raise AttributeError(name)
+
+    def last(self, name):
+        return next((c for c in reversed(self.calls) if c[0] == name), None)
+
+    def send(self, name, data):
+        self.on_event(name, str(data))
+
+
+def native_player():
+    reset_store()
+    page = Page(400)
+    page.data["native_audio"] = FakeNative()
+    return Player(page), page.data["native_audio"]
+
+
+class NativeAudioTests(unittest.TestCase):
+    """En Android la cola entera va al audio nativo (ADR 0024): sin ft.Audio, y el estado llega por avisos."""
+
+    def setUp(self):
+        fake_flet.Audio.created.clear()
+        self.pl, self.na = native_player()
+        self.q = mk_files(4)
+
+    def test_play_sends_the_whole_queue_and_no_ft_audio(self):
+        self.assertTrue(self.pl.play(self.q[1], self.q, "Lib", 1))
+        name, tracks, start = self.na.last("set_queue")
+        self.assertEqual([t["path"] for t in tracks], [t["path"] for t in self.q])
+        self.assertEqual(start, 1)
+        self.assertEqual(fake_flet.Audio.created, [])
+        self.assertIs(self.pl.ctl, self.na)
+        self.assertEqual(self.pl.current_path, self.q[1]["path"])
+        self.assertEqual(self.na.last("set_loop"), ("set_loop", "off"))
+
+    def test_missing_files_are_not_sent_and_indexes_map_back(self):
+        os.remove(self.q[1]["path"])
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        _, tracks, start = self.na.last("set_queue")
+        self.assertEqual([t["path"] for t in tracks], [self.q[i]["path"] for i in (0, 2, 3)])
+        self.na.send("index_changed", 1)              # el segundo mandado es el tercero de la cola
+        self.assertEqual(self.pl.index, 2)
+        self.assertEqual(self.pl.current_path, self.q[2]["path"])
+
+    def test_starting_on_a_missing_file_starts_on_the_next(self):
+        os.remove(self.q[1]["path"])
+        self.pl.play(self.q[1], self.q, "Lib", 1)
+        _, tracks, start = self.na.last("set_queue")
+        self.assertEqual(start, 1)                    # el q[2], segundo de los mandados
+        self.assertEqual(self.pl.index, 2)
+
+    def test_nothing_playable_returns_false(self):
+        for t in self.q:
+            os.remove(t["path"])
+        self.assertFalse(self.pl.play(self.q[0], self.q, "Lib", 0))
+        self.assertIsNone(self.na.last("set_queue"))
+
+    def test_events_update_state(self):
+        seen = []
+        self.pl.add_listener(lambda: seen.append(self.pl.playing))
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        self.na.send("duration_changed", 180000)
+        self.na.send("position_changed", 42000)
+        self.assertEqual((self.pl.duration_ms, self.pl.position_ms), (180000, 42000))
+        self.na.send("state_changed", "paused")
+        self.assertFalse(self.pl.playing)
+        self.na.send("state_changed", "playing")
+        self.assertTrue(self.pl.playing)
+        self.na.send("index_changed", 2)              # pasó de tema solo (p. ej. con la pantalla bloqueada)
+        self.assertEqual((self.pl.index, self.pl.position_ms, self.pl.duration_ms), (2, 0, 0))
+        self.assertTrue(seen)
+
+    def test_end_of_queue_stops_and_removes_the_notification(self):
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        self.na.send("state_changed", "completed")
+        self.assertIsNone(self.pl.track); self.assertIsNone(self.pl.ctl)
+        self.assertIsNotNone(self.na.last("stop"))
+
+    def test_late_events_after_stop_are_ignored(self):
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        self.pl.stop()
+        self.na.send("index_changed", 2)
+        self.na.send("state_changed", "playing")
+        self.assertIsNone(self.pl.track); self.assertFalse(self.pl.playing)
+
+    def test_buttons_go_to_the_native_audio(self):
+        self.pl.play(self.q[1], self.q, "Lib", 1)
+        self.pl.toggle_pause()
+        self.assertIsNotNone(self.na.last("pause")); self.assertFalse(self.pl.playing)
+        self.pl.toggle_pause()
+        self.assertEqual(self.na.calls[-1], ("play",)); self.assertTrue(self.pl.playing)
+        self.pl.next()
+        self.assertEqual(self.na.calls[-1], ("next",))
+        self.pl.position_ms = 1000
+        self.pl.prev()
+        self.assertEqual(self.na.calls[-1], ("previous",))
+        self.pl.position_ms = 8000                    # con el tema avanzado, «anterior» vuelve al principio
+        self.pl.prev()
+        self.assertEqual(self.na.calls[-1], ("seek", 0))
+        self.pl.set_volume(0.4)
+        self.assertEqual(self.na.calls[-1], ("set_volume", 0.4))
+        self.pl.cycle_repeat()
+        self.assertEqual(self.na.last("set_loop"), ("set_loop", "queue"))
+
+    def test_prev_on_the_first_track_restarts_it(self):
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        self.pl.position_ms = 500
+        self.pl.prev()
+        self.assertEqual(self.na.calls[-1], ("seek", 0))
+
+    def test_same_track_toggles_pause_instead_of_reloading(self):
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        n = len([c for c in self.na.calls if c[0] == "set_queue"])
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        self.assertEqual(len([c for c in self.na.calls if c[0] == "set_queue"]), n)
+        self.assertFalse(self.pl.playing)
+
+    def test_bad_event_data_does_not_raise(self):
+        self.pl.play(self.q[0], self.q, "Lib", 0)
+        self.na.send("index_changed", "x")
+        self.na.send("position_changed", None)
+        self.assertEqual(self.pl.index, 0)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

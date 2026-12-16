@@ -105,6 +105,9 @@ class _NativeAudioControlState extends State<NativeAudioControl> {
         case "pause":
           await player.pause();
           return "ok";
+        case "stop":
+          await player.stop(); // quita la notificación
+          return "ok";
         case "seek":
           await player.seek(
               Duration(milliseconds: int.tryParse(args["position"] ?? "") ?? 0));
