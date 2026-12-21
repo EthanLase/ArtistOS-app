@@ -1,4 +1,5 @@
 import os
+from modules import startup_timing  # lo primero: marca cuándo empieza Python (tarea 4 del backlog del móvil)
 import flet as ft
 from modules import data_store
 from modules.theme_manager import LIGHT_MODES, available_fonts, get_theme_colors, get_theme_mode, get_player_colors
@@ -39,6 +40,7 @@ MODULE_BY_ROUTE = {"/controlroom": "LyriCraft", "/lyricraft": "LyriCraft", "/las
 
 
 def main(page: ft.Page):
+    startup_timing.mark("main")
     page.title = "ArtistOS - Mobile & PC Suite"
     page.padding = 0
     page.data = {"cleanups": []}  # funciones a ejecutar al salir de cada vista
@@ -85,6 +87,9 @@ def main(page: ft.Page):
         # «Volver desde Ajustes»: el módulo ya ha leído la marca al construirse; que no valga para otra visita
         data_store.STATE.pop("restore_view", None)
         page.update()
+        if not startup_timing.finished():           # solo la primera vez: el arranque
+            startup_timing.mark("hub")
+            _log.info("Arranque: %s", startup_timing.describe())
 
     def view_pop(e):
         # Pila real: [Hub, Módulo]. El botón atrás de Android vuelve al Hub sin IndexError,
