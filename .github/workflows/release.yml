@@ -162,8 +162,11 @@ jobs:
           printf '\n' >> requirements.txt
           grep -vE '^[[:space:]]*(#|-r|flet-desktop|$)' requirements-desktop.txt >> requirements.txt
           cat requirements.txt
+      # La misma plantilla parcheada que el APK: logo y aviso mientras se descomprime la app (tarea 4 del móvil)
+      - name: Preparar la plantilla de arranque
+        run: bash .github/scripts/prepare_build_template.sh "$RUNNER_TEMP/flet-build-template"
       - name: Construir la app de Windows
-        run: flet build windows
+        run: flet build windows --template "$RUNNER_TEMP/flet-build-template"
       - name: Nombrar el paquete
         id: pkg
         run: |
