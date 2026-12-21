@@ -5,6 +5,7 @@ from modules import applog
 from modules import catalog
 from modules import data_store as ds
 from modules import i18n
+from modules import startup_timing
 from modules.theme_manager import get_theme_colors, get_theme_mode, set_theme_mode
 from modules.ui_helpers import (
     build_appbar, btn, is_desktop, open_with_system, radius, return_from_settings, snack,
@@ -45,6 +46,8 @@ def data_section(page, theme):
         line(i18n.t("settings.data_json", file=os.path.basename(places["json"]))),
         line(i18n.t("settings.data_catalog", file=os.path.basename(places["catalog"]))),
     ]
+    if startup_timing.finished():
+        controls.append(line(i18n.t("settings.startup_time", times=startup_timing.describe())))
     if places["cloud"]:
         controls.append(ft.Text(i18n.t("settings.data_cloud", service=places["cloud"]), size=12,
                                 color=theme["danger"], selectable=True))

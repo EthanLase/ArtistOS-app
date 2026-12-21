@@ -18,8 +18,8 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 - **Cómo:** `LibraryView.set_actions(control)`, `_toggle_actions` y `_refresh_actions` en `library_view.py`; el orden
   de `top` cambia con el ancho (lista nueva, no en el sitio). `laselecta.py` le pasa su fila de botones.
 - **Hecho cuando:** el usuario lo ve en el móvil con un APK de la rama, y en PC sigue igual.
-- **Estado (2026-12-14):** implementada; pruebas en `test_laselecta_analysis` (pliegue, orden y vuelta al ancho de
-  PC; botón oculto sin `librosa`). **Sin probar en Flet real ni en el móvil.**
+- **Hecha el 2026-12-14:** pruebas en `test_laselecta_analysis` (pliegue, orden y vuelta al ancho de PC; botón oculto
+  sin `librosa`). **Probada por el usuario en el móvil y en PC y fusionada** (PR #103).
 
 ## 2. `fix(player): «repetir uno» se quedaba parado`
 
@@ -31,8 +31,8 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   tema y al cambiar de modo (`cycle_repeat`).
 - **Hecho cuando:** el usuario ve en el móvil que «repetir uno» repite el tema, también con la pantalla bloqueada, y
   que en PC los tres modos siguen funcionando.
-- **Estado (2026-12-14):** implementada; tres pruebas nuevas en `test_player`. **Sin probar en Flet real**: ni en
-  Android ni en Windows (el `STOP` cambia el modo del audio también en el `.exe`, donde audioplayers ya dio problemas).
+- **Hecha el 2026-12-14:** tres pruebas nuevas en `test_player`. **Probada por el usuario en el móvil y en el `.exe`
+  y fusionada** (PR #103, con la 1). La causa sigue sin reproducir aparte: se sabe que el arreglo funciona.
 
 ## 3. Reproductor nativo en Android (segundo plano y notificación)
 
@@ -67,6 +67,35 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 
 - **Qué:** lo que salga al usar 3b (carátula si el archivo la trae, texto del artista, qué pasa al cerrar la app).
 - **Hecho cuando:** lo decide el usuario al probar 3b.
+
+## 4. `feat: pantalla de carga en el primer arranque`
+
+- **Qué:** la primera vez que se abre (tras descomprimir o actualizar), la app tarda un rato con la pantalla vacía y
+  parece que no funciona. Visto por el usuario en el **`.exe` de Windows**, no en el móvil (2026-12-14); va aquí porque
+  salió en esta ronda, y la medida sirve para los dos. Está ligado al fallo de `python312.dll` del primer arranque,
+  que se trata aparte.
+- **Lo que se sabe:** antes de Python, la plantilla de arranque de Flet 0.25 descomprime la app (`extractAssetZip`) y
+  enseña mientras tanto una pantalla vacía (`BlankScreen`) que no se puede configurar desde `pyproject.toml`. Después,
+  Python importa todos los módulos antes de llamar a `main`.
+- **Paso 1, medir (hecho el 2026-12-14):** `modules/startup_timing.py` anota la edad del proceso al empezar Python, al
+  entrar en `main` y al enseñar el Hub. Lo escribe en el registro (`Arranque: …`) y en Ajustes, en «Dónde están tus
+  datos» («Este arranque: …»). Falta que el usuario lo mire en el `.exe` en el primer arranque y en el segundo.
+- **Paso 2, según lo medido:** si pesa lo de después de Python, un «Cargando…» propio antes de importar los módulos;
+  si pesa lo de antes, una plantilla de arranque propia (`--template`) con logo y texto. El usuario eligió las dos
+  (2026-12-14): primero la barata y la plantilla si la medida del `.exe` muestra que pesa la descompresión.
+- **Paso 2a, «Cargando…» (hecho el 2026-12-14):** `main.py` solo importa arriba lo ligero (datos, tema, reproductor,
+  avisos, permisos). `main` deja el overlay completo, enseña logo, rueda y «Cargando…» con los colores del modo
+  (`show_loading`) y después importa las pantallas (`load_views`); las rutas las cargan si hace falta. Desde aquí el
+  tramo «módulos» de «Este arranque» ya no incluye las pantallas: caen en «hasta el Hub». Prueba: `test_main_loading`
+  (orden con `fake_flet`, en el CI); además se ejecutó `main` con la `ft.Page` real de Flet 0.25 y una conexión
+  simulada, sin errores. **Visto por el usuario en el `.exe` el 2026-12-21:** sale, pero casi al final.
+- **Lo medido en el `.exe` (2026-12-21):** primer arranque, antes de Python 35,5 s · módulos 5,2 s · hasta el Hub
+  1,0 s · total 41,8 s; segundo arranque, 1,3 s en total. Lo que pesa es la descompresión de Flet.
+- **Paso 2b, pantalla de arranque en la plantilla (hecho el 2026-12-21):** el mismo parche de la tarea 3a
+  (`packaging/flet-build-template-0.25.0.patch`) sustituye `BlankScreen` por `BootScreen`: icono, rueda y «Preparando
+  ArtistOS… / La primera vez tarda un poco más» (es/en/fr según el sistema) sobre el fondo de la marca. El build de
+  Windows usa también `--template`; el script clona y aplica en LF para el runner de Windows. **Probado por el usuario
+  en el `.exe` el 2026-12-21** («funciona perfecto»). Sin comprobar en el APK real.
 
 ## 5. `fix(sync): la copia de audios se corta con la pantalla apagada`
 
