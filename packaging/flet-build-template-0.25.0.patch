@@ -37,3 +37,94 @@ index 475f684..fb3925f 100644
 -class MainActivity: FlutterActivity() {
 +class MainActivity: AudioServiceActivity() {
  }
+diff --git a/{{cookiecutter.out_dir}}/lib/main.dart b/{{cookiecutter.out_dir}}/lib/main.dart
+index 2521104..3d3537c 100644
+--- a/{{cookiecutter.out_dir}}/lib/main.dart
++++ b/{{cookiecutter.out_dir}}/lib/main.dart
+@@ -145,7 +145,9 @@ void main(List<String> args) async {
+                   text: snapshot.error.toString()));
+         } else {
+           // loading
+-          return const MaterialApp(home: BlankScreen());
++          // ArtistOS: logo y aviso mientras se descomprime la app (en el primer arranque, decenas de segundos)
++          return const MaterialApp(
++              debugShowCheckedModeBanner: false, home: BootScreen());
+         }
+       }));
+ }
+@@ -328,15 +330,58 @@ class ErrorScreen extends StatelessWidget {
+   }
+ }
+ 
+-class BlankScreen extends StatelessWidget {
+-  const BlankScreen({
++// ArtistOS: sustituye a la BlankScreen de Flet. Se ve mientras prepareApp() descomprime app.zip, antes de que
++// arranque Python, así que no puede usar nada de la app: colores de la marca fijos, el icono de images/ y textos aquí.
++const _bootBackground = Color(0xFF0E1013);
++const _bootAccent = Color(0xFF19C2C9);
++
++const Map<String, List<String>> _bootTexts = {
++  "es": ["Preparando ArtistOS…", "La primera vez tarda un poco más."],
++  "en": ["Getting ArtistOS ready…", "The first launch takes a little longer."],
++  "fr": ["Préparation d'ArtistOS…", "Le premier lancement prend un peu plus de temps."],
++};
++
++List<String> bootTexts() {
++  var lang = "es";
++  try {
++    lang = Platform.localeName.split(RegExp(r"[_\-.]")).first.toLowerCase();
++  } catch (_) {}
++  return _bootTexts[lang] ?? _bootTexts["es"]!;
++}
++
++class BootScreen extends StatelessWidget {
++  const BootScreen({
+     super.key,
+   });
+ 
+   @override
+   Widget build(BuildContext context) {
+-    return const Scaffold(
+-      body: SizedBox.shrink(),
++    final texts = kIsWeb ? _bootTexts["es"]! : bootTexts();
++    return Scaffold(
++      backgroundColor: _bootBackground,
++      body: Center(
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            Image.asset("images/icon.png",
++                width: 96,
++                height: 96,
++                errorBuilder: (context, error, stack) => const SizedBox.shrink()),
++            const SizedBox(height: 24),
++            const SizedBox(
++              width: 28,
++              height: 28,
++              child: CircularProgressIndicator(strokeWidth: 3, color: _bootAccent),
++            ),
++            const SizedBox(height: 20),
++            Text(texts[0],
++                style: const TextStyle(color: Colors.white, fontSize: 16)),
++            const SizedBox(height: 6),
++            Text(texts[1],
++                style: const TextStyle(color: Colors.white60, fontSize: 13)),
++          ],
++        ),
++      ),
+     );
+   }
+ }
+diff --git a/{{cookiecutter.out_dir}}/pubspec.yaml b/{{cookiecutter.out_dir}}/pubspec.yaml
+index aca2d38..8923e1c 100644
+--- a/{{cookiecutter.out_dir}}/pubspec.yaml
++++ b/{{cookiecutter.out_dir}}/pubspec.yaml
+@@ -46,6 +46,8 @@ flutter:
+   assets:
+     - app/app.zip
+     - app/app.zip.hash
++    # ArtistOS: el icono de la pantalla de arranque (BootScreen). flet build copia aquí assets/icon.png.
++    - images/icon.png
+ 
+ # dart run flutter_launcher_icons
+ flutter_launcher_icons:

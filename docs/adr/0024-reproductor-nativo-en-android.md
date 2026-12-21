@@ -43,6 +43,8 @@ cosas desde `pyproject.toml`: solo permisos, `uses-feature` y `meta-data`.
 
 ## Consecuencias
 
+- **El mismo parche sirve al `.exe` (tarea 4 del backlog del móvil, 2026-12-21):** sustituye la pantalla vacía del arranque (`BlankScreen`) por logo y aviso, y el build de Windows también usa `--template`. Un solo parche para las dos plataformas, no dos.
+
 - **Probado por el usuario en su móvil el 2026-12-15** con el APK del spike (rama `spike/audio-nativo`, que no se
   fusiona): la notificación sale con título y botones, pasa de tema con la pantalla bloqueada, y los botones de la
   notificación y la repetición funcionan.

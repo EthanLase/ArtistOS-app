@@ -92,9 +92,14 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   (`show_loading`) y después importa las pantallas (`load_views`); las rutas las cargan si hace falta. Desde aquí el
   tramo «módulos» de «Este arranque» ya no incluye las pantallas: caen en «hasta el Hub». Prueba: `test_main_loading`
   (orden con `fake_flet`, en el CI); además se ejecutó `main` con la `ft.Page` real de Flet 0.25 y una conexión
-  simulada, sin errores. **Sin comprobar** en el `.exe` ni en el APK reales: que se vea y cuánto antes sale.
-- **Paso 2b, plantilla propia (pendiente):** cambiar `BlankScreen` de `lib/main.dart` por logo y texto. Si la tarea 3
-  acaba con una copia de `flet-build-template` 0.25.0 en el repo, se hace sobre esa misma copia, no en otra.
+  simulada, sin errores. **Visto por el usuario en el `.exe` el 2026-12-21:** sale, pero casi al final.
+- **Lo medido en el `.exe` (2026-12-21):** primer arranque, antes de Python 35,5 s · módulos 5,2 s · hasta el Hub
+  1,0 s · total 41,8 s; segundo arranque, 1,3 s en total. Lo que pesa es la descompresión de Flet.
+- **Paso 2b, pantalla de arranque en la plantilla (hecho el 2026-12-21):** el mismo parche de la tarea 3a
+  (`packaging/flet-build-template-0.25.0.patch`) sustituye `BlankScreen` por `BootScreen`: icono, rueda y «Preparando
+  ArtistOS… / La primera vez tarda un poco más» (es/en/fr según el sistema) sobre el fondo de la marca. El build de
+  Windows usa también `--template`; el script clona y aplica en LF para el runner de Windows. **Probado por el usuario
+  en el `.exe` el 2026-12-21** («funciona perfecto»). Sin comprobar en el APK real.
 
 ## 5. `fix(sync): la copia de audios se corta con la pantalla apagada`
 
