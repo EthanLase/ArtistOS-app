@@ -18,8 +18,8 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 - **Cómo:** `LibraryView.set_actions(control)`, `_toggle_actions` y `_refresh_actions` en `library_view.py`; el orden
   de `top` cambia con el ancho (lista nueva, no en el sitio). `laselecta.py` le pasa su fila de botones.
 - **Hecho cuando:** el usuario lo ve en el móvil con un APK de la rama, y en PC sigue igual.
-- **Estado (2026-12-14):** implementada; pruebas en `test_laselecta_analysis` (pliegue, orden y vuelta al ancho de
-  PC; botón oculto sin `librosa`). **Sin probar en Flet real ni en el móvil.**
+- **Hecha el 2026-12-14:** pruebas en `test_laselecta_analysis` (pliegue, orden y vuelta al ancho de PC; botón oculto
+  sin `librosa`). **Probada por el usuario en el móvil y en PC y fusionada** (PR #103).
 
 ## 2. `fix(player): «repetir uno» se quedaba parado`
 
@@ -31,8 +31,8 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   tema y al cambiar de modo (`cycle_repeat`).
 - **Hecho cuando:** el usuario ve en el móvil que «repetir uno» repite el tema, también con la pantalla bloqueada, y
   que en PC los tres modos siguen funcionando.
-- **Estado (2026-12-14):** implementada; tres pruebas nuevas en `test_player`. **Sin probar en Flet real**: ni en
-  Android ni en Windows (el `STOP` cambia el modo del audio también en el `.exe`, donde audioplayers ya dio problemas).
+- **Hecha el 2026-12-14:** tres pruebas nuevas en `test_player`. **Probada por el usuario en el móvil y en el `.exe`
+  y fusionada** (PR #103, con la 1). La causa sigue sin reproducir aparte: se sabe que el arreglo funciona.
 
 ## 3. `spike(player): servicio de audio nativo (segundo plano y notificación)`
 
@@ -47,3 +47,18 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 - **Hecho cuando:** un APK de prueba desde una rama `spike/` (que no se fusiona) enseña la notificación y pasa de
   tema con la pantalla bloqueada, o queda anotado por qué no se puede. Resultado en un ADR.
 - **Estado:** sin empezar.
+
+## 4. `feat: pantalla de carga en el primer arranque`
+
+- **Qué:** la primera vez que se abre (tras descomprimir o actualizar), la app tarda un rato con la pantalla vacía y
+  parece que no funciona. Visto por el usuario en el **`.exe` de Windows**, no en el móvil (2026-12-14); va aquí porque
+  salió en esta ronda, y la medida sirve para los dos. Está ligado al fallo de `python312.dll` del primer arranque,
+  que se trata aparte.
+- **Lo que se sabe:** antes de Python, la plantilla de arranque de Flet 0.25 descomprime la app (`extractAssetZip`) y
+  enseña mientras tanto una pantalla vacía (`BlankScreen`) que no se puede configurar desde `pyproject.toml`. Después,
+  Python importa todos los módulos antes de llamar a `main`.
+- **Paso 1, medir (hecho el 2026-12-14):** `modules/startup_timing.py` anota la edad del proceso al empezar Python, al
+  entrar en `main` y al enseñar el Hub. Lo escribe en el registro (`Arranque: …`) y en Ajustes, en «Dónde están tus
+  datos» («Este arranque: …»). Falta que el usuario lo mire en el `.exe` en el primer arranque y en el segundo.
+- **Paso 2, según lo medido:** si pesa lo de después de Python, un «Cargando…» propio antes de importar los módulos;
+  si pesa lo de antes, una plantilla de arranque propia (`--template`) con logo y texto. Se decide con el usuario.
