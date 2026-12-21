@@ -1,0 +1,39 @@
+diff --git a/{{cookiecutter.out_dir}}/android/app/src/main/AndroidManifest.xml b/{{cookiecutter.out_dir}}/android/app/src/main/AndroidManifest.xml
+index e802b14..fd49ddf 100644
+--- a/{{cookiecutter.out_dir}}/android/app/src/main/AndroidManifest.xml
++++ b/{{cookiecutter.out_dir}}/android/app/src/main/AndroidManifest.xml
+@@ -47,6 +47,20 @@
+             </intent-filter>
+             <!-- flet: end of deep linking {% endif %} -->
+         </activity>
++        <!-- ArtistOS: servicio y botones multimedia de audio_service (reproductor en segundo plano y notificación) -->
++        <service android:name="com.ryanheise.audioservice.AudioService"
++            android:foregroundServiceType="mediaPlayback"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.media.browse.MediaBrowserService" />
++            </intent-filter>
++        </service>
++        <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.MEDIA_BUTTON" />
++            </intent-filter>
++        </receiver>
+         <!-- Don't delete the meta-data below.
+              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+         <meta-data
+diff --git a/{{cookiecutter.out_dir}}/android/app/src/main/kotlin/{{ cookiecutter.kotlin_dir }}/MainActivity.kt b/{{cookiecutter.out_dir}}/android/app/src/main/kotlin/{{ cookiecutter.kotlin_dir }}/MainActivity.kt
+index 475f684..fb3925f 100644
+--- a/{{cookiecutter.out_dir}}/android/app/src/main/kotlin/{{ cookiecutter.kotlin_dir }}/MainActivity.kt	
++++ b/{{cookiecutter.out_dir}}/android/app/src/main/kotlin/{{ cookiecutter.kotlin_dir }}/MainActivity.kt	
+@@ -1,6 +1,7 @@
+ package {{ cookiecutter.org_name }}.{{ cookiecutter.project_name }}
+ 
+-import io.flutter.embedding.android.FlutterActivity
++// ArtistOS: audio_service (notificación del reproductor) necesita su propia Activity.
++import com.ryanheise.audioservice.AudioServiceActivity
+ 
+-class MainActivity: FlutterActivity() {
++class MainActivity: AudioServiceActivity() {
+ }

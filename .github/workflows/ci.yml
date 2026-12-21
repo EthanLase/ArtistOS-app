@@ -57,6 +57,26 @@ jobs:
       - name: Pruebas de «Escribir en los archivos» (con mutagen)
         run: python -m unittest -v modules.test_tag_writer
 
+  flutter_ext:
+    name: Extensión Flutter (dart analyze)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.24.5"      # la misma que el build de Flet 0.25 (release.yml)
+          cache: true
+      - name: Dependencias de artistos_audio
+        working-directory: flutter_ext/artistos_audio
+        run: flutter pub get
+      - name: dart analyze
+        working-directory: flutter_ext/artistos_audio
+        run: dart analyze --fatal-infos
+      # Si Flet cambia la plantilla por debajo, el parche deja de aplicar: mejor saberlo aquí que en una Release.
+      - name: El parche de la plantilla de arranque aplica
+        run: bash .github/scripts/prepare_build_template.sh "$RUNNER_TEMP/flet-build-template"
+
   test:
     name: Pruebas (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

@@ -93,8 +93,11 @@ jobs:
           python-version: "3.12"
       - name: Instalar Flet y su herramienta de build
         run: python -m pip install flet==0.25.0 flet-cli==0.25.0
+      # Plantilla de arranque de Flet con el servicio de audio_service (ADR 0024).
+      - name: Preparar la plantilla de arranque
+        run: bash .github/scripts/prepare_build_template.sh "$RUNNER_TEMP/flet-build-template"
       - name: Construir el APK
-        run: flet build apk
+        run: flet build apk --template "$RUNNER_TEMP/flet-build-template"
       - name: Nombrar el APK
         id: apk
         run: |
