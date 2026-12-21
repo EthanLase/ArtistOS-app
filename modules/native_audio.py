@@ -83,7 +83,9 @@ def install(page):
     """Un solo control por sesión, al arrancar (como el SnackBar: nada no visual al overlay después)."""
     if page.data is None:
         page.data = {}
-    if "native_audio" not in page.data and getattr(page, "platform", None) == ft.PagePlatform.ANDROID:
+    platform = getattr(page, "platform", None)
+    # Por su valor y no con ft.PagePlatform.ANDROID: así vale también con la página simulada de las pruebas
+    if "native_audio" not in page.data and getattr(platform, "value", platform) == "android":
         ctl = NativeAudio()
         page.overlay.append(ctl)
         page.data["native_audio"] = ctl

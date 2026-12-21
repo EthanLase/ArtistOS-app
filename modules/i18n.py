@@ -571,6 +571,7 @@ ES = {
     "settings.data_json": "Proyectos, contactos, bolos y ajustes: {file}",
     "settings.data_catalog": "Catálogo de LaSelecta (biblioteca y tracklists): {file}",
     "settings.startup_time": "Este arranque: {times}",
+    "startup.loading": "Cargando…",
     "startup.parts": "antes de Python {before} · módulos {imports} · hasta el Hub {hub} · total {total}",
     "settings.data_cloud": "Esta carpeta está en {service}. Si se sincroniza con ArtistOS abierto, el catálogo "
                            "puede quedar copiado a medias: cierra la app antes de que sincronice.",

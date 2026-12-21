@@ -128,6 +128,8 @@ jobs:
         run: python -m unittest -v modules.test_i18n
       - name: Pruebas de la medida del arranque
         run: python -m unittest -v modules.test_startup_timing
+      - name: Pruebas de la pantalla de carga del arranque
+        run: python -m unittest -v modules.test_main_loading
       - name: Pruebas de las tracklists
         run: python -m unittest -v modules.test_tracklists
       - name: Pruebas de la exportación a Serato
