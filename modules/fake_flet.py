@@ -22,6 +22,12 @@ class Ctl:
     def update(self):
         self.updates += 1
 
+    def _add_event_handler(self, name, handler):      # controles propios (p. ej. native_audio.NativeAudio)
+        self.__dict__.setdefault("handlers", {})[name] = handler
+
+    def invoke_method(self, method, arguments=None, **kw):
+        self.__dict__.setdefault("invoked", []).append((method, arguments))
+
 
 class IconButton(Ctl):
     def __init__(self, icon=None, **kw):

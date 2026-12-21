@@ -94,6 +94,8 @@ jobs:
       # porque la segunda sustituye módulos en sys.modules.
       - name: Pruebas del reproductor
         run: python -m unittest -v modules.test_player
+      - name: Pruebas del audio nativo de Android
+        run: python -m unittest -v modules.test_native_audio
       - name: Pruebas del análisis de LaSelecta
         run: python -m unittest -v modules.test_laselecta_analysis
       - name: Pruebas de la capa de datos

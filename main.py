@@ -6,6 +6,7 @@ from modules.theme_manager import LIGHT_MODES, available_fonts, get_theme_colors
 from modules.player import get_player
 from modules import applog
 from modules import media_access
+from modules import native_audio
 from modules import i18n
 from modules.ui_helpers import install_snack, return_from_settings
 
@@ -80,6 +81,7 @@ def main(page: ft.Page):
     _log.info("Sesión iniciada (plataforma: %s)", getattr(page, "platform", "?"))
 
     data_store.get_data()  # carga única de datos
+    native_audio.install(page)  # Android: el audio nativo del reproductor (ADR 0024), antes de crear el reproductor
     player = get_player(page)  # reproductor global: sobrevive a los cambios de módulo
 
     file_picker = ft.FilePicker()
