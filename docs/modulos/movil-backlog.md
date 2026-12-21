@@ -81,7 +81,16 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   entrar en `main` y al enseñar el Hub. Lo escribe en el registro (`Arranque: …`) y en Ajustes, en «Dónde están tus
   datos» («Este arranque: …»). Falta que el usuario lo mire en el `.exe` en el primer arranque y en el segundo.
 - **Paso 2, según lo medido:** si pesa lo de después de Python, un «Cargando…» propio antes de importar los módulos;
-  si pesa lo de antes, una plantilla de arranque propia (`--template`) con logo y texto. Se decide con el usuario.
+  si pesa lo de antes, una plantilla de arranque propia (`--template`) con logo y texto. El usuario eligió las dos
+  (2026-12-14): primero la barata y la plantilla si la medida del `.exe` muestra que pesa la descompresión.
+- **Paso 2a, «Cargando…» (hecho el 2026-12-14):** `main.py` solo importa arriba lo ligero (datos, tema, reproductor,
+  avisos, permisos). `main` deja el overlay completo, enseña logo, rueda y «Cargando…» con los colores del modo
+  (`show_loading`) y después importa las pantallas (`load_views`); las rutas las cargan si hace falta. Desde aquí el
+  tramo «módulos» de «Este arranque» ya no incluye las pantallas: caen en «hasta el Hub». Prueba: `test_main_loading`
+  (orden con `fake_flet`, en el CI); además se ejecutó `main` con la `ft.Page` real de Flet 0.25 y una conexión
+  simulada, sin errores. **Sin comprobar** en el `.exe` ni en el APK reales: que se vea y cuánto antes sale.
+- **Paso 2b, plantilla propia (pendiente):** cambiar `BlankScreen` de `lib/main.dart` por logo y texto. Si la tarea 3
+  acaba con una copia de `flet-build-template` 0.25.0 en el repo, se hace sobre esa misma copia, no en otra.
 
 ## 5. `fix(sync): la copia de audios se corta con la pantalla apagada`
 
