@@ -53,7 +53,7 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   sin usarlo aún. Un trabajo nuevo en el CI con Flutter 3.24.5 que pase `dart analyze` a la extensión.
 - **Hecho cuando:** el CI y el build del APK y de Windows están en verde, y el APK lleva el servicio (se comprueba en
   su manifiesto).
-- **Estado (2026-12-15):** implementada; el reproductor aún no la usa.
+- **Hecha el 2026-12-15** (PR #108): el build la incluye; la usa la 3b.
 
 ### 3b. `feat(player): el reproductor usa el audio nativo en Android`
 
@@ -62,6 +62,10 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   nativo, y los avisos (tema, estado, posición, duración) actualizan la barra. La API pública no cambia.
 - **Hecho cuando:** pruebas con `fake_flet` de los dos caminos, y el usuario lo ve en el móvil: notificación, paso de
   tema con la pantalla bloqueada y la barra al día al volver a la app. En PC, todo igual.
+- **Estado (2026-12-16):** implementada. `modules/native_audio.py` (el control de Python; `install` lo pone en el
+  overlay al arrancar, solo en Android) y `Player` con `_start_native` y `_on_native_event`. La extensión gana el
+  método `stop`, que quita la notificación. Pruebas: 11 nuevas en `test_player` (`NativeAudioTests`) y la suite
+  `test_native_audio`. **Probada por el usuario en el móvil y en PC el 2026-12-21** con el APK y el `.exe` del borrador de prueba de su PR (#109): «todo funciona correctamente».
 
 ### 3c. `feat(player): detalles de la notificación`
 

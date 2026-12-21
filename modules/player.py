@@ -17,6 +17,7 @@ import time
 import flet as ft
 from modules import data_store as ds
 from modules import applog
+from modules import native_audio
 
 _log = applog.get_logger("player")
 
@@ -99,6 +100,13 @@ class Player:
         self.repeat = prefs.get("repeat") if prefs.get("repeat") in REPEAT_MODES else "off"
         self._t0 = 0.0             # instante en que arrancó el audio actual
         self._quick = 0            # fines de tema seguidos sin sonar (protección anti-bucle)
+        # En Android, el audio nativo (ADR 0024): la cola entera va al lado nativo, que pasa de tema también con la
+        # app en segundo plano y pone la notificación. `_native_map[i]` es el índice en `queue` del tema i que se le
+        # mandó (los que no existen no se mandan). En el resto, el único ft.Audio de siempre.
+        self.native = native_audio.get(page)
+        self._native_map = []
+        if self.native is not None:
+            self.native.on_event = self._on_native_event
 
     # ------------------------------------------------------------ estado público
     @property
@@ -181,6 +189,9 @@ class Player:
         ctl = self.ctl
         if ctl is None:
             return
+        if self.native is not None:
+            self.native.set_loop(self.repeat)       # los mismos nombres: off, queue, one
+            return
         try:
             ctl.release_mode = self._release_mode()
             ctl.update()
@@ -190,6 +201,9 @@ class Player:
     def _apply_volume(self):
         ctl = self.ctl
         if ctl is None:
+            return
+        if self.native is not None:
+            self.native.set_volume(self.volume)
             return
         try:
             ctl.volume = self.volume
@@ -214,7 +228,30 @@ class Player:
             self.index = index
         else:
             self.queue, self.source, self.index = [track], source, 0
+        if self.native is not None:
+            return self._start_native()
         return self._start(track)
+
+    def _start_native(self):
+        """Manda la cola al audio nativo, desde el tema `self.index`. Los temas cuyo archivo falta no se mandan."""
+        self._native_map = [i for i, t in enumerate(self.queue) if t.get("path") and os.path.isfile(t["path"])]
+        start = next((n for n, i in enumerate(self._native_map) if i >= self.index), None)
+        if start is None:
+            return False
+        self.index = self._native_map[start]
+        self.track = self.queue[self.index]
+        self.ctl = self.native
+        self.playing, self.duration_ms, self.position_ms = True, 0, 0
+        self.native.set_loop(self.repeat)
+        self.native.set_volume(self.volume)
+        self.native.set_queue([self.queue[i] for i in self._native_map], start)
+        self._apply_ui()
+        self._notify()
+        try:
+            self.page.update()
+        except Exception:
+            _log.debug("No se pudo refrescar la página al empezar a reproducir", exc_info=True)
+        return True
 
     def _start(self, track):
         path = track.get("path")
@@ -295,7 +332,10 @@ class Player:
     def _release_audio(self):
         """Pausa el audio y deja el reproductor sin tema. El ft.Audio se queda en el overlay para el siguiente."""
         ctl, self.ctl = self.ctl, None
-        if ctl is not None:
+        if ctl is not None and ctl is self.native:
+            self.native.stop()                      # quita también la notificación
+            self._native_map = []
+        elif ctl is not None:
             try:
                 ctl.pause()
             except Exception:
@@ -308,6 +348,8 @@ class Player:
         try:
             if self.playing:
                 self.ctl.pause()
+            elif self.ctl is self.native:
+                self.native.play()
             else:
                 self.ctl.resume()
             self.playing = not self.playing
@@ -369,12 +411,18 @@ class Player:
         if auto:
             self._on_completed()  # avance automático (respeta la repetición)
             return
-        if self.queue:
+        if self.ctl is not None and self.ctl is self.native:
+            self.native.next()  # el aviso index_changed pondrá el tema nuevo
+        elif self.queue:
             self._advance(1)  # manual: igual en todos los modos
 
     @_one_at_a_time
     def prev(self, e=None):
-        if self.queue and self.index > 0 and self.position_ms < 3000 and self._advance(-1):
+        if self.ctl is not None and self.ctl is self.native:
+            if self.position_ms < 3000 and self._native_map and self.index > self._native_map[0]:
+                self.native.previous()
+                return
+        elif self.queue and self.index > 0 and self.position_ms < 3000 and self._advance(-1):
             return
         self.seek(0)
 
@@ -384,6 +432,41 @@ class Player:
                 self.ctl.seek(int(ms))
             except Exception:
                 _log.warning("No se pudo mover la posición del audio", exc_info=True)
+
+    # ------------------------------------------------------------ eventos del audio nativo (Android)
+    def _on_native_event(self, name, data):
+        """Avisos del audio nativo. Llegan también con la app en segundo plano: solo actualizan el estado y la barra."""
+        with self._lock:
+            if self.ctl is not self.native:
+                return                              # parado: avisos que llegan tarde
+            try:
+                if name == "index_changed":
+                    n = int(data)
+                    if 0 <= n < len(self._native_map):
+                        self.index = self._native_map[n]
+                        self.track = self.queue[self.index]
+                        self.duration_ms, self.position_ms = 0, 0
+                        self._apply_ui()
+                        self._notify()
+                elif name == "state_changed":
+                    if data == "completed":         # fin de la cola sin repetir: igual que con ft.Audio
+                        self.stop()
+                        return
+                    self.playing = data == "playing"
+                    self._apply_ui()
+                    self._notify()
+                elif name == "duration_changed":
+                    ms = int(float(data))
+                    if ms > 0:
+                        self.duration_ms = ms
+                        self._apply_position()
+                elif name == "position_changed" and not self.dragging:
+                    self.position_ms = int(float(data))
+                    self._apply_position()
+                elif name == "error":
+                    _log.warning("El audio nativo avisó de un error: %s", data)
+            except (TypeError, ValueError):
+                _log.debug("Aviso del audio nativo que no se entiende: %s %r", name, data)
 
     # ------------------------------------------------------------ eventos del audio
     def _on_duration(self, e):
