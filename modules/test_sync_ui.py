@@ -142,6 +142,24 @@ class UiBase(unittest.TestCase):
         self.button("Conectar").on_click(None)
 
 
+class KeepAwakeTest(UiBase):
+    def test_the_screen_stays_on_while_the_view_is_open(self):
+        """Tarea 5 del móvil: con la pantalla apagada Android corta la red y la copia de beats falla."""
+        calls = []
+        page = Page("android")
+        page.data["native_audio"] = type("A", (), {"keep_awake": lambda self, on: calls.append(on)})()
+        sync_ui.build_sync_view(page)
+        self.assertEqual(calls, [True])
+        for fn in page.data["cleanups"]:
+            fn()
+        self.assertEqual(calls, [True, False])
+
+    def test_on_the_pc_nothing_is_asked(self):
+        self.build()                                     # sin audio nativo: no falla
+        for fn in self.page.data["cleanups"]:
+            fn()
+
+
 class MenuYEsperaTest(UiBase):
     def use_factory(self, cls=None):
         """Que la pantalla abra servidores en 127.0.0.1 y con puertos libres, y anotarlos."""

@@ -16,6 +16,7 @@ import flet as ft
 
 from modules import applog
 from modules import data_store as ds
+from modules import native_audio
 from modules import sync_net
 from modules import sync_session as ss
 from modules.sync_net import SyncError
@@ -177,8 +178,12 @@ def build_sync_view(page: ft.Page):
 
     def cleanup():
         st["alive"] = False
+        native_audio.keep_awake(page, False)
         stop_host()
 
+    # Con la pantalla apagada Android corta la red y la copia de beats falla (tarea 5 del móvil): mientras esta
+    # pantalla esté abierta, la del móvil no se apaga sola. Apagarla con el botón sigue cortando.
+    native_audio.keep_awake(page, True)
     register_cleanup(page, cleanup)
 
     def explain(ex, address=""):
