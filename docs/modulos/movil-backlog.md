@@ -111,9 +111,9 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   trae Flet); si no basta o no se puede usar desde Flet 0.25, un método en `artistos_audio` que mantenga despierto el
   proceso (WakeLock y WifiLock) durante la copia. Primero comprobar la causa con el registro del móvil.
 - **Hecho cuando:** el usuario sincroniza beats con la pantalla apagada sin que se corte.
-- **Hecho el 2026-12-22 (falta que lo pruebe el usuario):** se fue por lo barato, sin leer antes el registro del móvil.
+- **Hecho el 2026-12-22; el usuario lo probó con el APK `prueba-ffde29a` el 2026-12-23 («todo correcto») y se fusionó (PR #111):** se fue por lo barato, sin leer antes el registro del móvil.
   `artistos_audio` trae `wakelock_plus` 1.2.8 y un método `keep_awake`; `native_audio.keep_awake(page, on)` no hace
   nada fuera de Android. `sync_ui.build_sync_view` lo enciende al abrir la pantalla y `cleanup` lo apaga al salir, así
   que vale para los dos lados: el que copia y el que espera recibiendo. **Límite:** si el usuario apaga la pantalla con
   el botón, la red se puede cortar igual; para eso haría falta el WakeLock y WifiLock nativos de la propuesta.
-  **Sin comprobar:** en el APK real; solo `dart analyze` y pruebas con `fake_flet`.
+  **Sin constancia** de que se probara apagando la pantalla con el botón.
