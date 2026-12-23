@@ -33,5 +33,6 @@ Con dos archivos de Windows en cada Release es fácil abrir justo el que falla.
 
 - No hay versión portátil. Si hace falta, se recupera del historial de `release.yml`.
 - La causa última sigue sin confirmar: el instalador ha arrancado a la primera en el PC del autor, pero son pocas pruebas.
-- Una descarga cortada del instalador tampoco se abre (pasó ese mismo día: 42 de 145 MB). Las notas de cada Release
+- Una descarga cortada del instalador tampoco se abre (pasó ese mismo día: 42 de 145 MB; con la descarga
+  completa, el autor confirmó que funciona). Las notas de cada Release
   explican cómo reconocerla.
