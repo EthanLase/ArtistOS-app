@@ -22,6 +22,17 @@ _log = applog.get_logger("i18n")
 # diccionario {"one": ..., "other": ...}.
 ES = {
     "common.unknown_artist": "Desconocido",
+    # LyriCraft: la mezcla del tema (ADR 0026).
+    "lyricraft.mix_load": "Cargar Mezcla",
+    "lyricraft.mix_play": "Play Mezcla",
+    "lyricraft.mix_none": "Sin mezcla cargada",
+    "lyricraft.mix_pick_title": "Seleccionar la mezcla (con la voz)",
+    "lyricraft.mix_loaded": "Mezcla vinculada: {name}",
+    "lyricraft.mix_player_title": "{title} · mezcla",
+    "lyricraft.mix_first": "Primero carga la mezcla del tema.",
+    "lyricraft.mix_missing": "No se encuentra el archivo de la mezcla en este dispositivo. Vuelve a cargarla o "
+                             "sincroniza los audios.",
+    "lyricraft.mix_play_failed": "No se pudo reproducir la mezcla.",
 
     # ---------------- Biblioteca: permiso de Android (ADR 0015)
     "library.no_permission": "ArtistOS no tiene permiso para leer tu música, así que no se ha leído la carpeta. "

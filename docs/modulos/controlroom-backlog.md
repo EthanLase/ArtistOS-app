@@ -83,8 +83,20 @@ comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json` real.
 
 ---
 
+## 8. `feat(lyricraft): cargar y reproducir la mezcla de un tema`
+
+- **Pedida por el usuario el 2026-12-23**, fuera del MVP. Junto al beat, cada tema guarda su última mezcla (con la voz).
+- **Hecho el 2026-12-23** (ADR 0026): «Cargar Mezcla» y «Play Mezcla» en LyriCraft; mover el tema mueve su mezcla y la
+  sincronización la copia como los beats. De paso, cargar un archivo ya no pierde la letra sin guardar.
+- **Probado** con Flet simulado y, la pantalla y «Play Mezcla», con Flet 0.25.0 web a 1200 y 390 px. En el móvil las
+  herramientas abiertas se desplazan para dejar sitio a la letra. Falta que el usuario lo pruebe en PC y en el móvil.
+- **JSON:** clave nueva `mix_path`, sin migración.
+
+---
+
 ## Después del MVP (sin orden ni PR asignado)
 
+- `feat(lyricraft)`: historial de mezclas con nota y fecha, si hace falta (descartado de momento en el ADR 0026).
 - `feat(producer)`: lista fija de estados, con correspondencia para el `"Activo"` heredado.
 - `feat(producer)`: samples usados por tema (origen, titular de derechos, estado de liberación).
 - `feat(stagepass)`: enlazar bolos a un proyecto. Requiere diseño de StagePass.

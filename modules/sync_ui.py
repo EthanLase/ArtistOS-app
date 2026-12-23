@@ -47,7 +47,7 @@ def fmt_size(n):
 
 
 def files_lines(plan):
-    """[(texto, tono)] con lo que hay que saber de los beats; tono: «ok», «warn» o «info». Vacío si no hay beats."""
+    """[(texto, tono)] con lo que hay que saber de los audios; tono: «ok», «warn» o «info». Vacío si no hay audios."""
     lines = []
     if plan.pending:
         parts = []
@@ -55,25 +55,25 @@ def files_lines(plan):
             parts.append(f"{len(plan.pull)} para traer del otro dispositivo")
         if plan.push:
             parts.append(f"{len(plan.push)} para mandarle")
-        lines.append((f"Beats: {' y '.join(parts)} ({fmt_size(plan.pull_bytes + plan.push_bytes)}).", "info"))
+        lines.append((f"Audios: {' y '.join(parts)} ({fmt_size(plan.pull_bytes + plan.push_bytes)}).", "info"))
     elif plan.same:
-        lines.append(("Los beats de tus temas ya están en los dos dispositivos.", "ok"))
+        lines.append(("Los audios de tus temas ya están en los dos dispositivos.", "ok"))
     if plan.conflicts:
         shown = ", ".join(c.rsplit("/", 1)[-1] for c in plan.conflicts[:5]) + ("…" if len(plan.conflicts) > 5 else "")
-        lines.append((f"{len(plan.conflicts)} beats tienen el mismo nombre pero son distintos y no se tocan: "
+        lines.append((f"{len(plan.conflicts)} audios tienen el mismo nombre pero son distintos y no se tocan: "
                       f"{shown}.", "warn"))
     if plan.missing:
-        lines.append((f"{len(plan.missing)} beats no están en ninguno de los dos dispositivos.", "warn"))
+        lines.append((f"{len(plan.missing)} audios no están en ninguno de los dos dispositivos.", "warn"))
     if plan.skipped:
-        lines.append((f"{plan.skipped} beats están fuera de la carpeta de proyectos o no son audio y no se pueden "
+        lines.append((f"{plan.skipped} archivos están fuera de la carpeta de proyectos o no son audio y no se pueden "
                       "copiar.", "warn"))
     return lines
 
 
 def files_result_lines(result):
-    """[(texto, tono)] con el resultado de copiar los beats."""
+    """[(texto, tono)] con el resultado de copiar los audios."""
     done = result.pulled + result.pushed
-    lines = [(f"Beats copiados: {done} ({fmt_size(result.bytes)})." if done else "No se ha copiado ningún beat.",
+    lines = [(f"Audios copiados: {done} ({fmt_size(result.bytes)})." if done else "No se ha copiado ningún audio.",
               "ok" if done and not result.failed else "info")]
     if result.cancelled:
         lines.append(("Cancelado. Lo ya copiado se queda y no hay archivos a medias.", "warn"))
@@ -181,7 +181,7 @@ def build_sync_view(page: ft.Page):
         native_audio.keep_awake(page, False)
         stop_host()
 
-    # Con la pantalla apagada Android corta la red y la copia de beats falla (tarea 5 del móvil): mientras esta
+    # Con la pantalla apagada Android corta la red y la copia de audios falla (tarea 5 del móvil): mientras esta
     # pantalla esté abierta, la del móvil no se apaga sola. Apagarla con el botón sigue cortando.
     native_audio.keep_awake(page, True)
     register_cleanup(page, cleanup)
@@ -242,9 +242,9 @@ def build_sync_view(page: ft.Page):
         if name == "file":
             st["copied"] += 1
         messages = {"paired": ("Otro dispositivo emparejado. Esperando a que termine…", None),
-                    "synced": ("Sincronizado. Si el otro dispositivo va a copiar beats, no cierres esta pantalla "
+                    "synced": ("Sincronizado. Si el otro dispositivo va a copiar audios, no cierres esta pantalla "
                                "hasta que termine.", theme["ok"]),
-                    "file": (f"Recibiendo beats del otro dispositivo… ({st['copied']} copiados)", None),
+                    "file": (f"Recibiendo audios del otro dispositivo… ({st['copied']} copiados)", None),
                     "locked": ("Demasiados intentos con un código incorrecto: sesión bloqueada. Para y vuelve "
                                "a abrirla para tener otro código.", theme["danger"])}
         if name in messages:
@@ -427,9 +427,9 @@ def build_sync_view(page: ft.Page):
         fix_selection()
         plan = None
         try:
-            plan = session.plan_files()          # los beats se comparan aparte: un fallo aquí no estropea lo ya hecho
+            plan = session.plan_files()          # los audios se comparan aparte: un fallo aquí no estropea lo ya hecho
         except (SyncError, OSError, ValueError):
-            _log.warning("No se pudieron comparar los beats", exc_info=True)
+            _log.warning("No se pudieron comparar los audios", exc_info=True)
         if st["alive"]:
             show_done(outcome, plan)
 
@@ -441,7 +441,7 @@ def build_sync_view(page: ft.Page):
         st["cancel"] = False
         progress_bar.value = 0
         progress_text.value = "Preparando…"
-        show([heading("Copiando beats"), progress_bar, progress_text,
+        show([heading("Copiando audios"), progress_bar, progress_text,
               ft.TextButton("Cancelar", on_click=lambda e: cancel_copy(),
                             style=ft.ButtonStyle(color=theme["text_secondary"]))])
         _spawn(lambda: copy_worker(plan))
@@ -469,14 +469,14 @@ def build_sync_view(page: ft.Page):
         try:
             result = st["session"].copy_files(plan, progress=on_progress, cancel=lambda: st["cancel"] or not st["alive"])
         except (SyncError, OSError, ValueError) as ex:
-            _log.warning("Falló la copia de beats", exc_info=True)
+            _log.warning("Falló la copia de audios", exc_info=True)
             if st["alive"]:
-                show([heading("No se pudieron copiar los beats"), text(explain(ex, st["session"].address), 13,
+                show([heading("No se pudieron copiar los audios"), text(explain(ex, st["session"].address), 13,
                                                                        theme["danger"]),
                       btn(theme, "Volver al Hub", ft.Icons.HOME, lambda e: page.go("/"))])
             return
         if st["alive"]:
-            show([heading("Beats")] + [text(t, 13, tone(k)) for t, k in files_result_lines(result)]
+            show([heading("Audios")] + [text(t, 13, tone(k)) for t, k in files_result_lines(result)]
                  + [btn(theme, "Volver al Hub", ft.Icons.HOME, lambda e: page.go("/"))])
 
     def show_done(outcome, plan=None):
@@ -494,10 +494,10 @@ def build_sync_view(page: ft.Page):
         if plan is not None:
             lines = files_lines(plan)
             if lines:
-                controls.append(heading("Beats"))
+                controls.append(heading("Audios"))
                 controls += [text(t, 13, tone(k)) for t, k in lines]
             if plan.pending:
-                controls.append(btn(theme, "Copiar beats", ft.Icons.AUDIOTRACK, lambda e: start_copy(plan)))
+                controls.append(btn(theme, "Copiar audios", ft.Icons.AUDIOTRACK, lambda e: start_copy(plan)))
         controls.append(btn(theme, "Volver al Hub", ft.Icons.HOME, lambda e: page.go("/")))
         show(controls)
 

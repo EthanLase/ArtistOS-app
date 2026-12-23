@@ -34,7 +34,7 @@ _log = applog.get_logger("sync_session")
 
 PROTOCOL = 1
 _MAX_ID = 64
-MAX_FILES = 5000                  # beats que se pueden comparar de una vez
+MAX_FILES = 5000                  # audios que se pueden comparar de una vez
 
 
 def revision(shared):
@@ -58,7 +58,7 @@ class DataStoreAdapter:
     """
 
     def __init__(self):
-        self.files = sync_files.DiskFiles(lambda: ds.MUSIC_DIR)      # los beats, bajo la carpeta de proyectos
+        self.files = sync_files.DiskFiles(lambda: ds.MUSIC_DIR)      # los audios, bajo la carpeta de proyectos
 
     def _state(self):
         state = ds.get_data().get("sync")
@@ -169,7 +169,7 @@ class HostHandlers:
         return files
 
     def files(self, body):
-        """Qué hay aquí de los beats que pide el otro: {ruta: {size, sha256} o None si no está}."""
+        """Qué hay aquí de los audios que pide el otro: {ruta: {size, sha256} o None si no está}."""
         rels = body.get("rels")
         if not isinstance(rels, list) or len(rels) > MAX_FILES or not all(isinstance(r, str) for r in rels):
             raise SyncError(400, "Lista de archivos no válida")
@@ -337,7 +337,7 @@ class ClientSession:
 
     # -- archivos de audio (tarea 8)
     def plan_files(self):
-        """Compara los beats de los temas en los dos dispositivos. Devuelve un sync_files.FilesPlan."""
+        """Compara los audios de los temas en los dos dispositivos. Devuelve un sync_files.FilesPlan."""
         files = getattr(self.store, "files", None)
         if files is None:
             return sync_files.FilesPlan()
@@ -347,7 +347,7 @@ class ClientSession:
         reply = self._post("/files", {"rels": rels})
         remote = reply.get("files")
         if not isinstance(remote, dict):
-            raise SyncError(502, "El otro dispositivo no ha dicho qué beats tiene")
+            raise SyncError(502, "El otro dispositivo no ha dicho qué audios tiene")
         local = {}
         for rel in rels:
             try:
@@ -357,7 +357,7 @@ class ClientSession:
         return sync_files.make_plan(rels, local, remote, skipped)
 
     def copy_files(self, plan, progress=None, cancel=None):
-        """Copia los beats que faltan, en los dos sentidos. `progress(hecho, total, ruta)` y `cancel()` opcionales.
+        """Copia los audios que faltan, en los dos sentidos. `progress(hecho, total, ruta)` y `cancel()` opcionales.
 
         Un archivo que falla (ya existe, llegó dañado…) no para a los demás; un fallo de red o de disco sí.
         Nunca deja un archivo a medias, ni al cancelar.
@@ -365,7 +365,7 @@ class ClientSession:
         files = self.store.files
         result = FilesResult(conflicts=list(plan.conflicts), missing=list(plan.missing), skipped=plan.skipped)
         if plan.pull and not files.has_space(plan.pull_bytes):
-            raise SyncError(507, "No hay espacio suficiente en este dispositivo para copiar los beats")
+            raise SyncError(507, "No hay espacio suficiente en este dispositivo para copiar los audios")
         total, done, current = plan.pull_bytes + plan.push_bytes, [0], [""]
 
         def step(n):
@@ -432,7 +432,7 @@ class ClientSession:
 
 @dataclass
 class FilesResult:
-    """Lo que ha pasado al copiar los beats."""
+    """Lo que ha pasado al copiar los audios."""
     pulled: int = 0                 # traídos del otro dispositivo
     pushed: int = 0                 # mandados al otro dispositivo
     bytes: int = 0

@@ -315,7 +315,7 @@ def build_producer_tab(page: ft.Page, theme, state):
             new_t = {
                 "id": ds.new_id("track"), "title": title, "folder": ds.safe_name(title), "lyrics": "",
                 "font_size": 16, "text_color": "Blanco", "alignment": "Izquierda", "beat_path": "", "daw_path": "",
-                "beat_origin": "",
+                "beat_origin": "", "mix_path": "",
             }
             p, s = parse_destination(dest_dd.value)
             tracks = projects[p]["tracks"] if s is None else projects[p]["subfolders"][s]["tracks"]

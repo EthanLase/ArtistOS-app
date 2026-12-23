@@ -1,6 +1,6 @@
 """Archivos de audio de los proyectos para la sincronización (ADR 0010, tarea 8). Solo disco: sin red ni interfaz.
 
-Lo único que se sincroniza es el campo `beat_path` de cada tema (el audio del beat), con su ruta relativa a la
+Solo se sincronizan los campos `beat_path` (el beat) y `mix_path` (la mezcla) de cada tema, con su ruta relativa a la
 carpeta de proyectos (`ds.MUSIC_DIR`), que es igual en el PC y en el móvil. Reglas, todas pensadas para que el
 otro dispositivo no pueda escribir donde no debe ni estropear lo que ya hay:
 
@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from modules import data_store as ds
 
 AUDIO_EXT = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aif", ".aiff", ".wma")
+AUDIO_KEYS = ("beat_path", "mix_path")      # los campos de un tema cuyo audio viaja
 MAX_FILE = 1024 ** 3                      # 1 GiB por archivo
 CHUNK = 256 * 1024
 MIN_FREE = 64 * 1024 * 1024               # colchón que debe quedar libre tras copiar
@@ -59,7 +60,7 @@ def full_path(root, rel):
 
 
 def referenced(data):
-    """([rutas relativas de los beats de los temas, sin repetir y en orden], cuántos se saltan por no ser válidos).
+    """([rutas relativas de los beats y mezclas de los temas, sin repetir y en orden], cuántos se saltan por no ser válidos).
 
     `data` son los datos compartidos (ds.shared_data()). Una ruta absoluta heredada o con una extensión que no
     es de audio se cuenta como saltada: no se puede copiar con seguridad.
@@ -72,8 +73,7 @@ def referenced(data):
         tracks = list(proj.get("tracks") or [])
         for sub in proj.get("subfolders") or []:
             tracks += list(sub.get("tracks") or []) if isinstance(sub, dict) else []
-        for trk in tracks:
-            path = trk.get("beat_path") if isinstance(trk, dict) else None
+        for path in (trk.get(key) for trk in tracks if isinstance(trk, dict) for key in AUDIO_KEYS):
             if not path:
                 continue
             try:

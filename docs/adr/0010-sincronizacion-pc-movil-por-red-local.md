@@ -94,7 +94,7 @@ Lo que condiciona el diseño:
   cortafuegos bloquea todo sin avisar (la app del PC lo recuerda en pantalla). Con la VPN (una VPN) conectada
   en el PC también funciona.
 - **Hecho el 2026-11-17 (tarea 8): el audio viaja** con las reglas del ADR (identificado por ruta relativa y hash),
-  sin cambiar el formato de los datos: solo `beat_path`, solo audio, nunca se pisa lo que ya existe y una copia
+  sin cambiar el formato de los datos: solo `beat_path` (y `mix_path` desde el ADR 0026), solo audio, nunca se pisa lo que ya existe y una copia
   no deja archivos a medias. Se copia a petición, después de sincronizar los datos, con progreso y cancelar.
 - Exige la **primera migración real de `schema_version`** (fechas de modificación, marcas de borrado, `id` en
   carpetas). Los `id` que `_normalize` asigna al cargar deben quedar guardados antes de la primera sincronización, o

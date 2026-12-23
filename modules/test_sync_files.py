@@ -69,6 +69,11 @@ class ReferenciadosTest(unittest.TestCase):
         self.assertEqual(rels, ["A/T1/b1.mp3", "A/T2/b2.wav", "A/T3/b3.flac", "B/T/x.m4a"])
         self.assertEqual(skipped, 0)
 
+    def test_recoge_tambien_la_mezcla_de_cada_tema(self):
+        data = {"projects": [{"tracks": [{"beat_path": "A/T/base.mp3", "mix_path": "A/T/mezcla.wav"},
+                                         {"mix_path": "A/T2/mezcla.wav"}, {"mix_path": "C:/fuera/mezcla.wav"}]}]}
+        self.assertEqual(sf.referenced(data), (["A/T/base.mp3", "A/T/mezcla.wav", "A/T2/mezcla.wav"], 1))
+
     def test_las_rutas_que_no_se_pueden_copiar_se_cuentan_aparte(self):
         data = {"projects": [{"tracks": [{"beat_path": "C:/Users/x/Documents/beat.mp3"}, {"beat_path": "A/b.txt"},
                                          {"beat_path": "../fuera.mp3"}, {"beat_path": "A/ok.mp3"}]}]}
