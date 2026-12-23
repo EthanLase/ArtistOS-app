@@ -241,7 +241,19 @@ class LiveListTests(unittest.TestCase):
         return page, library
 
     def test_the_scan_on_opening_can_end_before_the_view_is_added(self):
-        page, library = self.new_view()
+        # Esperar al final del escaneo y no a ver TRACKS filas: `scan_library` ya pinta el catálogo antes de
+        # escanear y el final vuelve a pintar. Si ese segundo pintado llega tras las comprobaciones, sus filas
+        # aún no se han enviado (falló así en el CI de Windows, PR #107).
+        real, done = laselecta.library_scan.start, threading.Event()
+
+        def start(**kw):
+            on_done = kw["on_done"]
+            kw["on_done"] = lambda summary, error: (on_done(summary, error), done.set())
+            return real(**kw)
+
+        with mock.patch.object(laselecta.library_scan, "start", start):
+            page, library = self.new_view()
+            wait_for(done.is_set, "el escaneo no terminó")
         wait_for(lambda: len(library.controls) == TRACKS, "el escaneo no pintó la biblioteca")
         time.sleep(0.05)
         page.update()
