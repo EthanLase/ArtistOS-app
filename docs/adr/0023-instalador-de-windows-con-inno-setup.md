@@ -1,6 +1,7 @@
 # 0023. La app de Windows se reparte con un instalador de Inno Setup
 
-- **Estado:** aceptada e implementada; probada por el autor el 2026-12-14 en su PC, con una VPN activo, una vez
+- **Estado:** aceptada e implementada; probada por el autor el 2026-12-14 en su PC, con una VPN activo, una vez. La parte
+  de mantener el `.zip` la sustituye el [ADR 0025](0025-dejar-de-publicar-el-zip-de-windows.md)
 - **Fecha:** 2026-12-14
 - **Código relacionado:** `packaging/windows/artistos.iss`, trabajo `windows` de `.github/workflows/release.yml`
 

@@ -2,7 +2,7 @@ name: Release
 
 # Dos formas de lanzarlo:
 #  - Al subir un tag vX.Y.Z: crea la Release en GitHub con sus notas y le adjunta el APK
-#    de Android y el .zip de la app de Windows.
+#    de Android y el instalador de la app de Windows.
 #  - A mano (pestaña Actions > Release > Run workflow): construye el APK y la app de Windows y los
 #    sube a una Release en BORRADOR, «prueba-…», para descargarlos y probarlos. No publica nada.
 #    El borrador no hay que publicarlo: se borra después de probar (nada lo borra solo).
@@ -179,7 +179,8 @@ jobs:
           fi
           echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Instalador (ADR 0023): evita abrir la app recién descomprimida del .zip, que fallaba al primer arranque.
+      # Instalador (ADR 0023): evita abrir la app recién descomprimida, que fallaba al primer arranque. Es lo único que
+      # se reparte: el .zip se dejó de publicar porque seguía fallando (ADR 0025).
       # La imagen windows-2022 trae Inno Setup 6; si un día no está, se instala con choco.
       - name: Construir el instalador
         run: |
@@ -191,11 +192,8 @@ jobs:
           "$iscc" "-DAppVersion=${{ steps.pkg.outputs.version }}" \
             "-DOutputName=${{ steps.pkg.outputs.nombre }}-setup" packaging/windows/artistos.iss
           ls -la dist
-      - name: Adjuntar el instalador y el .zip a la Release
+      - name: Adjuntar el instalador a la Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.draft.outputs.tag || github.ref_name }}
-        run: |
-          (cd build/windows && 7z a -tzip "../../${{ steps.pkg.outputs.nombre }}.zip" .)
-          gh release upload "$RELEASE_TAG" "dist/${{ steps.pkg.outputs.nombre }}-setup.exe" \
-            "${{ steps.pkg.outputs.nombre }}.zip"
+        run: gh release upload "$RELEASE_TAG" "dist/${{ steps.pkg.outputs.nombre }}-setup.exe"
