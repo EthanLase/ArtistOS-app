@@ -21,7 +21,7 @@ El tag lo crea y lo sube **el usuario**. Claude prepara el PR y explica los paso
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-   Eso lanza `release.yml`: Release con notas, `ArtistOS-vX.Y.Z-windows.zip` y `ArtistOS-vX.Y.Z.apk`.
+   Eso lanza `release.yml`: Release con notas, `ArtistOS-vX.Y.Z-windows-setup.exe` y `ArtistOS-vX.Y.Z.apk`.
 9. Después, anota la versión publicada en `docs/estado.md`. Si el APK falla por dependencias de Gradle, puede ser un fallo pasajero: mira `docs/ci-y-releases.md` antes de cambiar nada.
 
 **Nunca** publiques un APK construido desde la carpeta de trabajo: llevaría dentro el `artist_os_data.json` real.
