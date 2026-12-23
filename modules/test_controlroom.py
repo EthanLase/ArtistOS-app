@@ -119,7 +119,7 @@ class ControlRoomTest(unittest.TestCase):
         self.tools_btn, self.tools_box = self.tools_row.controls[0], editor[2]
         self.solo_save, self.solo_btn = self.tools_row.controls[1].controls
         self.editor_divider, self.bottom_row = editor[3], editor[5]
-        self.title_field = self.tools_box.controls[2].controls[1]
+        self.title_field = self.tools_box.controls[3].controls[1]
         self.lyrics_field = editor[4]
         self.save_label = editor[5].controls[0].controls[1]
         return self.view

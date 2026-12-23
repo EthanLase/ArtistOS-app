@@ -18,7 +18,7 @@ Un único código que corre en **escritorio (Windows)** y empaquetado como **APK
 
 | Módulo | Para qué |
 |---|---|
-| **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, última mezcla del tema, metrónomo, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
+| **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, última mezcla del tema, metrónomo con sonido, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
 | **LaSelecta** | Biblioteca de beats, análisis de BPM y tonalidad, descargas de YouTube y SoundCloud, tracklists exportables a M3U8, CSV y Serato (los archivos movidos se buscan por su nombre, todos a la vez o de uno en uno, y se confirman antes de guardar) y copia comprobada a un USB, que en Windows puede dejar allí las listas para Serato y en M3U8. Un enlace de Spotify no se descarga: se buscan versiones en YouTube y eliges tú (ver [Limitaciones](#limitaciones-conocidas)). |
 | **StagePass** | Bolos, caché y gastos. |
 | **Balance** | Finanzas vinculadas a los bolos. |
@@ -82,7 +82,7 @@ Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos e
 venv\Scripts\python.exe -m unittest modules.test_player
 ```
 
-Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_serato`, `test_gig_lists`, `test_relocate`, `test_usb_copy`, `test_gig_sync`, `test_downloads`, `test_media_access`, `test_catalog`, `test_fingerprint`, `test_library_scan`, `test_legacy_import`, `test_library_list`, `test_tag_writer`, `test_beat_use`, `test_library_samples` y `test_m3u_import`. Solo necesitan la librería estándar (las pruebas que leen etiquetas reales con mutagen se saltan si no está instalado).
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_metronome`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_serato`, `test_gig_lists`, `test_relocate`, `test_usb_copy`, `test_gig_sync`, `test_downloads`, `test_media_access`, `test_catalog`, `test_fingerprint`, `test_library_scan`, `test_legacy_import`, `test_library_list`, `test_tag_writer`, `test_beat_use`, `test_library_samples` y `test_m3u_import`. Solo necesitan la librería estándar (las pruebas que leen etiquetas reales con mutagen se saltan si no está instalado).
 
 `test_live_lists` es aparte: **necesita el Flet real** (con las dependencias instaladas), porque comprueba qué pasa cuando varios hilos repintan una lista, y eso el Flet simulado no lo reproduce. También comprueba que el botón de exportar a Serato esté bien conectado.
 

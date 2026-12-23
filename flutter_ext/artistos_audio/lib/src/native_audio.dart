@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:audioplayers/audioplayers.dart' as ap;
 import 'package:flet/flet.dart';
 import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
@@ -31,6 +32,7 @@ class NativeAudioControl extends StatefulWidget {
 
 class _NativeAudioControlState extends State<NativeAudioControl> {
   late final AudioPlayer player;
+  ap.AudioPlayer? _metronome; // aparte de la cola: just_audio_background solo admite un reproductor
   final List<StreamSubscription> _subs = [];
   String _lastState = "";
   int _lastSecond = -1;
@@ -76,6 +78,9 @@ class _NativeAudioControlState extends State<NativeAudioControl> {
       s.cancel();
     }
     widget.control.state["player"]?.dispose();
+    final metronome = _metronome;
+    _metronome = null;
+    if (metronome != null) unawaited(metronome.dispose());
     unawaited(WakelockPlus.disable());
   }
 
@@ -130,6 +135,18 @@ class _NativeAudioControlState extends State<NativeAudioControl> {
             "queue" => LoopMode.all,
             _ => LoopMode.off,
           });
+          return "ok";
+        case "metronome_start":
+          final metronome = _metronome ??= ap.AudioPlayer();
+          // Sin foco de audio: pedirlo pausaría la cola, y tiene que sonar a la vez
+          await metronome.setAudioContext(const ap.AudioContext(
+              android: ap.AudioContextAndroid(
+                  audioFocus: ap.AndroidAudioFocus.none)));
+          await metronome.setReleaseMode(ap.ReleaseMode.loop);
+          await metronome.play(ap.DeviceFileSource(args["path"] ?? ""));
+          return "ok";
+        case "metronome_stop":
+          await _metronome?.stop();
           return "ok";
         case "keep_awake":
           // Pantalla encendida mientras se sincroniza: con ella apagada Android corta la red (tarea 5 del móvil)

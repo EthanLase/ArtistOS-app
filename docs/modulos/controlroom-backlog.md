@@ -92,6 +92,14 @@ comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json` real.
   herramientas abiertas se desplazan para dejar sitio a la letra. Falta que el usuario lo pruebe en PC y en el móvil.
 - **JSON:** clave nueva `mix_path`, sin migración.
 
+## 9. `feat(lyricraft): sonido en el metrónomo`
+
+- **Pedida por el usuario el 2026-12-23**, junto con poner la mezcla encima del metrónomo.
+- **Hecho el 2026-12-24** (ADR 0027): suena a la vez que el beat o la mezcla y se puede silenciar. Cambiar el BPM en
+  marcha cambia el sonido; un número a medio escribir (menos de 20) se ignora.
+- **Probado solo con el audio simulado.** Falta oírlo en Windows y en el móvil (con un APK nuevo).
+- **JSON:** no; el silencio se recuerda en la sesión.
+
 ---
 
 ## Después del MVP (sin orden ni PR asignado)

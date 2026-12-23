@@ -74,6 +74,13 @@ class NativeAudio(ft.Control):
         """off, queue u one (los mismos modos que el reproductor)."""
         self._call("loop", mode=mode)
 
+    def metronome_start(self, path):
+        """Reproduce en bucle el WAV del metrónomo, a la vez que la cola (ADR 0027)."""
+        self._call("metronome_start", path=path)
+
+    def metronome_stop(self):
+        self._call("metronome_stop")
+
     def keep_awake(self, on):
         """Mantiene la pantalla encendida (wakelock_plus) mientras on sea True."""
         self._call("keep_awake", on="true" if on else "false")

@@ -104,6 +104,8 @@ jobs:
         run: python -m unittest -v modules.test_applog
       - name: Pruebas de ControlRoom
         run: python -m unittest -v modules.test_controlroom
+      - name: Pruebas del metrónomo
+        run: python -m unittest -v modules.test_metronome
       - name: Pruebas de Roster
         run: python -m unittest -v modules.test_roster
       - name: Pruebas del Hub

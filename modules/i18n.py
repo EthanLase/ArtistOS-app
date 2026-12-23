@@ -32,6 +32,8 @@ ES = {
     "lyricraft.mix_first": "Primero carga la mezcla del tema.",
     "lyricraft.mix_missing": "No se encuentra el archivo de la mezcla en este dispositivo. Vuelve a cargarla o "
                              "sincroniza los audios.",
+    "lyricraft.metro_mute": "Quitar el sonido del metrónomo",
+    "lyricraft.metro_unmute": "Poner sonido al metrónomo",
     "lyricraft.mix_play_failed": "No se pudo reproducir la mezcla.",
 
     # ---------------- Biblioteca: permiso de Android (ADR 0015)

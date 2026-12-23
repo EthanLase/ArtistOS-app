@@ -55,9 +55,10 @@ alias, porque el Hub construye rutas con el campo `module` de cada proyecto, que
 **LyriCraft**
 - Arriba, un selector compacto de tema («Álbum › Carpeta › Tema») en lugar del árbol.
 - Barra de beat: cargar beat, play/pausa (reproductor global), abrir con el reproductor del sistema*, abrir en DAW*,
-  vincular DAW*, metrónomo.
+  vincular DAW*.
 - Barra de mezcla (2026-12-23, ADR 0026): cargar la última mezcla del tema (con la voz), play/pausa y abrir con el
   reproductor del sistema*.
+- Metrónomo con sonido y luz (2026-12-24, ADR 0027), con un botón para dejar solo la luz.
 - Barra de formato (título, tamaño, color, alineación) y editor de letra, con el indicador de guardado actual.
 - Exportar TXT y guardar.
 

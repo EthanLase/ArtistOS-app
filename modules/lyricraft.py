@@ -12,6 +12,7 @@ from modules import data_store as ds
 from modules import applog
 from modules import beat_use
 from modules import i18n
+from modules import metronome_sound
 from modules.player import get_player
 from modules.ui_helpers import is_desktop, open_with_system, register_cleanup, snack, btn
 
@@ -23,6 +24,7 @@ ALIGN_MAP = {
     "Derecha": ft.TextAlign.RIGHT,
 }
 MOBILE_BREAKPOINT = 700  # por debajo: desplegable arriba en lugar de lista lateral y herramientas plegadas
+METRO_SOUND_KEY = "metronome_sound"  # en ds.STATE: el metrónomo suena (por defecto) o solo se ve
 TOOLS_STATE_KEY = "lyricraft_tools_open"  # en ds.STATE: el usuario abrió o plegó las herramientas
 
 
@@ -55,30 +57,39 @@ def parse_choice(key):
 
 
 class MetronomeController:
-    """Metrónomo visual: reloj perf_counter (sin deriva) y solo actualiza el LED."""
+    """Metrónomo: el sonido lo lleva el audio (metronome_sound) y un hilo con reloj perf_counter mueve el LED."""
 
-    def __init__(self, led_icon, bpm_input):
+    def __init__(self, led_icon, bpm_input, sound, sound_on=True):
         self.led = led_icon
         self.bpm_input = bpm_input
+        self.sound = sound
+        self.sound_on = sound_on
         self.running = False
-        self.thread = None
+        self._stop = None  # threading.Event del hilo en marcha: cada arranque tiene el suyo
+        self._lock = threading.RLock()  # el sonido se cambia desde el hilo y desde los botones
 
-    def _bpm(self):
+    def _typed_bpm(self):
+        """El tempo escrito, o None si no es válido (o está a medio escribir: «1» de «140»)."""
         try:
             bpm = float(str(self.bpm_input.value).replace(",", "."))
         except (ValueError, TypeError):
-            bpm = 120.0
-        return min(max(bpm, 20.0), 300.0)
+            return None
+        return bpm if 20.0 <= bpm <= 300.0 else None
 
     def start(self):
-        if self.running:
-            return
-        self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
-        self.thread.start()
+        with self._lock:
+            if self.running:
+                return
+            self.running = True
+            self._stop = threading.Event()
+            threading.Thread(target=self._run, args=(self._stop,), daemon=True).start()
 
     def stop(self):
-        self.running = False
+        with self._lock:
+            self.running = False
+            if self._stop is not None:
+                self._stop.set()
+            self.sound.stop()
         self.led.color = ft.Colors.GREY_500
         try:
             self.led.update()
@@ -92,22 +103,44 @@ class MetronomeController:
         self.start()
         return True
 
-    def _run(self):
+    def set_sound(self, on):
+        """Con sonido o solo la luz. En marcha, empieza de nuevo para que la luz y el sonido vayan a la vez."""
+        with self._lock:
+            self.sound_on = on
+            if self.running:
+                self.stop()
+                self.start()
+
+    def _play(self, bpm, stop):
+        with self._lock:
+            if self.sound_on and not stop.is_set():
+                self.sound.start(bpm)
+
+    def _run(self, stop):
         on = False
+        bpm = self._typed_bpm() or 120.0
+        self._play(bpm, stop)
         next_t = time.perf_counter()
-        while self.running:
+        while not stop.is_set():
+            typed = self._typed_bpm()
+            if typed and typed != bpm:
+                bpm = typed
+                self._play(bpm, stop)
+                next_t = time.perf_counter()
             on = not on
             self.led.color = ft.Colors.RED_ACCENT if on else ft.Colors.AMBER_ACCENT
             try:
                 self.led.update()
             except Exception:
                 _log.debug("El led del metrónomo ya no está en pantalla", exc_info=True)
-                self.running = False  # el control ya no está en pantalla
+                with self._lock:
+                    if self._stop is stop:  # el control ya no está en pantalla
+                        self.stop()
                 break
-            next_t += 60.0 / self._bpm()
+            next_t += 60.0 / bpm
             delay = next_t - time.perf_counter()
             if delay > 0:
-                time.sleep(delay)
+                stop.wait(delay)
             else:
                 next_t = time.perf_counter()
 
@@ -242,7 +275,8 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     metro_led = ft.Icon(ft.Icons.CIRCLE, size=14, color=ft.Colors.GREY_500)
     metro_bpm_input = ft.TextField(value="120", width=64, text_size=12, keyboard_type=ft.KeyboardType.NUMBER,
                                    content_padding=5, color=theme["text_primary"], border_color=theme["border_color"])
-    metronome = MetronomeController(metro_led, metro_bpm_input)
+    metronome = MetronomeController(metro_led, metro_bpm_input, metronome_sound.MetronomeSound(page),
+                                    ds.STATE.get(METRO_SOUND_KEY, True))
 
     def toggle_metronome(e):
         running = metronome.toggle()
@@ -252,10 +286,25 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         page.update()
 
     metro_btn = btn(theme, "Tempo", ft.Icons.AV_TIMER, toggle_metronome)
+    metro_sound_btn = ft.IconButton(icon_color=theme["accent"])
+
+    def paint_metro_sound():
+        on = metronome.sound_on
+        metro_sound_btn.icon = ft.Icons.VOLUME_UP if on else ft.Icons.VOLUME_OFF
+        metro_sound_btn.tooltip = i18n.t("lyricraft.metro_mute") if on else i18n.t("lyricraft.metro_unmute")
+
+    def toggle_metro_sound(e):
+        ds.STATE[METRO_SOUND_KEY] = not metronome.sound_on  # se recuerda en la sesión (memoria, no JSON)
+        metronome.set_sound(ds.STATE[METRO_SOUND_KEY])
+        paint_metro_sound()
+        page.update()
+
+    metro_sound_btn.on_click = toggle_metro_sound
+    paint_metro_sound()
     metronome_widget = ft.Row([
         metro_led,
         ft.Text("BPM:", size=12, color=theme["text_secondary"], weight=ft.FontWeight.BOLD),
-        metro_bpm_input, metro_btn,
+        metro_bpm_input, metro_btn, metro_sound_btn,
     ], spacing=6)
 
     # ------------------------------------------------------------ guardado
@@ -519,20 +568,17 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     )
 
     # ------------------------------------------------------------ layout
-    top_toolbar = ft.Row([
-        ft.Row([
-            btn(theme, "Cargar Beat", ft.Icons.FOLDER_OPEN, load_beat_click),
-            ft.Container(beat_name_text, width=150),
-            play_btn,
-            ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
-                          on_click=open_beat_external, visible=desktop),
-            btn(theme, "Abrir en DAW", ft.Icons.LAUNCH, open_in_daw_click,
-                bgcolor="#6b21a8" if vintage else ft.Colors.PURPLE_800, visible=desktop),
-            ft.IconButton(ft.Icons.LINK, icon_color=theme["accent"], tooltip="Vincular proyecto de DAW",
-                          on_click=link_daw_click, visible=desktop),
-        ], spacing=8, wrap=True, run_spacing=6),
-        metronome_widget,
-    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True)
+    beat_toolbar = ft.Row([
+        btn(theme, "Cargar Beat", ft.Icons.FOLDER_OPEN, load_beat_click),
+        ft.Container(beat_name_text, width=150),
+        play_btn,
+        ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
+                      on_click=open_beat_external, visible=desktop),
+        btn(theme, "Abrir en DAW", ft.Icons.LAUNCH, open_in_daw_click,
+            bgcolor="#6b21a8" if vintage else ft.Colors.PURPLE_800, visible=desktop),
+        ft.IconButton(ft.Icons.LINK, icon_color=theme["accent"], tooltip="Vincular proyecto de DAW",
+                      on_click=link_daw_click, visible=desktop),
+    ], spacing=8, wrap=True, run_spacing=6)
 
     mix_toolbar = ft.Row([
         btn(theme, i18n.t("lyricraft.mix_load"), ft.Icons.MIC, load_mix_click),
@@ -550,9 +596,9 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         ft.Text("Alineación:", size=12, color=theme["text_secondary"]), align_dropdown,
     ], spacing=8, wrap=True, run_spacing=6)
 
-    # Las tres barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
+    # Las cuatro barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
     # (sobre todo con el reproductor o el teclado en pantalla). Se oculta con `visible`, sin mover controles.
-    tools_box = ft.Column([top_toolbar, mix_toolbar, format_toolbar], spacing=6)
+    tools_box = ft.Column([beat_toolbar, mix_toolbar, metronome_widget, format_toolbar], spacing=6)
 
     focus = {"on": False}  # modo «Solo letra»: solo el campo de letra, para escribir con el teclado abierto
 
@@ -641,7 +687,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     # ------------------------------------------------------------ limpieza al salir de la vista
     def cleanup():
-        metronome.running = False
+        metronome.stop()
         remove_player_listener()
         try:
             flush_pending()
