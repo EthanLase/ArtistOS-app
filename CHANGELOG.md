@@ -3,6 +3,43 @@
 Historial de versiones de ArtistOS. Se genera con git-cliff a partir de los commits: no editar a mano.
 
 
+## 0.11.0 - 2026-12-23
+
+### Funciones nuevas
+
+- **player:** el reproductor usa el audio nativo en Android (c75eda0)
+- pantalla «Cargando…» antes de importar las pantallas (7980eee)
+- medir cuánto tarda cada tramo del arranque (baf288a)
+- **build:** logo y aviso mientras Flet descomprime la app en el primer arranque (9cf932d)
+- **ci:** instalador de Windows con Inno Setup en cada Release (47d23e3)
+- **laselecta:** botones de la Biblioteca plegados en el móvil y «repetir uno» que no se para (0c5f360)
+
+### Correcciones
+
+- **sync:** la pantalla del móvil no se apaga mientras se sincroniza (ffde29a)
+- **ci:** repartir solo el instalador de Windows, sin el .zip (9ebddfe)
+- declarar los tipos de GetProcessTimes para medir el arranque en Windows (cf9e8c7)
+- **ci:** opciones de ISCC con «-» para que el bash de Git no las convierta en rutas (31f1f46)
+- **ci:** instalar unzip antes de Flutter en el build de Windows (ab54ce0)
+
+### Build y CI
+
+- **android:** extensión artistos_audio y plantilla de arranque parcheada (0b708d1)
+
+### Pruebas
+
+- **laselecta:** la prueba del escaneo al abrir espera a que acabe (311cbd8)
+
+### Documentación
+
+- **movil:** la tarea 5 queda probada por el usuario (3113a4b)
+- el instalador, probado con la descarga completa (83fd98e)
+- tarea 3b probada por el usuario en el móvil y en PC (e3ba823)
+- la espera del primer arranque se vio en el .exe, no en el móvil (da5fd1f)
+- ADR 0024, reproductor nativo en Android, y tareas para llevarlo al reproductor (1b4923c)
+- instalador probado en PC con una VPN; tarea 9 resuelta (3e716b7)
+- **release:** anota la 0.10.0 publicada (fe7a045)
+
 ## 0.10.0 - 2026-12-13
 
 ### Funciones nuevas
