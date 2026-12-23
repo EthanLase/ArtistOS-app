@@ -89,7 +89,8 @@ comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json` real.
 - **Hecho el 2026-12-23** (ADR 0026): «Cargar Mezcla» y «Play Mezcla» en LyriCraft; mover el tema mueve su mezcla y la
   sincronización la copia como los beats. De paso, cargar un archivo ya no pierde la letra sin guardar.
 - **Probado** con Flet simulado y, la pantalla y «Play Mezcla», con Flet 0.25.0 web a 1200 y 390 px. En el móvil las
-  herramientas abiertas se desplazan para dejar sitio a la letra. Falta que el usuario lo pruebe en PC y en el móvil.
+  herramientas abiertas se desplazan para dejar sitio a la letra. El usuario lo probó en PC el 2026-12-24
+  («suena perfecto»). Falta en el móvil.
 - **JSON:** clave nueva `mix_path`, sin migración.
 
 ## 9. `feat(lyricraft): sonido en el metrónomo`
@@ -97,7 +98,7 @@ comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json` real.
 - **Pedida por el usuario el 2026-12-23**, junto con poner la mezcla encima del metrónomo.
 - **Hecho el 2026-12-24** (ADR 0027): suena a la vez que el beat o la mezcla y se puede silenciar. Cambiar el BPM en
   marcha cambia el sonido; un número a medio escribir (menos de 20) se ignora.
-- **Probado solo con el audio simulado.** Falta oírlo en Windows y en el móvil (con un APK nuevo).
+- **Oído por el usuario en PC el 2026-12-24** («suena perfecto»). Falta en el `.exe` y en el móvil (con un APK nuevo).
 - **JSON:** no; el silencio se recuerda en la sesión.
 
 ---
