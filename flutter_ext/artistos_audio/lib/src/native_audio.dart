@@ -5,6 +5,7 @@ import 'package:flet/flet.dart';
 import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 /// Reproductor con la cola en el lado nativo.
 ///
@@ -75,6 +76,7 @@ class _NativeAudioControlState extends State<NativeAudioControl> {
       s.cancel();
     }
     widget.control.state["player"]?.dispose();
+    unawaited(WakelockPlus.disable());
   }
 
   Future<String?> _onMethod(String name, Map<String, String> args) async {
@@ -128,6 +130,10 @@ class _NativeAudioControlState extends State<NativeAudioControl> {
             "queue" => LoopMode.all,
             _ => LoopMode.off,
           });
+          return "ok";
+        case "keep_awake":
+          // Pantalla encendida mientras se sincroniza: con ella apagada Android corta la red (tarea 5 del móvil)
+          await WakelockPlus.toggle(enable: args["on"] == "true");
           return "ok";
         case "volume":
           await player.setVolume(double.tryParse(args["value"] ?? "") ?? 1.0);

@@ -62,6 +62,18 @@ class CallTests(unittest.TestCase):
         self.assertEqual(a.calls, [("seek", {"position": "1234"}), ("loop", {"mode": "one"}),
                                    ("volume", {"value": "0.500"}), ("stop", {}), ("skip_to", {"index": "3"})])
 
+    def test_keep_awake(self):
+        a = Recorder()
+        a.keep_awake(True); a.keep_awake(False)
+        self.assertEqual(a.calls, [("keep_awake", {"on": "true"}), ("keep_awake", {"on": "false"})])
+
+    def test_keep_awake_of_the_page_does_nothing_on_the_pc(self):
+        native_audio.keep_awake(Page(ft.PagePlatform.WINDOWS), True)      # sin control: no falla
+        page = Page(ft.PagePlatform.ANDROID)
+        page.data["native_audio"] = a = Recorder()
+        native_audio.keep_awake(page, True)
+        self.assertEqual(a.calls, [("keep_awake", {"on": "true"})])
+
     def test_a_failing_call_does_not_raise(self):
         a = Recorder()
         a.invoke_method = lambda *x, **k: (_ for _ in ()).throw(RuntimeError("sin conexión"))

@@ -16,3 +16,4 @@ dependencies:
   just_audio_background: 0.0.1-beta.13
   audio_service: 0.18.15
   audio_session: 0.1.21
+  wakelock_plus: 1.2.8  # pantalla encendida mientras se sincroniza (tarea 5 del móvil)

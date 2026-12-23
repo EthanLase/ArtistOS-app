@@ -2,7 +2,8 @@
 
 Reproduce una cola entera en el lado nativo (just_audio + just_audio_background): pasa de tema con la app en segundo
 plano y enseña la notificación del reproductor. Solo en Android, donde el APK se construye con la plantilla parcheada
-(packaging/flet-build-template-0.25.0.patch). `modules/player.py` lo usa por dentro; los módulos no lo tocan.
+(packaging/flet-build-template-0.25.0.patch). `modules/player.py` lo usa por dentro; los módulos no lo tocan, salvo
+`keep_awake`, que la pantalla de sincronizar usa para que el móvil no apague la pantalla mientras copia.
 """
 import json
 
@@ -73,10 +74,21 @@ class NativeAudio(ft.Control):
         """off, queue u one (los mismos modos que el reproductor)."""
         self._call("loop", mode=mode)
 
+    def keep_awake(self, on):
+        """Mantiene la pantalla encendida (wakelock_plus) mientras on sea True."""
+        self._call("keep_awake", on="true" if on else "false")
+
 
 def get(page):
     """El control de la sesión, o None (fuera de Android)."""
     return (page.data or {}).get("native_audio")
+
+
+def keep_awake(page, on):
+    """Pantalla encendida o no. Fuera de Android no hace nada: el PC no corta la red por apagar la pantalla."""
+    ctl = get(page)
+    if ctl is not None:
+        ctl.keep_awake(on)
 
 
 def install(page):
