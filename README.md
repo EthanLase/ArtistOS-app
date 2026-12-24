@@ -1,6 +1,6 @@
 # ArtistOS
 
-[![CI](https://github.com/EthanLase/ArtistOS/actions/workflows/ci.yml/badge.svg)](https://github.com/EthanLase/ArtistOS/actions/workflows/ci.yml)
+[![CI](https://github.com/EthanLase/ArtistOS-app/actions/workflows/ci.yml/badge.svg)](https://github.com/EthanLase/ArtistOS-app/actions/workflows/ci.yml)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 [![Flet](https://img.shields.io/badge/Flet-0.25.0-02569B.svg)](https://flet.dev)
 [![Python](https://img.shields.io/badge/Python-3.15-3776AB.svg)](pyproject.toml)

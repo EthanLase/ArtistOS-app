@@ -18,7 +18,7 @@ AppId={{5F66CA1D-1190-41C7-8DD4-A8D86DFFC887}
 AppName=ArtistOS
 AppVersion={#AppVersion}
 AppPublisher=EthanLase
-AppPublisherURL=https://github.com/EthanLase/ArtistOS
+AppPublisherURL=https://github.com/EthanLase/ArtistOS-app
 VersionInfoVersion={#AppVersion}
 ; Instalación por usuario, sin pedir permisos de administrador: va a %LOCALAPPDATA%\Programs\ArtistOS.
 ; Los datos no viven aquí sino en la carpeta de datos de la app (FLET_APP_STORAGE_DATA), así que desinstalar

@@ -1,6 +1,6 @@
 # 0019. La pestaña Descargas se mantiene por ahora, aislada
 
-- **Estado:** aceptada, **provisional** (se revisa antes de distribuir la app o hacer público el repositorio)
+- **Estado:** aceptada; revisada el 2026-12-24 al publicar el repositorio (última anotación)
 - **Fecha:** 2026-11-27
 - **Código relacionado:** `modules/downloads.py` (hasta el 2026-11-29, dentro de `modules/laselecta.py`),
   `modules/spotify_match.py`, [ADR 0009](0009-spotify-con-candidatos-de-youtube.md)
@@ -62,7 +62,7 @@ descarga o hacer público el repositorio.
 - Se quitó código al que nada llegaba (`_ANSI`, `pick_output` y su parte del selector de carpetas).
 - **Dos fallos anteriores se mantienen en este cambio**, vistos en el código y el historial, no en la app: «Cancelar»
   aparece durante una descarga y no tiene ninguna acción, y no hay botón para elegir la carpeta de salida. En el
-  primer commit existían los dos; desde `1821b15` (v0.1.2) no.
+  primer commit existían los dos; desde `966d8a1` (v0.1.2) no.
 - **Para quitar Descargas** habría que borrar el módulo, `spotify_match.py` y sus pruebas, la pestaña y el aviso en
   `laselecta.py` (cambia la numeración de las pestañas), y revisar `yt-dlp` en las dependencias y los paquetes.
 
@@ -147,7 +147,7 @@ consta que el aviso se haya visto en la app** con YouTube real.
 ## Anotación del 2026-11-30: la descarga vuelve a enseñar cómo va
 
 Al probar el cambio anterior, el autor comentó que la pestaña se quedaba en «Iniciando...» hasta el final y parecía
-colgada aunque trabajaba. El primer commit enseñaba el título, el porcentaje y la conversión; desde `1821b15` (v0.1.2)
+colgada aunque trabajaba. El primer commit enseñaba el título, el porcentaje y la conversión; desde `966d8a1` (v0.1.2)
 no, igual que pasó con «Cancelar» y la carpeta. Recuperarlo no cuenta como función nueva.
 
 **Qué se ve** (aprobado por el autor):
@@ -209,3 +209,9 @@ descargador HTTP real contra `127.0.0.1`: una lista de tres con un 404 en medio 
 **Probado por el autor en PC el 2026-11-30,** antes de fusionar, con la app reiniciada después del cambio: dijo que
 funciona, sin detallar los pasos ni los enlaces. Al anotarlo, el registro de la app no tenía ninguna línea de fallo:
 **no consta que ningún caso de fallo se haya visto en la app** con YouTube ni SoundCloud.
+
+## Anotación del 2026-12-24: se publica con el repositorio
+
+Al preparar el repositorio público se hizo la revisión pendiente. Se plantearon quitar Descargas, dejar solo el código sin
+incluirla en los paquetes o no cambiar nada. **El autor decidió dejarla como está**, también en el APK y el instalador.
+Se le avisó de que descargar música puede incumplir las normas de las webs de origen.

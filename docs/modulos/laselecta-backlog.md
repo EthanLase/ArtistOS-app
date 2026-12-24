@@ -568,4 +568,4 @@ Ver [laselecta.md, §8](laselecta.md#8-después). No se empieza sin pedirlo.
 
 ## Pendiente fuera del código
 
-- Revisar Descargas **antes** de distribuir la app o hacer público el repositorio (ADR 0019).
+- ~~Revisar Descargas antes de hacer público el repositorio~~ Hecho el 2026-12-24: se queda como está (ADR 0019).

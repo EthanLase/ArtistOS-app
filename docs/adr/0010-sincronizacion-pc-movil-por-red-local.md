@@ -91,7 +91,7 @@ Lo que condiciona el diseño:
   aplicado el resultado. El tráfico sigue **sin cifrar**: quien espíe la wifi podría leer los datos y el código.
 - **Comprobado el 2026-11-16 entre un PC Windows y un móvil Android reales:** el aviso de búsqueda llega y la
   sincronización funciona. **Condición:** en Windows la wifi tiene que ser una red «Privada»; en «Pública» el
-  cortafuegos bloquea todo sin avisar (la app del PC lo recuerda en pantalla). Con la VPN (una VPN) conectada
+  cortafuegos bloquea todo sin avisar (la app del PC lo recuerda en pantalla). Con la VPN conectada
   en el PC también funciona.
 - **Hecho el 2026-11-17 (tarea 8): el audio viaja** con las reglas del ADR (identificado por ruta relativa y hash),
   sin cambiar el formato de los datos: solo `beat_path` (y `mix_path` desde el ADR 0026), solo audio, nunca se pisa lo que ya existe y una copia
