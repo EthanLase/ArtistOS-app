@@ -1,4 +1,4 @@
-"""Pestaña LyriCraft de ControlRoom: selector de tema, barra de beat/DAW/metrónomo y editor.
+"""Pestaña LyriCraft de ControlRoom: selector de tema, barras de beat/DAW/metrónomo y de mezcla, y editor.
 
 Trabaja sobre el tema seleccionado en ControlRoomState (modules/controlroom.py); el árbol y
 los diálogos de álbum/carpeta/tema están en la pestaña Producer (modules/producer.py).
@@ -10,6 +10,9 @@ import threading
 import flet as ft
 from modules import data_store as ds
 from modules import applog
+from modules import beat_use
+from modules import i18n
+from modules import metronome_sound
 from modules.player import get_player
 from modules.ui_helpers import is_desktop, open_with_system, register_cleanup, snack, btn
 
@@ -21,6 +24,7 @@ ALIGN_MAP = {
     "Derecha": ft.TextAlign.RIGHT,
 }
 MOBILE_BREAKPOINT = 700  # por debajo: desplegable arriba en lugar de lista lateral y herramientas plegadas
+METRO_SOUND_KEY = "metronome_sound"  # en ds.STATE: el metrónomo suena (por defecto) o solo se ve
 TOOLS_STATE_KEY = "lyricraft_tools_open"  # en ds.STATE: el usuario abrió o plegó las herramientas
 
 
@@ -53,30 +57,39 @@ def parse_choice(key):
 
 
 class MetronomeController:
-    """Metrónomo visual: reloj perf_counter (sin deriva) y solo actualiza el LED."""
+    """Metrónomo: el sonido lo lleva el audio (metronome_sound) y un hilo con reloj perf_counter mueve el LED."""
 
-    def __init__(self, led_icon, bpm_input):
+    def __init__(self, led_icon, bpm_input, sound, sound_on=True):
         self.led = led_icon
         self.bpm_input = bpm_input
+        self.sound = sound
+        self.sound_on = sound_on
         self.running = False
-        self.thread = None
+        self._stop = None  # threading.Event del hilo en marcha: cada arranque tiene el suyo
+        self._lock = threading.RLock()  # el sonido se cambia desde el hilo y desde los botones
 
-    def _bpm(self):
+    def _typed_bpm(self):
+        """El tempo escrito, o None si no es válido (o está a medio escribir: «1» de «140»)."""
         try:
             bpm = float(str(self.bpm_input.value).replace(",", "."))
         except (ValueError, TypeError):
-            bpm = 120.0
-        return min(max(bpm, 20.0), 300.0)
+            return None
+        return bpm if 20.0 <= bpm <= 300.0 else None
 
     def start(self):
-        if self.running:
-            return
-        self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
-        self.thread.start()
+        with self._lock:
+            if self.running:
+                return
+            self.running = True
+            self._stop = threading.Event()
+            threading.Thread(target=self._run, args=(self._stop,), daemon=True).start()
 
     def stop(self):
-        self.running = False
+        with self._lock:
+            self.running = False
+            if self._stop is not None:
+                self._stop.set()
+            self.sound.stop()
         self.led.color = ft.Colors.GREY_500
         try:
             self.led.update()
@@ -90,22 +103,44 @@ class MetronomeController:
         self.start()
         return True
 
-    def _run(self):
+    def set_sound(self, on):
+        """Con sonido o solo la luz. En marcha, empieza de nuevo para que la luz y el sonido vayan a la vez."""
+        with self._lock:
+            self.sound_on = on
+            if self.running:
+                self.stop()
+                self.start()
+
+    def _play(self, bpm, stop):
+        with self._lock:
+            if self.sound_on and not stop.is_set():
+                self.sound.start(bpm)
+
+    def _run(self, stop):
         on = False
+        bpm = self._typed_bpm() or 120.0
+        self._play(bpm, stop)
         next_t = time.perf_counter()
-        while self.running:
+        while not stop.is_set():
+            typed = self._typed_bpm()
+            if typed and typed != bpm:
+                bpm = typed
+                self._play(bpm, stop)
+                next_t = time.perf_counter()
             on = not on
             self.led.color = ft.Colors.RED_ACCENT if on else ft.Colors.AMBER_ACCENT
             try:
                 self.led.update()
             except Exception:
                 _log.debug("El led del metrónomo ya no está en pantalla", exc_info=True)
-                self.running = False  # el control ya no está en pantalla
+                with self._lock:
+                    if self._stop is stop:  # el control ya no está en pantalla
+                        self.stop()
                 break
-            next_t += 60.0 / self._bpm()
+            next_t += 60.0 / bpm
             delay = next_t - time.perf_counter()
             if delay > 0:
-                time.sleep(delay)
+                stop.wait(delay)
             else:
                 next_t = time.perf_counter()
 
@@ -163,6 +198,8 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     beat_name_text = ft.Text("Sin beat cargado", size=12, color=theme["text_secondary"], italic=True,
                              max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+    mix_name_text = ft.Text(i18n.t("lyricraft.mix_none"), size=12, color=theme["text_secondary"], italic=True,
+                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
 
     # ------------------------------------------------------------ estado guardado
     def set_unsaved():
@@ -184,21 +221,29 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     # ------------------------------------------------------------ audio (reproductor GLOBAL)
     player = get_player(page)
     play_btn = btn(theme, "Play Beat", ft.Icons.PLAY_ARROW)
+    mix_play_btn = btn(theme, i18n.t("lyricraft.mix_play"), ft.Icons.PLAY_ARROW)
 
     def current_beat():
         trk = get_current_track()
         path = ds.resolve_path(trk.get("beat_path", "")) if trk else ""
         return trk, path
 
+    def current_mix():
+        """(tema, ruta de su mezcla). Sin buscar por nombre: otro tema puede tener también un «mezcla.wav»."""
+        trk = get_current_track()
+        path = ds.resolve_path(trk.get("mix_path", ""), by_name=False) if trk else ""
+        return trk, path
+
     def refresh_play_btn():
-        _trk, path = current_beat()
-        mine = bool(path) and player.current_path == path
-        play_btn.text = ("Pausar" if player.playing else "Reanudar") if mine else "Play Beat"
-        play_btn.icon = (ft.Icons.PAUSE if player.playing else ft.Icons.PLAY_ARROW)
-        try:
-            play_btn.update()
-        except Exception:
-            _log.debug("No se pudo refrescar el botón de play", exc_info=True)
+        for button, path, idle in ((play_btn, current_beat()[1], "Play Beat"),
+                                   (mix_play_btn, current_mix()[1], i18n.t("lyricraft.mix_play"))):
+            mine = bool(path) and player.current_path == path
+            button.text = ("Pausar" if player.playing else "Reanudar") if mine else idle
+            button.icon = ft.Icons.PAUSE if mine and player.playing else ft.Icons.PLAY_ARROW
+            try:
+                button.update()
+            except Exception:
+                _log.debug("No se pudo refrescar el botón de play", exc_info=True)
 
     def toggle_play(e):
         trk, path = current_beat()
@@ -209,14 +254,29 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
                            source="LyriCraft"):
             snack(page, "No se pudo reproducir el beat.")
 
+    def mix_problem(trk):
+        """Qué decir cuando no hay mezcla que reproducir: no se ha cargado, o su archivo no está aquí."""
+        return i18n.t("lyricraft.mix_missing") if trk and trk.get("mix_path") else i18n.t("lyricraft.mix_first")
+
+    def toggle_play_mix(e):
+        trk, path = current_mix()
+        if not path:
+            snack(page, mix_problem(trk))
+            return
+        title = i18n.t("lyricraft.mix_player_title", title=trk.get("title", "Tema"))
+        if not player.play({"path": path, "title": title, "artist": ""}, source="LyriCraft"):
+            snack(page, i18n.t("lyricraft.mix_play_failed"))
+
     play_btn.on_click = toggle_play
+    mix_play_btn.on_click = toggle_play_mix
     remove_player_listener = player.add_listener(refresh_play_btn)
 
     # ------------------------------------------------------------ metrónomo
     metro_led = ft.Icon(ft.Icons.CIRCLE, size=14, color=ft.Colors.GREY_500)
     metro_bpm_input = ft.TextField(value="120", width=64, text_size=12, keyboard_type=ft.KeyboardType.NUMBER,
                                    content_padding=5, color=theme["text_primary"], border_color=theme["border_color"])
-    metronome = MetronomeController(metro_led, metro_bpm_input)
+    metronome = MetronomeController(metro_led, metro_bpm_input, metronome_sound.MetronomeSound(page),
+                                    ds.STATE.get(METRO_SOUND_KEY, True))
 
     def toggle_metronome(e):
         running = metronome.toggle()
@@ -226,10 +286,25 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         page.update()
 
     metro_btn = btn(theme, "Tempo", ft.Icons.AV_TIMER, toggle_metronome)
+    metro_sound_btn = ft.IconButton(icon_color=theme["accent"])
+
+    def paint_metro_sound():
+        on = metronome.sound_on
+        metro_sound_btn.icon = ft.Icons.VOLUME_UP if on else ft.Icons.VOLUME_OFF
+        metro_sound_btn.tooltip = i18n.t("lyricraft.metro_mute") if on else i18n.t("lyricraft.metro_unmute")
+
+    def toggle_metro_sound(e):
+        ds.STATE[METRO_SOUND_KEY] = not metronome.sound_on  # se recuerda en la sesión (memoria, no JSON)
+        metronome.set_sound(ds.STATE[METRO_SOUND_KEY])
+        paint_metro_sound()
+        page.update()
+
+    metro_sound_btn.on_click = toggle_metro_sound
+    paint_metro_sound()
     metronome_widget = ft.Row([
         metro_led,
         ft.Text("BPM:", size=12, color=theme["text_secondary"], weight=ft.FontWeight.BOLD),
-        metro_bpm_input, metro_btn,
+        metro_bpm_input, metro_btn, metro_sound_btn,
     ], spacing=6)
 
     # ------------------------------------------------------------ guardado
@@ -275,10 +350,13 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
             align_dropdown.value = track.get("alignment", "Izquierda")
             bp = track.get("beat_path", "")
             beat_name_text.value = os.path.basename(bp.replace("\\", "/")) if bp else "Sin beat cargado"
+            mp = track.get("mix_path", "")
+            mix_name_text.value = os.path.basename(mp.replace("\\", "/")) if mp else i18n.t("lyricraft.mix_none")
         else:
             track_title_field.value = ""
             lyrics_field.value = ""
             beat_name_text.value = "Sin beat cargado"
+            mix_name_text.value = i18n.t("lyricraft.mix_none")
         set_saved()
         refresh_play_btn()
         refresh()
@@ -313,7 +391,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     color_dropdown.on_change = on_color_change
     align_dropdown.on_change = on_align_change
 
-    # ------------------------------------------------------------ beat / DAW
+    # ------------------------------------------------------------ beat / mezcla / DAW
     pick = {"mode": "beat"}
 
     def on_file_picked(e: ft.FilePickerResultEvent):
@@ -324,10 +402,18 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         if not src or not trk:
             snack(page, "No se pudo obtener la ruta del archivo en esta plataforma.")
             return
+        flush_pending()  # update_editor_fields recarga la letra guardada: sin esto se perdía lo escrito sin guardar
         try:
             if pick["mode"] == "daw":
                 trk["daw_path"] = src.replace("\\", "/")
                 msg = f"Proyecto DAW vinculado: {os.path.basename(src)}"
+            elif pick["mode"] == "mix":
+                _proj_folder, track_folder = get_current_paths()
+                # Exportada desde el DAW a la carpeta del tema: se usa tal cual. Si no, se copia sin pisar nada:
+                # la mezcla puede llamarse igual que el beat o que la mezcla anterior (ADR 0026)
+                trk["mix_path"] = ds.to_stored_path(
+                    src if ds.is_inside(src, track_folder) else beat_use.copy_into(src, track_folder))
+                msg = i18n.t("lyricraft.mix_loaded", name=os.path.basename(src))
             else:
                 _proj_folder, track_folder = get_current_paths()
                 # Se copia a la carpeta del tema: en Android el selector devuelve una copia temporal
@@ -350,6 +436,13 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         pick["mode"] = "beat"
         file_picker.pick_files(dialog_title="Seleccionar Beat de Audio", file_type=ft.FilePickerFileType.AUDIO)
 
+    def load_mix_click(e):
+        if not get_current_track():
+            snack(page, "Selecciona o crea un tema primero.")
+            return
+        pick["mode"] = "mix"
+        file_picker.pick_files(dialog_title=i18n.t("lyricraft.mix_pick_title"), file_type=ft.FilePickerFileType.AUDIO)
+
     def link_daw_click(e):
         if not get_current_track():
             snack(page, "Selecciona o crea un tema primero.")
@@ -357,16 +450,21 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         pick["mode"] = "daw"
         file_picker.pick_files(dialog_title="Seleccionar proyecto de DAW", file_type=ft.FilePickerFileType.ANY)
 
-    def open_beat_external(e):
-        trk = get_current_track()
-        path = ds.resolve_path(trk.get("beat_path", "")) if trk else ""
+    def open_external(path, problem):
         if not path:
-            snack(page, "Primero carga un archivo de beat válido.")
+            snack(page, problem)
             return
         try:
             open_with_system(path)
         except OSError as ex:
             snack(page, f"Error abriendo el reproductor del sistema: {ex}")
+
+    def open_beat_external(e):
+        open_external(current_beat()[1], "Primero carga un archivo de beat válido.")
+
+    def open_mix_external(e):
+        trk, path = current_mix()
+        open_external(path, mix_problem(trk))
 
     def open_in_daw_click(e):
         trk = get_current_track()
@@ -470,20 +568,25 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     )
 
     # ------------------------------------------------------------ layout
-    top_toolbar = ft.Row([
-        ft.Row([
-            btn(theme, "Cargar Beat", ft.Icons.FOLDER_OPEN, load_beat_click),
-            ft.Container(beat_name_text, width=150),
-            play_btn,
-            ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
-                          on_click=open_beat_external, visible=desktop),
-            btn(theme, "Abrir en DAW", ft.Icons.LAUNCH, open_in_daw_click,
-                bgcolor="#6b21a8" if vintage else ft.Colors.PURPLE_800, visible=desktop),
-            ft.IconButton(ft.Icons.LINK, icon_color=theme["accent"], tooltip="Vincular proyecto de DAW",
-                          on_click=link_daw_click, visible=desktop),
-        ], spacing=8, wrap=True, run_spacing=6),
-        metronome_widget,
-    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True)
+    beat_toolbar = ft.Row([
+        btn(theme, "Cargar Beat", ft.Icons.FOLDER_OPEN, load_beat_click),
+        ft.Container(beat_name_text, width=150),
+        play_btn,
+        ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
+                      on_click=open_beat_external, visible=desktop),
+        btn(theme, "Abrir en DAW", ft.Icons.LAUNCH, open_in_daw_click,
+            bgcolor="#6b21a8" if vintage else ft.Colors.PURPLE_800, visible=desktop),
+        ft.IconButton(ft.Icons.LINK, icon_color=theme["accent"], tooltip="Vincular proyecto de DAW",
+                      on_click=link_daw_click, visible=desktop),
+    ], spacing=8, wrap=True, run_spacing=6)
+
+    mix_toolbar = ft.Row([
+        btn(theme, i18n.t("lyricraft.mix_load"), ft.Icons.MIC, load_mix_click),
+        ft.Container(mix_name_text, width=150),
+        mix_play_btn,
+        ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
+                      on_click=open_mix_external, visible=desktop),
+    ], spacing=8, wrap=True, run_spacing=6)
 
     format_toolbar = ft.Row([
         ft.Text("Tema:", size=12, color=theme["text_secondary"], weight=ft.FontWeight.BOLD),
@@ -493,16 +596,16 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         ft.Text("Alineación:", size=12, color=theme["text_secondary"]), align_dropdown,
     ], spacing=8, wrap=True, run_spacing=6)
 
-    # Las dos barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
+    # Las cuatro barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
     # (sobre todo con el reproductor o el teclado en pantalla). Se oculta con `visible`, sin mover controles.
-    tools_box = ft.Column([top_toolbar, format_toolbar], spacing=6)
+    tools_box = ft.Column([beat_toolbar, mix_toolbar, metronome_widget, format_toolbar], spacing=6)
 
     focus = {"on": False}  # modo «Solo letra»: solo el campo de letra, para escribir con el teclado abierto
 
     def set_tools(open_):
         tools_box.visible = open_ and not focus["on"]
         tools_btn.icon = ft.Icons.EXPAND_MORE if open_ else ft.Icons.CHEVRON_RIGHT
-        tools_btn.tooltip = "Ocultar herramientas" if open_ else "Mostrar beat, metrónomo y formato"
+        tools_btn.tooltip = "Ocultar herramientas" if open_ else "Mostrar beat, mezcla, metrónomo y formato"
 
     def toggle_tools(e=None):
         ds.STATE[TOOLS_STATE_KEY] = not tools_box.visible  # se recuerda en la sesión (memoria, no JSON)
@@ -554,6 +657,9 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         layout["mobile"] = mobile
         side_panel.visible = not mobile and not focus["on"]
         track_dd.visible = mobile and not focus["on"]
+        # En el móvil, abiertas, no caben enteras: se desplazan dentro de su mitad y dejan sitio a la letra
+        tools_box.expand = tools_box.expand_loose = mobile
+        tools_box.scroll = ft.ScrollMode.AUTO if mobile else None
         # Si el usuario no ha elegido en esta sesión: plegado en el móvil, abierto en PC
         set_tools(ds.STATE.get(TOOLS_STATE_KEY, not mobile))
 
@@ -581,7 +687,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     # ------------------------------------------------------------ limpieza al salir de la vista
     def cleanup():
-        metronome.running = False
+        metronome.stop()
         remove_player_listener()
         try:
             flush_pending()

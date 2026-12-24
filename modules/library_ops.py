@@ -5,7 +5,7 @@ Modelo de datos:  álbum -> {tracks: [temas], subfolders: [{name, tracks: [temas
 En disco cada tema vive en  Proyectos/<carpeta del álbum>/<carpeta del tema>/ ; las carpetas del árbol
 son solo organización (no existen en disco), así que:
   * mover un tema dentro del MISMO álbum no toca archivos;
-  * mover un tema a OTRO álbum mueve su carpeta y reescribe la ruta relativa de su beat.
+  * mover un tema a OTRO álbum mueve su carpeta y reescribe las rutas relativas de su beat y su mezcla.
 """
 import os
 import shutil
@@ -27,7 +27,7 @@ def _unique_name(parent, name):
 def move_track(src_proj, src_list, track, dst_proj, dst_list):
     """
     Mueve 'track' de src_list a dst_list (raíz de un álbum o una carpeta).
-    Si cambia de álbum, mueve también su carpeta en disco y actualiza 'folder' y 'beat_path'.
+    Si cambia de álbum, mueve también su carpeta en disco y actualiza 'folder', 'beat_path' y 'mix_path'.
     Lanza OSError si el disco falla (en ese caso los datos NO se han modificado).
     """
     if track not in src_list:
@@ -47,10 +47,11 @@ def move_track(src_proj, src_list, track, dst_proj, dst_list):
             shutil.move(src_dir, os.path.join(dst_parent, new_tf))
         # Disco movido sin error: ahora sí se actualizan los datos
         track["folder"] = new_tf
-        beat = str(track.get("beat_path", "")).replace("\\", "/")
         old_prefix = f"{old_pf}/{old_tf}/"
-        if beat.startswith(old_prefix):
-            track["beat_path"] = f"{new_pf}/{new_tf}/" + beat[len(old_prefix):]
+        for key in ("beat_path", "mix_path"):
+            audio = str(track.get(key) or "").replace("\\", "/")
+            if audio.startswith(old_prefix):
+                track[key] = f"{new_pf}/{new_tf}/" + audio[len(old_prefix):]
     src_list.remove(track)
     dst_list.append(track)
 

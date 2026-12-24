@@ -16,4 +16,5 @@ dependencies:
   just_audio_background: 0.0.1-beta.13
   audio_service: 0.18.15
   audio_session: 0.1.21
+  audioplayers: 5.2.1  # el metrónomo; la misma que usa flet_audio 0.25 (just_audio_background admite un solo reproductor)
   wakelock_plus: 1.2.8  # pantalla encendida mientras se sincroniza (tarea 5 del móvil)

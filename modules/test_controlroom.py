@@ -6,6 +6,7 @@ que la interfaz funcione en Flet real; solo comprueba la lógica entre pestañas
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import types
@@ -26,6 +27,7 @@ from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra
 ds.MUSIC_DIR = os.path.join(TMP, "Proyectos")
 from modules import controlroom as cr  # noqa: E402
+from modules import library_ops  # noqa: E402
 from modules import lyricraft as lc  # noqa: E402
 from modules import producer as pr  # noqa: E402
 
@@ -117,7 +119,7 @@ class ControlRoomTest(unittest.TestCase):
         self.tools_btn, self.tools_box = self.tools_row.controls[0], editor[2]
         self.solo_save, self.solo_btn = self.tools_row.controls[1].controls
         self.editor_divider, self.bottom_row = editor[3], editor[5]
-        self.title_field = self.tools_box.controls[1].controls[1]
+        self.title_field = self.tools_box.controls[3].controls[1]
         self.lyrics_field = editor[4]
         self.save_label = editor[5].controls[0].controls[1]
         return self.view
@@ -262,6 +264,113 @@ class ControlRoomTest(unittest.TestCase):
         self.assertEqual(outro["beat_path"], "Album_A/Outro/nuevo.mp3")
         self.assertEqual(outro["beat_origin"], "")
         self.assertTrue(os.path.isfile(os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "nuevo.mp3")))
+
+    # ------------------------------------------------------------ mezcla (ADR 0026)
+    def tool(self, text):
+        return next(b for b in walk(self.tools_box) if type(b).__name__ == "ElevatedButton" and b.args[0] == text)
+
+    def outside(self, name, content):
+        path = os.path.join(tempfile.mkdtemp(dir=TMP), name)
+        with open(path, "wb") as f:
+            f.write(content)
+        return path
+
+    def load(self, button, path):
+        self.tool(button).on_click(None)
+        self.picker.on_result(types.SimpleNamespace(files=[types.SimpleNamespace(path=path)]))
+
+    def saved_track(self, idx=1):
+        return self.on_disk()["projects"][0]["tracks"][idx]
+
+    def read_stored(self, stored):
+        with open(os.path.join(ds.MUSIC_DIR, *stored.split("/")), "rb") as f:
+            return f.read()
+
+    def open_outro(self):
+        shutil.rmtree(ds.MUSIC_DIR, ignore_errors=True)
+        self.build()
+        self.track_tile("Outro").on_click(None)
+
+    def test_cargar_la_mezcla_la_guarda_sin_tocar_el_beat(self):
+        self.open_outro()
+        self.load("Cargar Beat", self.outside("outro.wav", b"beat"))
+        self.load("Cargar Mezcla", self.outside("outro.wav", b"con voz"))       # se llama igual que el beat
+        saved = self.saved_track()
+        self.assertEqual((saved["beat_path"], saved["mix_path"]), ("Album_A/Outro/outro.wav", "Album_A/Outro/outro (2).wav"))
+        self.assertEqual((self.read_stored(saved["beat_path"]), self.read_stored(saved["mix_path"])), (b"beat", b"con voz"))
+        names = [c.value for c in walk(self.tools_box) if type(c).__name__ == "Text"]
+        self.assertIn("outro (2).wav", names)
+        self.track_tile("Intro").on_click(None)
+        names = [c.value for c in walk(self.tools_box) if type(c).__name__ == "Text"]
+        self.assertIn("Sin mezcla cargada", names)
+
+    def test_una_mezcla_nueva_sustituye_a_la_anterior_sin_borrar_su_archivo(self):
+        self.open_outro()
+        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"v1"))
+        first = self.saved_track()["mix_path"]
+        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"v2"))
+        last = self.saved_track()["mix_path"]
+        self.assertEqual((self.read_stored(first), self.read_stored(last)), (b"v1", b"v2"))
+
+    def test_una_mezcla_que_ya_esta_en_la_carpeta_del_tema_no_se_copia(self):
+        self.open_outro()
+        folder = os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "bounces")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "v3.wav"), "wb") as f:
+            f.write(b"v3")
+        self.load("Cargar Mezcla", os.path.join(folder, "v3.wav"))
+        self.assertEqual(self.saved_track()["mix_path"], "Album_A/Outro/bounces/v3.wav")
+        self.assertFalse(os.path.exists(os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "v3.wav")))
+
+    def test_play_mezcla_y_play_beat_no_se_confunden(self):
+        self.open_outro()
+        self.load("Cargar Beat", self.outside("base.wav", b"beat"))
+        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"mezcla"))
+        beat, mix = self.tool("Play Beat"), self.tool("Play Mezcla")
+        player = lc.get_player(self.page)
+        mix.on_click(None)
+        self.assertTrue(player.current_path.endswith("mezcla.wav"))
+        self.assertEqual(player.track["title"], "Outro · mezcla")
+        self.assertEqual((mix.text, mix.icon), ("Pausar", ft.Icons.PAUSE))
+        self.assertEqual((beat.text, beat.icon), ("Play Beat", ft.Icons.PLAY_ARROW))
+        mix.on_click(None)
+        self.assertEqual(mix.text, "Reanudar")
+        beat.on_click(None)
+        self.assertTrue(player.current_path.endswith("base.wav"))
+        self.assertEqual((beat.text, mix.text), ("Pausar", "Play Mezcla"))
+
+    def test_play_mezcla_sin_mezcla_o_sin_su_archivo_avisa(self):
+        self.open_outro()
+        self.tool("Play Mezcla").on_click(None)
+        self.assertEqual(self.page.snacks()[-1], "Primero carga la mezcla del tema.")
+        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"la del outro"))
+        os.remove(os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "mezcla.wav"))
+        self.track_tile("Intro").on_click(None)
+        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"la de la intro"))
+        self.track_tile("Outro").on_click(None)
+        self.tool("Play Mezcla").on_click(None)                    # no suena la de la Intro por llamarse igual
+        self.assertIn("No se encuentra el archivo de la mezcla", self.page.snacks()[-1])
+        self.assertIsNone(lc.get_player(self.page).current_path)
+
+    def test_cargar_un_audio_no_pierde_la_letra_sin_guardar(self):
+        for button in ("Cargar Beat", "Cargar Mezcla"):
+            with self.subTest(button=button):
+                self.write(sample_data())
+                self.open_outro()
+                self.type_lyrics("recién escrito")
+                self.load(button, self.outside("a.wav", b"a"))
+                self.assertEqual(self.lyrics_field.value, "recién escrito")
+                self.assertEqual(self.saved_track()["lyrics"], "recién escrito")
+
+    def test_mover_el_tema_a_otro_album_mueve_tambien_su_mezcla(self):
+        self.open_outro()
+        self.load("Cargar Beat", self.outside("base.wav", b"beat"))
+        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"mezcla"))
+        album, single = ds.get_data()["projects"]
+        song = album["tracks"][1]
+        library_ops.move_track(album, album["tracks"], song, single, single["tracks"])
+        self.assertEqual((song["beat_path"], song["mix_path"]), ("Single_B/Outro/base.wav", "Single_B/Outro/mezcla.wav"))
+        self.assertEqual(self.read_stored(song["mix_path"]), b"mezcla")
 
     def test_un_tema_nuevo_nace_sin_origen_de_beat_y_los_antiguos_no_lo_ganan(self):
         self.build()
@@ -624,6 +733,14 @@ class ControlRoomTest(unittest.TestCase):
         self.assertFalse(self.tools_box.visible)
         self.assertEqual(self.tools_btn.icon, ft.Icons.CHEVRON_RIGHT)
         self.assertTrue(self.lyrics_field.visible is not False)  # la letra nunca se oculta
+
+    def test_en_movil_las_herramientas_se_desplazan_para_dejar_sitio_a_la_letra(self):
+        self.build()
+        self.assertEqual((self.tools_box.expand, self.tools_box.scroll), (False, None))
+        self.resize(390)
+        self.assertEqual((self.tools_box.expand, self.tools_box.scroll), (True, ft.ScrollMode.AUTO))
+        self.resize(1000)
+        self.assertEqual((self.tools_box.expand, self.tools_box.scroll), (False, None))
 
     def test_abrir_o_plegar_se_recuerda_al_volver(self):
         self.build(self.mobile_page())

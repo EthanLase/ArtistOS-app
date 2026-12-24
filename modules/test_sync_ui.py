@@ -144,7 +144,7 @@ class UiBase(unittest.TestCase):
 
 class KeepAwakeTest(UiBase):
     def test_the_screen_stays_on_while_the_view_is_open(self):
-        """Tarea 5 del móvil: con la pantalla apagada Android corta la red y la copia de beats falla."""
+        """Tarea 5 del móvil: con la pantalla apagada Android corta la red y la copia de audios falla."""
         calls = []
         page = Page("android")
         page.data["native_audio"] = type("A", (), {"keep_awake": lambda self, on: calls.append(on)})()
@@ -204,7 +204,7 @@ class MenuYEsperaTest(UiBase):
         on_event("locked", {})
         self.assertTrue(self.has_text("bloqueada"))
         on_event("synced", {})
-        self.assertTrue(self.has_text("Sincronizado. Si el otro dispositivo va a copiar beats"))
+        self.assertTrue(self.has_text("Sincronizado. Si el otro dispositivo va a copiar audios"))
         # Parar vuelve al menú y apaga el servidor
         self.button("Parar").on_click(None)
         self.button("Esperar al otro dispositivo")
@@ -226,7 +226,7 @@ class MenuYEsperaTest(UiBase):
         client.connect()
         self.assertEqual(client.commit(), ss.Outcome(True, True, True, True))
         self.assertIn("cont_pc", [c["id"] for c in ds.get_data()["contacts"]])
-        self.assertTrue(self.has_text("Sincronizado. Si el otro dispositivo va a copiar beats"))
+        self.assertTrue(self.has_text("Sincronizado. Si el otro dispositivo va a copiar audios"))
 
     def test_al_salir_de_la_pantalla_el_servidor_se_apaga(self):
         self.use_factory()
@@ -529,7 +529,7 @@ class ConflictosUiTest(UiBase):
 
 
 class BeatsUiTest(UiBase):
-    """Tras sincronizar los datos, la pantalla ofrece copiar los beats que faltan (tarea 8)."""
+    """Tras sincronizar los datos, la pantalla ofrece copiar los audios que faltan (tarea 8)."""
 
     BEAT = "Album/Intro/beat1.mp3"
 
@@ -563,10 +563,10 @@ class BeatsUiTest(UiBase):
         data = os.urandom(100_000)
         self.put(self.remote_root, data)
         self.sync_data()
-        self.assertTrue(self.has_text("Beats: 1 para traer del otro dispositivo"))
+        self.assertTrue(self.has_text("Audios: 1 para traer del otro dispositivo"))
         self.assertTrue(self.has_text("Los dos dispositivos tienen ahora los mismos datos."))
-        self.button("Copiar beats").on_click(None)
-        self.assertTrue(self.has_text("Beats copiados: 1"))
+        self.button("Copiar audios").on_click(None)
+        self.assertTrue(self.has_text("Audios copiados: 1"))
         with open(self.local_path(), "rb") as f:
             self.assertEqual(f.read(), data)
         self.assertEqual(ds.resolve_path(self.BEAT), self.local_path())     # y LyriCraft lo encuentra
@@ -578,7 +578,7 @@ class BeatsUiTest(UiBase):
         self.put(ds.MUSIC_DIR, data)
         self.sync_data()
         self.assertTrue(self.has_text("1 para mandarle"))
-        self.button("Copiar beats").on_click(None)
+        self.button("Copiar audios").on_click(None)
         with open(os.path.join(self.remote_root, *self.BEAT.split("/")), "rb") as f:
             self.assertEqual(f.read(), data)
 
@@ -588,7 +588,7 @@ class BeatsUiTest(UiBase):
         self.sync_data()
         self.assertTrue(self.has_text("ya están en los dos dispositivos"))
         with self.assertRaises(AssertionError):
-            self.button("Copiar beats")
+            self.button("Copiar audios")
 
     def test_avisa_de_los_que_no_se_pueden_copiar(self):
         self.put(ds.MUSIC_DIR, b"mio")
@@ -596,7 +596,7 @@ class BeatsUiTest(UiBase):
         self.sync_data()
         self.assertTrue(self.has_text("tienen el mismo nombre pero son distintos y no se tocan: beat1.mp3"))
         with self.assertRaises(AssertionError):
-            self.button("Copiar beats")
+            self.button("Copiar audios")
         with open(self.local_path(), "rb") as f:
             self.assertEqual(f.read(), b"mio")
 
@@ -605,8 +605,8 @@ class BeatsUiTest(UiBase):
         self.sync_data()
         spawned = []
         sync_ui._spawn = spawned.append                         # el trabajo queda pendiente: se ve la pantalla de progreso
-        self.button("Copiar beats").on_click(None)
-        self.assertTrue(self.has_text("Copiando beats"))
+        self.button("Copiar audios").on_click(None)
+        self.assertTrue(self.has_text("Copiando audios"))
         self.assertEqual(len(self.kind("ProgressBar")), 1)
         self.button("Cancelar").on_click(None)
         self.assertTrue(self.has_text("Cancelando"))
@@ -621,7 +621,7 @@ class BeatsUiTest(UiBase):
         with self.assertLogs("artistos.sync_ui", level="WARNING"):
             self.sync_data()
         self.assertTrue(self.has_text("Los dos dispositivos tienen ahora los mismos datos."))
-        self.assertFalse(self.has_text("Beats"))
+        self.assertFalse(self.has_text("Audios"))
 
     def test_si_no_hay_espacio_se_explica(self):
         self.put(self.remote_root, b"beat")
@@ -630,8 +630,8 @@ class BeatsUiTest(UiBase):
         self.sf.DiskFiles.has_space = lambda self_, needed: False
         self.addCleanup(setattr, self.sf.DiskFiles, "has_space", real)
         with self.assertLogs("artistos.sync_ui", level="WARNING"):
-            self.button("Copiar beats").on_click(None)
-        self.assertTrue(self.has_text("No se pudieron copiar los beats"))
+            self.button("Copiar audios").on_click(None)
+        self.assertTrue(self.has_text("No se pudieron copiar los audios"))
         self.assertTrue(self.has_text("No hay espacio suficiente"))
         self.assertFalse(os.path.exists(self.local_path()))
 
@@ -653,7 +653,7 @@ class BeatsUiTest(UiBase):
         self.button("Esperar al otro dispositivo").on_click(None)
         events[-1]("file", {"rel": self.BEAT})
         events[-1]("file", {"rel": self.BEAT})
-        self.assertTrue(self.has_text("Recibiendo beats del otro dispositivo… (2 copiados)"))
+        self.assertTrue(self.has_text("Recibiendo audios del otro dispositivo… (2 copiados)"))
 
 
 class TextosBeatsTest(unittest.TestCase):
@@ -669,23 +669,23 @@ class TextosBeatsTest(unittest.TestCase):
         lines = dict((k, t) for t, k in sync_ui.files_lines(plan))
         self.assertIn("1 para traer del otro dispositivo y 1 para mandarle (3,0 KB)", lines["info"])
         text = " ".join(t for t, _k in sync_ui.files_lines(plan))
-        self.assertIn("7 beats tienen el mismo nombre", text)
+        self.assertIn("7 audios tienen el mismo nombre", text)
         self.assertIn("…", text)                                  # solo se nombran los 5 primeros
-        self.assertIn("1 beats no están en ninguno", text)
-        self.assertIn("3 beats están fuera de la carpeta", text)
-        self.assertEqual(sync_ui.files_lines(FilesPlan(same=1)), [("Los beats de tus temas ya están en los dos "
+        self.assertIn("1 audios no están en ninguno", text)
+        self.assertIn("3 archivos están fuera de la carpeta", text)
+        self.assertEqual(sync_ui.files_lines(FilesPlan(same=1)), [("Los audios de tus temas ya están en los dos "
                                                                     "dispositivos.", "ok")])
 
     def test_lineas_del_resultado(self):
         result = ss.FilesResult(pulled=2, pushed=1, bytes=3 * 1024 ** 2, cancelled=True, interrupted=True,
                                 failed=[(f"A/{i}.mp3", "dañado") for i in range(7)])
         text = [t for t, _k in sync_ui.files_result_lines(result)]
-        self.assertEqual(text[0], "Beats copiados: 3 (3,0 MB).")
+        self.assertEqual(text[0], "Audios copiados: 3 (3,0 MB).")
         self.assertTrue(any("Cancelado" in t for t in text))
         self.assertTrue(any("Se cortó la conexión" in t for t in text))
         self.assertIn("0.mp3: dañado", text)
         self.assertIn("… y 2 más con error.", text)
-        self.assertEqual(sync_ui.files_result_lines(ss.FilesResult())[0][0], "No se ha copiado ningún beat.")
+        self.assertEqual(sync_ui.files_result_lines(ss.FilesResult())[0][0], "No se ha copiado ningún audio.")
 
 
 class TextosTest(unittest.TestCase):

@@ -18,7 +18,7 @@ Un único código que corre en **escritorio (Windows)** y empaquetado como **APK
 
 | Módulo | Para qué |
 |---|---|
-| **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, metrónomo, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
+| **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, última mezcla del tema, metrónomo con sonido, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
 | **LaSelecta** | Biblioteca de beats, análisis de BPM y tonalidad, descargas de YouTube y SoundCloud, tracklists exportables a M3U8, CSV y Serato (los archivos movidos se buscan por su nombre, todos a la vez o de uno en uno, y se confirman antes de guardar) y copia comprobada a un USB, que en Windows puede dejar allí las listas para Serato y en M3U8. Un enlace de Spotify no se descarga: se buscan versiones en YouTube y eliges tú (ver [Limitaciones](#limitaciones-conocidas)). |
 | **StagePass** | Bolos, caché y gastos. |
 | **Balance** | Finanzas vinculadas a los bolos. |
@@ -82,7 +82,7 @@ Cada suite se ejecuta en su propio proceso, porque algunas sustituyen módulos e
 venv\Scripts\python.exe -m unittest modules.test_player
 ```
 
-Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_serato`, `test_gig_lists`, `test_relocate`, `test_usb_copy`, `test_gig_sync`, `test_downloads`, `test_media_access`, `test_catalog`, `test_fingerprint`, `test_library_scan`, `test_legacy_import`, `test_library_list`, `test_tag_writer`, `test_beat_use`, `test_library_samples` y `test_m3u_import`. Solo necesitan la librería estándar (las pruebas que leen etiquetas reales con mutagen se saltan si no está instalado).
+Las demás son `test_laselecta_analysis`, `test_applog`, `test_controlroom`, `test_metronome`, `test_roster`, `test_hub`, `test_data_store`, `test_spotify_match`, `test_sync_merge`, `test_sync_net`, `test_sync_session`, `test_sync_ui`, `test_sync_files`, `test_sync_beats`, `test_settings`, `test_i18n`, `test_tracklists`, `test_serato`, `test_gig_lists`, `test_relocate`, `test_usb_copy`, `test_gig_sync`, `test_downloads`, `test_media_access`, `test_catalog`, `test_fingerprint`, `test_library_scan`, `test_legacy_import`, `test_library_list`, `test_tag_writer`, `test_beat_use`, `test_library_samples` y `test_m3u_import`. Solo necesitan la librería estándar (las pruebas que leen etiquetas reales con mutagen se saltan si no está instalado).
 
 `test_live_lists` es aparte: **necesita el Flet real** (con las dependencias instaladas), porque comprueba qué pasa cuando varios hilos repintan una lista, y eso el Flet simulado no lo reproduce. También comprueba que el botón de exportar a Serato esté bien conectado.
 
@@ -107,7 +107,7 @@ El APK va firmado con la clave de depuración: se instala, pero no es publicable
 - **Android:** las descargas y el análisis de BPM no funcionan (el APK no lleva `yt-dlp`, `ffmpeg` ni `librosa`); el resto de la app sí.
 - **Windows:** `yt-dlp` suele necesitar `ffmpeg`, que no va incluido; sin él se guarda en el formato original.
 - **Windows, primer arranque:** el `.exe` no está firmado. Con el `.zip` de la 0.10.0 y anteriores, la app falló varias veces al abrirla recién extraída («no se encontró python312.dll») y se abrió al reintentar. La causa no está confirmada; después de la 0.10.0 solo se reparte el instalador ([ADR 0023](docs/adr/0023-instalador-de-windows-con-inno-setup.md) y [0025](docs/adr/0025-dejar-de-publicar-el-zip-de-windows.md)). Reintentarlo no requiere desactivar ninguna protección.
-- **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats de los temas se copian aparte, a petición, en los dos sentidos; si el móvil se bloquea a mitad de una copia, se avisa de qué tema falta y se repite.
+- **Sincronización PC ↔ móvil:** funciona por la wifi, sin servidor ni cuentas, y **sin cifrar**: solo para una red de casa. En Windows la wifi debe estar como red «Privada»; en «Pública» el cortafuegos bloquea la conexión sin avisar. Los beats y las mezclas de los temas se copian aparte, a petición, en los dos sentidos; si el móvil se bloquea a mitad de una copia, se avisa de qué tema falta y se repite.
 - **Serato:** una lista creada por ArtistOS se ha abierto en Serato DJ Lite, y las que deja Gig Sync en un USB las ha reconocido Serato también en otro ordenador. Sin probar con un disco que nunca haya usado Serato; con canciones de varios discos, conviene comprobar el orden. El M3U8 no se ha probado en ningún programa.
 - La app aún no se ha probado en macOS ni Linux.
 

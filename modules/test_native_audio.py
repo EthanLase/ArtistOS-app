@@ -62,6 +62,11 @@ class CallTests(unittest.TestCase):
         self.assertEqual(a.calls, [("seek", {"position": "1234"}), ("loop", {"mode": "one"}),
                                    ("volume", {"value": "0.500"}), ("stop", {}), ("skip_to", {"index": "3"})])
 
+    def test_metronome(self):
+        a = Recorder()
+        a.metronome_start("/datos/m-120.wav"); a.metronome_stop()
+        self.assertEqual(a.calls, [("metronome_start", {"path": "/datos/m-120.wav"}), ("metronome_stop", {})])
+
     def test_keep_awake(self):
         a = Recorder()
         a.keep_awake(True); a.keep_awake(False)

@@ -55,7 +55,10 @@ alias, porque el Hub construye rutas con el campo `module` de cada proyecto, que
 **LyriCraft**
 - Arriba, un selector compacto de tema («Álbum › Carpeta › Tema») en lugar del árbol.
 - Barra de beat: cargar beat, play/pausa (reproductor global), abrir con el reproductor del sistema*, abrir en DAW*,
-  vincular DAW*, metrónomo.
+  vincular DAW*.
+- Barra de mezcla (2026-12-23, ADR 0026): cargar la última mezcla del tema (con la voz), play/pausa y abrir con el
+  reproductor del sistema*.
+- Metrónomo con sonido y luz (2026-12-24, ADR 0027), con un botón para dejar solo la luz.
 - Barra de formato (título, tamaño, color, alineación) y editor de letra, con el indicador de guardado actual.
 - Exportar TXT y guardar.
 
@@ -98,6 +101,7 @@ proyecto.
 | `text_color` | texto (clave del mapa de colores) | no | `"Blanco"` |
 | `alignment` | `"Izquierda" \| "Centro" \| "Derecha"` | no | `"Izquierda"` |
 | `beat_path` | ruta relativa a `MUSIC_DIR` o `""` | no | `""` |
+| `mix_path` | ruta relativa a `MUSIC_DIR` o `""` (la última mezcla, ADR 0026) | no | `""` (no se añade al cargar) |
 | `daw_path` | ruta absoluta del sistema o `""` | no | `""` |
 
 **Impacto en el esquema:** solo se **añaden** claves con valor por defecto en `_normalize`. **`schema_version` se queda
@@ -113,7 +117,7 @@ forma sería una trampa (ADR 0003).
 |---|---|---|
 | **Roster** | `team[].contact_id` apunta a `contacts[].id`. Al borrar un contacto, Roster lo quita también de `team` de todos los proyectos (como ya hace con los bolos). Producer ignora los `contact_id` que no existan. | Sí |
 | **Hub** | Lista proyectos y abre Producer (`ds.STATE["project_id"]`). Ya no crea ni borra. | Sí |
-| **Reproductor global** | LyriCraft reproduce el beat del tema con `player.play(..., source="LyriCraft")`. Cambiar de pestaña no corta la música. | Sí (ya existe) |
+| **Reproductor global** | LyriCraft reproduce el beat y la mezcla del tema con `player.play(..., source="LyriCraft")`. Cambiar de pestaña no corta la música. | Sí (ya existe) |
 | **StagePass** | Enlazar bolos a un proyecto (gira de presentación). Hoy no existe el concepto «gira». | Después |
 | **Balance** | Gastos del disco (estudio, mezcla, máster, portada). Hoy cada expediente de `finances` está atado a un bolo (`event_id`). | Después: necesita su propio diseño |
 | **LaSelecta** | Ninguna directa. Posible solapamiento futuro: samples y biblioteca de beats. | No |
