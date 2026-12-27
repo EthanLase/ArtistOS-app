@@ -123,6 +123,10 @@ class LaSelectaCase(unittest.TestCase):
         patcher = mock.patch.object(ds, "BASE_DIR", tempfile.mkdtemp(dir=TMP))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # En Android la carpeta de los beats sincronizados entra en la Biblioteca: que no sea la de Documentos
+        music = mock.patch.object(ds, "MUSIC_DIR", os.path.join(ds.BASE_DIR, "Proyectos"))
+        music.start()
+        self.addCleanup(music.stop)
         self.addCleanup(wait, lambda: not la.library_scan.is_running())
         self.addCleanup(leave_views)
 
@@ -966,6 +970,31 @@ class AndroidFolderTests(LaSelectaCase):
         self.assertFalse(self.access_text.visible)
         self.picker.on_result(types.SimpleNamespace(path=self.music, files=None))
         self.assertTrue(wait(lambda: self.count_text.value == "2 / 2 pistas"), self.count_text.value)
+
+    def test_synced_beats_show_up_in_the_library(self):
+        """Los beats que deja «Sincronizar» (ds.MUSIC_DIR) se encuentran desde la Biblioteca."""
+        song = os.path.join(ds.MUSIC_DIR, "Álbum", "Tema")
+        os.makedirs(song)
+        with open(os.path.join(song, "beat.mp3"), "wb") as fh:
+            fh.write(b"x")
+        self.build(Handler(audio="granted", video="granted"))
+        self.assertTrue(wait(lambda: self.count_text.value == "3 / 3 pistas"), self.count_text.value)
+        self.assertIn(os.path.normpath(ds.MUSIC_DIR), [f["path"] for f in la.catalog.folders()])
+        self.assertTrue(ds.get_data()["laselecta"]["synced_beats_folder"])
+
+    def test_the_synced_beats_folder_is_added_once(self):
+        self.build(Handler(audio="granted", video="granted"))
+        wait(lambda: not la.library_scan.is_running())
+        folder = next(f for f in la.catalog.folders() if f["path"] == os.path.normpath(ds.MUSIC_DIR))
+        la.catalog.remove_folder(folder["id"])                   # el usuario la quita
+        self.build(Handler(audio="granted", video="granted"))
+        wait(lambda: not la.library_scan.is_running())
+        self.assertNotIn(os.path.normpath(ds.MUSIC_DIR), [f["path"] for f in la.catalog.folders()])
+
+    def test_on_the_pc_the_synced_beats_folder_is_not_added(self):
+        self.assertFalse(la.media_access.is_android(types.SimpleNamespace(platform="windows")))
+        la.prepare_catalog(ds.get_data()["laselecta"])
+        self.assertNotIn(os.path.normpath(ds.MUSIC_DIR), [f["path"] for f in la.catalog.folders()])
 
     def test_choosing_a_folder_without_permission_does_not_open_the_picker(self):
         handler = Handler(answer={"AUDIO": "denied"})
