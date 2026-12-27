@@ -65,6 +65,9 @@ if ($salida -ne 0 -or -not (Test-Path $clave)) {
 }
 Set-Content -Path $nota -Value $contrasena -Encoding ASCII -ErrorAction Stop
 
+# Con la consola en UTF-8, Windows PowerShell 5.1 pone un BOM delante de lo que pasa por la tubería a un .exe, y los
+# secretos quedarían mal. Se evita aquí, no con $OutputEncoding (comprobado en el PC del autor).
+[Console]::InputEncoding = New-Object Text.UTF8Encoding $false
 [Convert]::ToBase64String([IO.File]::ReadAllBytes($clave)) | & gh secret set ANDROID_KEYSTORE_BASE64 -R $Repo
 $subida = $LASTEXITCODE
 $contrasena | & gh secret set ANDROID_KEYSTORE_PASSWORD -R $Repo
