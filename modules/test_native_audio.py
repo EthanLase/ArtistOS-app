@@ -47,13 +47,14 @@ class InstallTests(unittest.TestCase):
 class CallTests(unittest.TestCase):
     def test_queue_goes_as_json_with_text_arguments(self):
         a = Recorder()
-        a.set_queue([{"path": "/m/a.mp3", "title": "A", "artist": "X"}, {"path": "/m/b.mp3"}], 1, autoplay=True)
+        a.set_queue([{"path": "/m/a.mp3", "title": "A", "artist": "X", "art": "/c/1.img"}, {"path": "/m/b.mp3"}], 1,
+                    autoplay=True)
         method, args = a.calls[-1]
         self.assertEqual(method, "set_queue")
         self.assertTrue(all(isinstance(v, str) for v in args.values()))   # Flet 0.25 manda Map<String, String>
         self.assertEqual(json.loads(args["items"]), [
-            {"path": "/m/a.mp3", "title": "A", "artist": "X", "album": None},
-            {"path": "/m/b.mp3", "title": "", "artist": None, "album": None}])
+            {"path": "/m/a.mp3", "title": "A", "artist": "X", "album": None, "art": "/c/1.img"},
+            {"path": "/m/b.mp3", "title": "", "artist": None, "album": None, "art": None}])
         self.assertEqual((args["index"], args["autoplay"]), ("1", "true"))
 
     def test_simple_calls(self):
