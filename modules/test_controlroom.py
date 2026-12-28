@@ -119,7 +119,7 @@ class ControlRoomTest(unittest.TestCase):
         self.tools_btn, self.tools_box = self.tools_row.controls[0], editor[2]
         self.solo_save, self.solo_btn = self.tools_row.controls[1].controls
         self.editor_divider, self.bottom_row = editor[3], editor[5]
-        self.title_field = self.tools_box.controls[3].controls[1]
+        self.title_field = self.tools_box.controls[2].controls[0]
         self.lyrics_field = editor[4]
         self.save_label = editor[5].controls[0].controls[1]
         return self.view
@@ -276,7 +276,7 @@ class ControlRoomTest(unittest.TestCase):
         return path
 
     def load(self, button, path):
-        self.tool(button).on_click(None)
+        next(b for b in walk(self.tools_box) if b.tooltip == button).on_click(None)
         self.picker.on_result(types.SimpleNamespace(files=[types.SimpleNamespace(path=path)]))
 
     def saved_track(self, idx=1):
@@ -293,8 +293,8 @@ class ControlRoomTest(unittest.TestCase):
 
     def test_cargar_la_mezcla_la_guarda_sin_tocar_el_beat(self):
         self.open_outro()
-        self.load("Cargar Beat", self.outside("outro.wav", b"beat"))
-        self.load("Cargar Mezcla", self.outside("outro.wav", b"con voz"))       # se llama igual que el beat
+        self.load("Cargar beat", self.outside("outro.wav", b"beat"))
+        self.load("Cargar mezcla", self.outside("outro.wav", b"con voz"))       # se llama igual que el beat
         saved = self.saved_track()
         self.assertEqual((saved["beat_path"], saved["mix_path"]), ("Album_A/Outro/outro.wav", "Album_A/Outro/outro (2).wav"))
         self.assertEqual((self.read_stored(saved["beat_path"]), self.read_stored(saved["mix_path"])), (b"beat", b"con voz"))
@@ -306,9 +306,9 @@ class ControlRoomTest(unittest.TestCase):
 
     def test_una_mezcla_nueva_sustituye_a_la_anterior_sin_borrar_su_archivo(self):
         self.open_outro()
-        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"v1"))
+        self.load("Cargar mezcla", self.outside("mezcla.wav", b"v1"))
         first = self.saved_track()["mix_path"]
-        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"v2"))
+        self.load("Cargar mezcla", self.outside("mezcla.wav", b"v2"))
         last = self.saved_track()["mix_path"]
         self.assertEqual((self.read_stored(first), self.read_stored(last)), (b"v1", b"v2"))
 
@@ -318,14 +318,14 @@ class ControlRoomTest(unittest.TestCase):
         os.makedirs(folder)
         with open(os.path.join(folder, "v3.wav"), "wb") as f:
             f.write(b"v3")
-        self.load("Cargar Mezcla", os.path.join(folder, "v3.wav"))
+        self.load("Cargar mezcla", os.path.join(folder, "v3.wav"))
         self.assertEqual(self.saved_track()["mix_path"], "Album_A/Outro/bounces/v3.wav")
         self.assertFalse(os.path.exists(os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "v3.wav")))
 
     def test_play_mezcla_y_play_beat_no_se_confunden(self):
         self.open_outro()
-        self.load("Cargar Beat", self.outside("base.wav", b"beat"))
-        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"mezcla"))
+        self.load("Cargar beat", self.outside("base.wav", b"beat"))
+        self.load("Cargar mezcla", self.outside("mezcla.wav", b"mezcla"))
         beat, mix = self.tool("Play Beat"), self.tool("Play Mezcla")
         player = lc.get_player(self.page)
         mix.on_click(None)
@@ -343,17 +343,17 @@ class ControlRoomTest(unittest.TestCase):
         self.open_outro()
         self.tool("Play Mezcla").on_click(None)
         self.assertEqual(self.page.snacks()[-1], "Primero carga la mezcla del tema.")
-        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"la del outro"))
+        self.load("Cargar mezcla", self.outside("mezcla.wav", b"la del outro"))
         os.remove(os.path.join(ds.MUSIC_DIR, "Album_A", "Outro", "mezcla.wav"))
         self.track_tile("Intro").on_click(None)
-        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"la de la intro"))
+        self.load("Cargar mezcla", self.outside("mezcla.wav", b"la de la intro"))
         self.track_tile("Outro").on_click(None)
         self.tool("Play Mezcla").on_click(None)                    # no suena la de la Intro por llamarse igual
         self.assertIn("No se encuentra el archivo de la mezcla", self.page.snacks()[-1])
         self.assertIsNone(lc.get_player(self.page).current_path)
 
     def test_cargar_un_audio_no_pierde_la_letra_sin_guardar(self):
-        for button in ("Cargar Beat", "Cargar Mezcla"):
+        for button in ("Cargar beat", "Cargar mezcla"):
             with self.subTest(button=button):
                 self.write(sample_data())
                 self.open_outro()
@@ -364,8 +364,8 @@ class ControlRoomTest(unittest.TestCase):
 
     def test_mover_el_tema_a_otro_album_mueve_tambien_su_mezcla(self):
         self.open_outro()
-        self.load("Cargar Beat", self.outside("base.wav", b"beat"))
-        self.load("Cargar Mezcla", self.outside("mezcla.wav", b"mezcla"))
+        self.load("Cargar beat", self.outside("base.wav", b"beat"))
+        self.load("Cargar mezcla", self.outside("mezcla.wav", b"mezcla"))
         album, single = ds.get_data()["projects"]
         song = album["tracks"][1]
         library_ops.move_track(album, album["tracks"], song, single, single["tracks"])
@@ -375,7 +375,7 @@ class ControlRoomTest(unittest.TestCase):
     def test_un_tema_nuevo_nace_sin_origen_de_beat_y_los_antiguos_no_lo_ganan(self):
         self.build()
         self.button("+ Tema").on_click(None)
-        self.last_dialog().content.controls[0].value = "Nuevo tema"
+        self.last_dialog().content.controls[1].value = "Nuevo tema"
         self.accept_dialog()
         tracks = self.on_disk()["projects"][0]["tracks"]
         self.assertEqual(tracks[-1]["beat_origin"], "")
@@ -392,7 +392,7 @@ class ControlRoomTest(unittest.TestCase):
         self.build()
         self.track_tile("Intro").on_click(None)
         self.type_lyrics("barra nueva")
-        self.assertEqual(self.save_label.value, "Cambios pendientes...")
+        self.assertEqual(self.save_label.value, "Sin guardar")
         self.change_tab(cr.TAB_PRODUCER)
         self.assertEqual(self.on_disk()["projects"][0]["tracks"][0]["lyrics"], "barra nueva")
         self.assertEqual(self.save_label.value, "Guardado")
@@ -430,7 +430,7 @@ class ControlRoomTest(unittest.TestCase):
         self.button("Renombrar").on_click(None)
         self.assertEqual(self.on_disk()["projects"][0]["tracks"][0]["lyrics"], "antes de renombrar")
         dlg = self.last_dialog()
-        dlg.content.controls[1].value = "Intro final"
+        dlg.content.controls[2].value = "Intro final"
         self.accept_dialog()
         self.assertEqual(self.title_field.value, "Intro final")
         self.assertIn("Intro final", self.tree_titles())
@@ -438,7 +438,7 @@ class ControlRoomTest(unittest.TestCase):
     def test_anadir_tema_lo_selecciona_en_el_editor(self):
         self.build()
         self.button("+ Tema").on_click(None)
-        self.last_dialog().content.controls[0].value = "Nuevo tema"
+        self.last_dialog().content.controls[1].value = "Nuevo tema"
         self.accept_dialog()
         self.assertEqual(self.title_field.value, "Nuevo tema")
         self.assertIn("Nuevo tema", self.tree_titles())
@@ -447,7 +447,7 @@ class ControlRoomTest(unittest.TestCase):
     # ------------------------------------------------------------ dónde va lo nuevo
     def new_track_dialog(self):
         dlg = self.last_dialog()
-        self.new_title, self.dest_dd = dlg.content.controls
+        self.new_title, self.dest_dd = dlg.content.controls[1:]      # el primero es un hueco
         return dlg
 
     def dest_keys(self):
@@ -508,7 +508,7 @@ class ControlRoomTest(unittest.TestCase):
         self.assertEqual([t["title"] for t in self.on_disk()["projects"][0]["subfolders"][0]["tracks"]],
                          ["Demo 1", "Demo 2"])
         self.menu_item("Single B", "Nueva carpeta").on_click(None)
-        name_in, proj_dd = self.last_dialog().content.controls
+        name_in, proj_dd = self.last_dialog().content.controls[1:]      # el primero es un hueco
         self.assertEqual(proj_dd.value, "1")
         name_in.value = "Remixes"
         self.accept_dialog()
@@ -523,7 +523,7 @@ class ControlRoomTest(unittest.TestCase):
     def test_nueva_carpeta_desde_el_boton_en_otro_album(self):
         self.build()
         self.button("+ Carpeta").on_click(None)
-        name_in, proj_dd = self.last_dialog().content.controls
+        name_in, proj_dd = self.last_dialog().content.controls[1:]      # el primero es un hueco
         self.assertEqual([o[2]["text"] for o in proj_dd.options], ["Álbum A", "Single B"])
         self.assertEqual(proj_dd.value, "0")
         name_in.value, proj_dd.value = "Extras", "1"
@@ -879,7 +879,7 @@ class ControlRoomTest(unittest.TestCase):
         self.build()
         self.type_lyrics("sin guardar aún")
         self.side_tiles()[0].on_click(None)
-        self.assertEqual(self.save_label.value, "Cambios pendientes...")
+        self.assertEqual(self.save_label.value, "Sin guardar")
         self.assertEqual(self.lyrics_field.value, "sin guardar aún")
 
     def test_elegir_en_producer_actualiza_el_selector(self):
@@ -891,7 +891,7 @@ class ControlRoomTest(unittest.TestCase):
     def test_cambios_en_producer_y_en_el_titulo_actualizan_el_selector(self):
         self.build()
         self.button("+ Tema").on_click(None)
-        self.last_dialog().content.controls[0].value = "Bonus"
+        self.last_dialog().content.controls[1].value = "Bonus"
         self.accept_dialog()
         self.assertEqual(self.side_titles(), ["Intro", "Outro", "Bonus", "Demo 1"])
         self.assertEqual(self.side_selected(), ["Bonus"])
@@ -911,7 +911,7 @@ class ControlRoomTest(unittest.TestCase):
     def open_card(self):
         self.button("Ficha").on_click(None)
         dlg = self.last_dialog()
-        self.proj_dd, self.status_in, date_row, self.notes_in = dlg.content.controls
+        self.proj_dd, self.status_in, date_row, self.notes_in = dlg.content.controls[1:]      # el primero es un hueco
         self.date_in, self.calendar_btn = date_row.controls
         return dlg
 
@@ -935,7 +935,7 @@ class ControlRoomTest(unittest.TestCase):
         self.assertEqual((proj["status"], proj["target_date"], proj["notes"]),
                          ("Mezcla", "2027-03-01", "Cerrar fechas de estudio"))
         self.assertIn("Ficha guardada.", self.page.snacks())
-        self.assertEqual(self.album_subtitles()["Álbum A"], "Mezcla · 2027-03-01")
+        self.assertEqual(self.album_subtitles()["Álbum A"], "Mezcla · 1 mar 2027")
         self.assertEqual(self.album_subtitles()["Single B"], "Activo")
 
     def test_fecha_no_valida_no_se_guarda_y_avisa(self):
@@ -1033,7 +1033,7 @@ class ControlRoomTest(unittest.TestCase):
         self.button("Equipo").on_click(None)
         dlg = self.last_dialog()
         (self.team_proj_dd, self.members_col, _div, self.add_dd, self.role_in,
-         self.add_btn, self.team_hint) = dlg.content.controls
+         self.add_btn, self.team_hint) = dlg.content.controls[1:]      # el primero es un hueco
         return dlg
 
     def member_rows(self):
@@ -1184,7 +1184,7 @@ class ProjectCardHelpersTest(unittest.TestCase):
 
     def test_resumen_del_proyecto(self):
         self.assertEqual(pr.project_summary({"status": "Mezcla", "target_date": "2027-03-01"}),
-                         "Mezcla · 2027-03-01")
+                         "Mezcla · 1 mar 2027")
         self.assertEqual(pr.project_summary({"status": "Activo", "target_date": ""}), "Activo")
         self.assertEqual(pr.project_summary({}), "")
 

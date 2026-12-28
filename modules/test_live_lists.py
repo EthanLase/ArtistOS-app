@@ -354,7 +354,7 @@ class LiveListTests(unittest.TestCase):
     def test_download_log_does_not_add_lines_in_place(self):
         live_list = find(self.downloads, ft.ListView)
         url = find(self.downloads, ft.TextField)
-        button = find(self.downloads, ft.ElevatedButton, lambda b: b.text == "INICIAR DESCARGA")
+        button = find(self.downloads, ft.ElevatedButton, lambda b: b.text == "Descargar")
         url.value = "https://open.spotify.com/track/inventado"
 
         def message_from_a_thread():

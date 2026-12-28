@@ -227,7 +227,7 @@ class TemaTest(SettingsBase):
                         self.assertGreater(contraste(theme["text_primary"], theme[fondo]), 7)
                         self.assertGreater(contraste(theme["text_secondary"], theme[fondo]), 3.5)
                 with self.subTest(mode=mode, module=module, boton=True):      # texto blanco de los botones
-                    self.assertGreater(contraste("#ffffff", theme["button_bg"]), 3)
+                    self.assertGreater(contraste(theme["on_button"], theme["button_bg"]), 4.5)
 
     def test_cada_modo_trae_su_tipografia_y_hay_archivo_para_cada_una(self):
         from modules.theme_manager import FONT_FILES, FONTS

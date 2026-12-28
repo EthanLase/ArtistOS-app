@@ -1,4 +1,5 @@
 """Utilidades de UI y sistema compartidas por todos los módulos (Flet 0.25)."""
+import datetime
 import os
 import sys
 import subprocess
@@ -37,7 +38,58 @@ def register_cleanup(page: ft.Page, fn):
     page.data["cleanups"].append(fn)
 
 
+# ----------------------------------------------------------------- tamaño
+SIDEBAR_W = 208       # barra lateral de navegación (modules/shell.py)
+WIDE_PX = 900         # desde aquí hay barra lateral; por debajo, barra inferior
+PAGE_PAD = 20         # margen lateral de las pantallas
+COMPACT_PX = 700      # contenido más estrecho que esto: tarjetas en vez de columnas
+
+
+def is_wide(page: ft.Page):
+    return (page.width or 1000) >= WIDE_PX
+
+
+def content_width(page: ft.Page):
+    """El ancho que le queda a un módulo, sin la barra lateral. None si aún no se sabe."""
+    if not page.width:
+        return page.width
+    return page.width - SIDEBAR_W if is_wide(page) else page.width
+
+
+def is_compact(page: ft.Page):
+    return (content_width(page) or 1000) < COMPACT_PX
+
+
+def on_compact_change(page: ft.Page, render):
+    """Llama a `render()` cuando el contenido pasa de columnas a tarjetas o al revés."""
+    last = {"v": is_compact(page)}
+
+    def handler(e=None):
+        now = is_compact(page)
+        if now != last["v"]:
+            last["v"] = now
+            render()
+    page.on_resized = handler
+
+
 # ----------------------------------------------------------------- formato
+MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def parse_date(text):
+    """La fecha de un «AAAA-MM-DD», o None si no lo es."""
+    try:
+        return datetime.date.fromisoformat(str(text or "").strip())
+    except ValueError:
+        return None
+
+
+def fmt_date(text):
+    """«2027-01-23» → «23 ene 2027». Lo que no es una fecha se enseña tal cual."""
+    d = parse_date(text)
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}" if d else str(text or "")
+
+
 def parse_amount(text):
     try:
         return float(str(text).strip().replace(",", "."))
@@ -115,15 +167,26 @@ def wordmark(theme, size=26):
 
 
 def btn(theme, text, icon=None, on_click=None, bgcolor=None, **kw):
+    """Botón. Sin `bgcolor` es el principal de la pantalla; con `theme["neutral_btn"]`, uno secundario."""
+    neutral = bgcolor is not None and bgcolor == theme.get("neutral_btn")
     if theme.get("radius") is not None and "style" not in kw:
-        kw["style"] = ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=theme["radius"]))
-    return ft.ElevatedButton(text, icon=icon, on_click=on_click,
-                             bgcolor=bgcolor or theme["button_bg"], color=ft.Colors.WHITE, **kw)
+        kw["style"] = ft.ButtonStyle(
+            shape=ft.RoundedRectangleBorder(radius=theme["radius"]),
+            side=ft.BorderSide(1, theme["border_color"]) if neutral else None,
+            padding=ft.padding.symmetric(horizontal=14), elevation=0,
+            text_style=ft.TextStyle(size=14, weight=ft.FontWeight.W_600, font_family=theme.get("font_body")))
+    color = theme["text_primary"] if neutral else theme.get("on_button", ft.Colors.WHITE)
+    kw.setdefault("height", 40)
+    return ft.ElevatedButton(text, icon=icon, on_click=on_click, bgcolor=bgcolor or theme["button_bg"],
+                             color=color, icon_color=color, **kw)
 
 
 def field(theme, hint, **kw):
     if theme.get("radius") is not None:
         kw.setdefault("border_radius", theme["radius"])
+    # Flet 0.25 solo enseña `hint_text` con el cursor dentro: sin etiqueta, el campo vacío no decía qué era.
+    kw.setdefault("label", hint)
+    kw.setdefault("label_style", ft.TextStyle(color=theme["text_secondary"], size=14))
     return ft.TextField(
         hint_text=hint,
         color=theme["text_primary"],
@@ -168,19 +231,110 @@ def icon_box(theme, icon, tooltip=None, on_click=None, disabled=False):
                          disabled=disabled, style=style)
 
 
-def build_appbar(page: ft.Page, theme, title, show_settings=True, on_back=None):
-    """Barra superior. `on_back()` sustituye al «volver al Hub» (los Ajustes vuelven a donde estabas)."""
-    actions = []
+def page_title(theme, title, subtitle=None, size=24):
+    """Título de una pantalla, con su descripción debajo."""
+    lines = [ft.Text(title, size=size, weight=ft.FontWeight.W_600, color=theme["text_primary"],
+                     font_family=theme.get("font_head"), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)]
+    if subtitle:
+        lines.append(ft.Text(subtitle, size=13, color=theme["text_secondary"], max_lines=1,
+                             overflow=ft.TextOverflow.ELLIPSIS))
+    return ft.Column(lines, spacing=0, expand=True)
+
+
+def build_appbar(page: ft.Page, theme, title, show_settings=True, on_back=None, subtitle=None, actions=None):
+    """Barra superior del móvil. `on_back()` sustituye al «volver al Hub» (los Ajustes vuelven a donde estabas).
+
+    `actions()` devuelve los botones de la pantalla. Es una función porque en PC la barra lateral trae su propia
+    cabecera (modules/shell.py) y Flet no admite el mismo control en dos sitios.
+    """
+    buttons = list(actions()) if actions else []
     if show_settings:
-        actions.append(icon_box(theme, ft.Icons.SETTINGS, "Ajustes y Estilos", lambda _: open_settings(page)))
+        buttons.append(ft.IconButton(ft.Icons.SETTINGS_OUTLINED, icon_color=theme["text_secondary"],
+                                     tooltip="Ajustes y Estilos", on_click=lambda _: open_settings(page)))
     return ft.AppBar(
-        leading=icon_box(theme, ft.Icons.ARROW_BACK, "Volver" if on_back else "Volver al Hub",
-                         (lambda _: on_back()) if on_back else (lambda _: page.go("/"))),
-        title=ft.Text(title, size=17, weight=ft.FontWeight.BOLD, color=theme["accent"],
-                      max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-        bgcolor=theme["appbar_bg"],
-        actions=actions,
+        leading=ft.IconButton(ft.Icons.ARROW_BACK, icon_color=theme["text_secondary"],
+                              tooltip="Volver" if on_back else "Volver al Hub",
+                              on_click=(lambda _: on_back()) if on_back else (lambda _: page.go("/"))),
+        title=ft.Text(title, size=19, weight=ft.FontWeight.W_600, color=theme["text_primary"],
+                      font_family=theme.get("font_head"), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+        bgcolor=theme["bg_main"], elevation=0, elevation_on_scroll=0, title_spacing=0,
+        actions=buttons, data={"title": title, "subtitle": subtitle, "actions": actions},
     )
+
+
+# ----------------------------------------------------------------- piezas comunes de las pantallas
+def badge(theme, text, color):
+    """Etiqueta de estado o rol. No es un `ft.Chip`: sin `on_click` sale apagado y en los modos claros no se lee."""
+    return ft.Container(ft.Text(text, size=12, weight=ft.FontWeight.W_600, color=color, no_wrap=True),
+                        padding=ft.padding.symmetric(horizontal=8, vertical=3), border_radius=radius(theme, 4),
+                        bgcolor=ft.Colors.with_opacity(0.12, color),
+                        border=ft.border.all(1, ft.Colors.with_opacity(0.4, color)))
+
+
+def status_color(theme, status):
+    """El color del estado de un bolo."""
+    return {ds.CONFIRMED: theme["ok"], ds.PENDING: theme["warn"], ds.CANCELLED: theme["danger"]}.get(
+        status, theme["text_secondary"])
+
+
+def date_block(theme, text):
+    """Día y mes de una fecha en un recuadro, para las listas de bolos."""
+    d = parse_date(text)
+    return ft.Container(
+        ft.Column([ft.Text(f"{d.day:02d}" if d else "?", size=18, weight=ft.FontWeight.BOLD,
+                           color=theme["text_primary"]),
+                   ft.Text(MONTHS[d.month - 1].upper() if d else "", size=12, color=theme["text_secondary"])],
+                  spacing=0, alignment=ft.MainAxisAlignment.CENTER,
+                  horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+        width=52, height=52, bgcolor=theme["surface_bg"], border_radius=radius(theme, 4))
+
+
+def panel(theme, content, padding=16, **kw):
+    """Tarjeta: superficie con borde fino."""
+    return ft.Container(content, padding=padding, bgcolor=theme["card_bg"], border_radius=radius(theme, 4),
+                        border=ft.border.all(1, theme["border_color"]), **kw)
+
+
+def rows_panel(theme, rows):
+    """Lista en una sola tarjeta, con una línea entre filas."""
+    line = ft.BorderSide(1, theme["border_color"])
+    boxes = [ft.Container(row, padding=ft.padding.symmetric(horizontal=14, vertical=8),
+                          border=ft.border.only(bottom=line) if i < len(rows) - 1 else None)
+             for i, row in enumerate(rows)]
+    return panel(theme, ft.Column(boxes, spacing=0), padding=0)
+
+
+def two_lines(theme, title, subtitle, size=14, **kw):
+    """Título y, debajo, una línea secundaria; ocupa lo que sobre en la fila."""
+    kw.setdefault("expand", True)
+    return ft.Column([
+        ft.Text(title, size=size, weight=ft.FontWeight.W_600, color=theme["text_primary"], max_lines=1,
+                overflow=ft.TextOverflow.ELLIPSIS),
+        ft.Text(subtitle, size=13, color=theme["text_secondary"], max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+    ], spacing=1, **kw)
+
+
+def empty_state(theme, icon, text):
+    """Pantalla o lista sin nada todavía: un icono y qué hacer."""
+    return panel(theme, ft.Column([ft.Icon(icon, size=32, color=theme["text_secondary"]),
+                                   ft.Text(text, size=14, color=theme["text_secondary"],
+                                           text_align=ft.TextAlign.CENTER)],
+                                  horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
+                 padding=28, alignment=ft.alignment.center)
+
+
+def segmented(theme, options, selected, on_select):
+    """Selector de vista: [(clave, texto)] en una fila, con la elegida marcada."""
+    def option(key, text):
+        on = key == selected
+        return ft.Container(
+            ft.Text(text, size=14, weight=ft.FontWeight.W_600,
+                    color=theme["text_primary"] if on else theme["text_secondary"]),
+            padding=ft.padding.symmetric(horizontal=14, vertical=9), border_radius=radius(theme, 4), ink=True,
+            bgcolor=ft.Colors.with_opacity(0.2, theme["accent"]) if on else None,
+            on_click=lambda e: on_select(key))
+    return ft.Row([ft.Container(ft.Row([option(k, t) for k, t in options], spacing=0, tight=True),
+                                border=ft.border.all(1, theme["border_color"]), border_radius=radius(theme, 4))])
 
 
 def form_dialog(page: ft.Page, theme, title, controls, ok_text, on_ok, width=380):
@@ -193,8 +347,8 @@ def form_dialog(page: ft.Page, theme, title, controls, ok_text, on_ok, width=380
     dlg = ft.AlertDialog(
         modal=True,
         title=ft.Text(title, color=theme["text_primary"], size=17),
-        content=ft.Column(controls, tight=True, width=w, scroll=ft.ScrollMode.AUTO, spacing=10),
-        bgcolor=theme["surface_bg"],
+        content=ft.Column([ft.Container(height=4), *controls], tight=True, width=w, scroll=ft.ScrollMode.AUTO, spacing=10),
+        bgcolor=theme["surface_bg"], shape=ft.RoundedRectangleBorder(radius=radius(theme, 12)),
         actions=[
             ft.TextButton("Cancelar", on_click=lambda _: page.close(dlg),
                           style=ft.ButtonStyle(color=theme["text_secondary"])),
@@ -214,7 +368,7 @@ def confirm_dialog(page: ft.Page, theme, title, text, on_confirm, ok_text="Elimi
         modal=True,
         title=ft.Text(title, color=theme["text_primary"], size=17),
         content=ft.Text(text, color=theme["text_secondary"]),
-        bgcolor=theme["surface_bg"],
+        bgcolor=theme["surface_bg"], shape=ft.RoundedRectangleBorder(radius=radius(theme, 12)),
         actions=[
             ft.TextButton("Cancelar", on_click=lambda _: page.close(dlg),
                           style=ft.ButtonStyle(color=theme["text_secondary"])),

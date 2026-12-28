@@ -2,12 +2,13 @@ import os
 from modules import startup_timing  # lo primero: marca cuándo empieza Python (tarea 4 del backlog del móvil)
 import flet as ft
 from modules import data_store
-from modules.theme_manager import LIGHT_MODES, available_fonts, get_theme_colors, get_theme_mode, get_player_colors
+from modules.theme_manager import LIGHT_MODES, available_fonts, flet_theme, get_theme_colors, get_theme_mode, get_player_colors
 from modules.player import get_player
 from modules import applog
 from modules import media_access
 from modules import native_audio
 from modules import i18n
+from modules import shell
 from modules.ui_helpers import install_snack, return_from_settings
 
 _log = applog.get_logger("main")
@@ -102,41 +103,36 @@ def main(page: ft.Page):
         page.on_resized = None
         file_picker.on_result = None
 
-    def apply_fonts():
-        """Tipografía del modo (docs/branding). Solo se usan las que están en assets/fonts/; sin ellas, la de siempre."""
+    def apply_theme(module):
+        """Colores por defecto de los controles, con el módulo de la pantalla, y tipografía del modo
+        (docs/branding). Solo se usan las que están en assets/fonts/; sin ellas, la de siempre."""
         fonts = available_fonts(ASSETS_DIR)
         page.fonts = fonts
         body = get_theme_colors("HUB")["font_body"]
-        page.theme = ft.Theme(font_family=body) if body in fonts else ft.Theme()
+        page.theme = flet_theme(module, body if body in fonts else None)
 
     def route_change(e):
         run_cleanups()
         page.theme_mode = ft.ThemeMode.LIGHT if get_theme_mode() in LIGHT_MODES else ft.ThemeMode.DARK
-        apply_fonts()
+        apply_theme(MODULE_BY_ROUTE.get(page.route, "HUB"))
 
-        page.views.clear()
-        page.views.append(views["hub"](page, file_picker))
-        builder = ROUTES.get(page.route)
-        if builder:
-            page.views.append(builder(page, file_picker))
+        view = ROUTES.get(page.route, views["hub"])(page, file_picker)
+        shell.decorate_view(page, view, page.route)      # navegación, antes que el reproductor
         # Barra del reproductor en la vista visible (la música no se corta al navegar)
-        player.decorate_view(page.views[-1], get_player_colors(MODULE_BY_ROUTE.get(page.route, "HUB")))
+        player.decorate_view(view, get_player_colors(MODULE_BY_ROUTE.get(page.route, "HUB")))
         # «Volver desde Ajustes»: el módulo ya ha leído la marca al construirse; que no valga para otra visita
         data_store.STATE.pop("restore_view", None)
-        page.update()
+        shell.show_view(page, view, page.route)
         if not startup_timing.finished():           # solo la primera vez: el arranque
             startup_timing.mark("hub")
             _log.info("Arranque: %s", startup_timing.describe())
 
     def view_pop(e):
-        # Pila real: [Hub, Módulo]. El botón atrás de Android vuelve al Hub sin IndexError,
-        # salvo desde Ajustes, que vuelve a la pantalla de la que venías.
-        if len(page.views) > 1:
-            top = page.views.pop()
-            if top.route == "/settings":
-                return_from_settings(page)
-            else:
-                page.go(page.views[-1].route)
+        # El botón atrás de Android vuelve a Inicio, salvo desde Ajustes, que vuelve a la pantalla de la que venías
+        if page.route == "/settings":
+            return_from_settings(page)
+        elif page.route != "/":
+            page.go("/")
 
     page.on_route_change = route_change
     page.on_view_pop = view_pop

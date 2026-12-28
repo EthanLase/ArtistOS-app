@@ -273,6 +273,7 @@ class BatchAndLayoutTests(unittest.TestCase):
         self.assertEqual(ll.layout_for(599), "narrow")
         self.assertEqual(ll.layout_for(600), "medium")
         self.assertEqual(ll.layout_for(899), "medium")
+        self.assertEqual((ll.layout_for(900), ll.layout_for(1149)), ("large", "large"))
         self.assertEqual(ll.layout_for(1280), "wide")
 
 
@@ -488,7 +489,7 @@ class ViewTests(unittest.TestCase):
     def test_on_a_pc_rows_have_columns_and_a_header(self):
         view = self.make([track("A", bpm=90, key="Am", duration=95, genre="trap", folder_id=1)])
         self.assertTrue(view.header.visible)
-        self.assertTrue(view.panel.visible)
+        self.assertFalse(view.panel.visible)      # los filtros, cerrados: abiertos dejaban una pista a la vista
         row_texts = texts(self.rows(view)[0])
         for value in ("A", "90", "Am · 8A", "1:35", "trap", "Beats"):
             self.assertIn(value, row_texts)
@@ -497,6 +498,13 @@ class ViewTests(unittest.TestCase):
         view = self.make([track("A", genre="trap", folder_id=1)], width=700)
         row_texts = texts(self.rows(view)[0])
         self.assertNotIn("trap", row_texts)
+        self.assertNotIn("Beats", row_texts)
+
+    def test_with_the_sidebar_the_title_keeps_its_room(self):
+        """Una ventana de 1280 deja 1072 al módulo: sin etiquetas ni carpeta, para que el título se lea."""
+        view = self.make([track("A", genre="trap", folder_id=1)], width=1072)
+        row_texts = texts(self.rows(view)[0])
+        self.assertIn("trap", row_texts)
         self.assertNotIn("Beats", row_texts)
 
     def test_on_a_phone_simple_rows_and_filters_behind_a_button(self):

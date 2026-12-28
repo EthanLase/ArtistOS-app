@@ -395,7 +395,7 @@ class VistaPreviaTest(UiBase):
         self.assertTrue(self.has_text("datos del otro dispositivo"))
         self.assertEqual(track(ds.get_data(), "track_1")["lyrics"], "escrita en el PC")
         self.assertIn("cont_mov", [c["id"] for c in self.remote.data["contacts"]])
-        self.button("Volver al Hub").on_click(None)
+        self.button("Volver al inicio").on_click(None)
         self.assertEqual(self.page.routes, ["/"])
         self.assertEqual(ds.STATE["project_id"], "proj_a")           # sigue existiendo
 
@@ -570,7 +570,7 @@ class BeatsUiTest(UiBase):
         with open(self.local_path(), "rb") as f:
             self.assertEqual(f.read(), data)
         self.assertEqual(ds.resolve_path(self.BEAT), self.local_path())     # y LyriCraft lo encuentra
-        self.button("Volver al Hub").on_click(None)
+        self.button("Volver al inicio").on_click(None)
         self.assertEqual(self.page.routes, ["/"])
 
     def test_tambien_manda_los_que_solo_tiene_este_dispositivo(self):

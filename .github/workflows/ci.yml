@@ -110,6 +110,10 @@ jobs:
         run: python -m unittest -v modules.test_roster
       - name: Pruebas del Hub
         run: python -m unittest -v modules.test_hub
+      - name: Pruebas de la navegación (barra lateral e inferior)
+        run: python -m unittest -v modules.test_shell
+      - name: Pruebas de StagePass y Balance
+        run: python -m unittest -v modules.test_gigs_balance
       - name: Pruebas de Spotify (candidatos)
         run: python -m unittest -v modules.test_spotify_match
       - name: Pruebas de la fusión de datos (sincronización)

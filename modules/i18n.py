@@ -22,8 +22,30 @@ _log = applog.get_logger("i18n")
 # diccionario {"one": ..., "other": ...}.
 ES = {
     "common.unknown_artist": "Desconocido",
+    # Navegación (modules/shell.py, ADR 0029). Los nombres cortos son los de la barra inferior del móvil.
+    "nav.home": "Inicio",
+    "nav.controlroom_short": "Control",
+    "nav.laselecta_short": "Selecta",
+    "nav.stagepass_short": "Stage",
+    "nav.sync": "Sincronizar",
+    "nav.settings": "Ajustes",
+    # Inicio
+    "home.projects": "Proyectos",
+    "home.gigs": "Próximos bolos",
+    "home.no_gigs": "No hay bolos a la vista. Añádelos en StagePass.",
+    "home.no_projects": "Crea tu primer proyecto en ControlRoom",
+    "home.tracks": {"one": "{n} tema", "other": "{n} temas"},
+    "home.projects_count": {"one": "{n} proyecto", "other": "{n} proyectos"},
+    "home.contacts": {"one": "{n} contacto", "other": "{n} contactos"},
+    "home.see_all": "Ver todos",
+    "home.today": "{weekday}, {day} de {month}",
+    "home.library": "Biblioteca y tracklists",
+    "home.next_gig": "Próximo: {date}",
+    "home.no_next_gig": "Sin próximos bolos",
+    "home.net": "{amount} netos",
     # LyriCraft: la mezcla del tema (ADR 0026).
-    "lyricraft.mix_load": "Cargar Mezcla",
+    "lyricraft.mix_label": "Mezcla",
+    "lyricraft.mix_load": "Cargar mezcla",
     "lyricraft.mix_play": "Play Mezcla",
     "lyricraft.mix_none": "Sin mezcla cargada",
     "lyricraft.mix_pick_title": "Seleccionar la mezcla (con la voz)",
@@ -69,6 +91,7 @@ ES = {
                  "añadirla."},
     "library.scan_preparing": "Buscando archivos en las carpetas…",
     "library.scanning": "Leyendo la biblioteca: {done} de {total}",
+    "library.scan_nothing_new": "✔ Biblioteca al día",
     "library.scan_done": "✔ Biblioteca al día · Nuevos: {added} · Movidos: {relocated} · No encontrados: {missing}",
     "library.scan_cancel": "Cancelar",
     "library.scan_cancelling": "Cancelando…",
@@ -82,7 +105,7 @@ ES = {
     "library.sort_artist": "Artista",
     "library.sort_type": "Tipo",
     "library.sort_bpm": "BPM",
-    "library.sort_key": "Tonalidad (Camelot)",
+    "library.sort_key": "Tonalidad",
     "library.sort_duration": "Duración",
     "library.sort_genre": "Género",
     "library.sort_album": "Álbum",
@@ -93,7 +116,7 @@ ES = {
     "library.order_asc": "De menor a mayor (pulsa para invertir)",
     "library.order_desc": "De mayor a menor (pulsa para invertir)",
     "library.filters": "Filtros",
-    "library.actions": "Acciones",
+    "library.actions": "Más: carpetas, etiquetas, catálogo…",
     "library.filters_count": "Filtros ({count})",
     "library.filter_folders": "Carpetas (sin marcar ninguna, se ven todas)",
     "library.only_unanalyzed": "Solo las que no tienen BPM o tonalidad",
@@ -367,8 +390,8 @@ ES = {
     "downloads.not_checked": "No se ha podido revisar la carpeta de salida: puede quedar algún archivo a medias.",
     "downloads.single_video_status": "⚠ No se ha descargado nada",
     "downloads.single_video": "⚠ No se ha podido leer la lista de este enlace: solo aparece un vídeo. No se ha "
-                              "descargado nada. Si quieres solo ese vídeo, desactiva «Descargar lista de "
-                              "reproducción completa» y vuelve a pulsar «INICIAR DESCARGA».",
+                              "descargado nada. Si quieres solo ese vídeo, desactiva «Lista completa» y vuelve "
+                              "a pulsar «Descargar».",
 
     # ---------------- Exportar a Serato
     "serato.export_note": "Se guarda en la carpeta _Serato_ de cada disco con canciones. Cierra Serato antes.",
@@ -484,7 +507,7 @@ ES = {
     # ---------------- Gig Sync
     "gig.title": "Sincronización de directos (Gig Sync)",
     "gig.description": "Copia una tracklist al USB o disco de tus bolos y comprueba que lo copiado coincide.",
-    "gig.choose_playlist": "Selecciona la tracklist que quieres copiar",
+    "gig.choose_playlist": "Tracklist",
     "gig.pick_destination": "Destino USB / Disco",
     "gig.check": "Comprobar",
     "gig.sync": "Sincronizar tracklist",

@@ -10,7 +10,7 @@ from modules import applog
 from modules.lyricraft import build_lyricraft_tab
 from modules.producer import build_producer_tab
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import build_appbar, register_cleanup
+from modules.ui_helpers import PAGE_PAD, build_appbar, register_cleanup
 
 _log = applog.get_logger("controlroom")
 
@@ -127,16 +127,15 @@ def build_controlroom_view(page: ft.Page, file_picker: ft.FilePicker):
         if e.control.selected_index != TAB_LYRICRAFT:
             state.exit_focus()  # «Solo letra» no debe quedarse activo en Producer
 
+    tab_pad = ft.padding.symmetric(horizontal=PAGE_PAD, vertical=12)
     tabs = ft.Tabs(
         selected_index=ds.STATE.get("controlroom_tab", TAB_PRODUCER), animation_duration=200, expand=True,
         on_change=on_tab_change,
         indicator_color=theme["accent"], label_color=theme["accent"],
-        unselected_label_color=theme["text_secondary"],
+        unselected_label_color=theme["text_secondary"], divider_color=theme["border_color"],
         tabs=[
-            ft.Tab(text="Producer", icon=ft.Icons.ACCOUNT_TREE,
-                   content=ft.Container(producer_tab, padding=10, expand=True)),
-            ft.Tab(text="LyriCraft", icon=ft.Icons.EDIT_NOTE,
-                   content=ft.Container(lyricraft_tab, padding=10, expand=True)),
+            ft.Tab(text="Producer", content=ft.Container(producer_tab, padding=tab_pad, expand=True)),
+            ft.Tab(text="LyriCraft", content=ft.Container(lyricraft_tab, padding=tab_pad, expand=True)),
         ],
     )
 
@@ -156,6 +155,6 @@ def build_controlroom_view(page: ft.Page, file_picker: ft.FilePicker):
         route=page.route or "/controlroom",  # también se entra por el alias /lyricraft
         bgcolor=theme["bg_main"],
         padding=0,
-        appbar=build_appbar(page, theme, "ArtistOS - ControlRoom"),
-        controls=[ft.Container(content=tabs, expand=True, bgcolor=ft.Colors.with_opacity(0.04, theme["tint"]))],
+        appbar=build_appbar(page, theme, "ControlRoom", subtitle="Tus álbumes, sus temas y sus letras"),
+        controls=[ft.Container(content=tabs, expand=True)],
     )

@@ -1,78 +1,116 @@
+"""Balance: las cuentas de los bolos de StagePass, separadas por estado (ADR 0030)."""
 import flet as ft
 from modules import data_store as ds
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import build_appbar, fmt_eur
+from modules.ui_helpers import (
+    PAGE_PAD, badge, build_appbar, empty_state, fmt_date, fmt_eur, is_compact, on_compact_change, panel, rows_panel,
+    status_color, two_lines,
+)
+
+COLS = {"status": 120, "money": 110}       # ancho de las columnas en pantallas anchas
+
+
+def _plural(n, one, other):
+    return f"{n} {one if n == 1 else other}"
 
 
 def build_balance_view(page: ft.Page, file_picker: ft.FilePicker):
     theme = get_theme_colors("Balance")
     data = ds.get_data()
+    opened = set()                                # expedientes con los gastos desplegados
+    list_box = ft.Container()
+    ready = {"v": False}
+    events = {e.get("id"): e for e in data["events"]}
 
-    cards = []
-    sum_income = sum_exp = 0.0
+    def stat(label, value, note, color=None):
+        return panel(theme, ft.Column([
+            ft.Text(label, size=13, color=theme["text_secondary"]),
+            ft.Text(fmt_eur(value), size=22, weight=ft.FontWeight.W_600, color=color or theme["text_primary"],
+                    max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            ft.Text(note, size=12, color=theme["text_secondary"]),
+        ], spacing=2), padding=14, col={"xs": 6, "md": 3})
 
-    for fin in data["finances"]:
-        income, total_exp, neto = ds.finance_totals(fin)
-        sum_income += income
-        sum_exp += total_exp
-        exp_tiles = [
-            ft.Text(f"• {x['concept']}: -{fmt_eur(x['amount'])}", size=12, color=theme["text_secondary"])
-            for x in fin.get("expenses", [])
-        ]
-        cards.append(ft.Card(
-            color=theme["card_bg"],
-            content=ft.Container(
-                content=ft.Column([
-                    ft.Text(fin.get("title"), weight=ft.FontWeight.BOLD, size=15, color=theme["text_primary"]),
-                    ft.Row([
-                        ft.Text(f"Ingresos: +{fmt_eur(income)}", size=12, color=theme["ok"]),
-                        ft.Text(f"Gastos totales: -{fmt_eur(total_exp)}", size=12, color=theme["danger"]),
-                        ft.Text(f"Beneficio neto: {fmt_eur(neto)}", weight=ft.FontWeight.BOLD, size=13,
-                                color=theme["accent"]),
-                    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
-                    ft.Divider(height=8, color=theme["border_color"]),
-                    ft.Text("Gastos detallados:", size=12, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-                    ft.Column(exp_tiles or [ft.Text("Sin gastos registrados", size=11, italic=True,
-                                                    color=theme["text_secondary"])]),
-                ]),
-                padding=12, border=ft.border.all(1, theme["border_color"]), border_radius=8,
-            ),
-        ))
+    t = ds.balance_totals()
+    summary = ft.ResponsiveRow([
+        stat("Ingresos", t["income"], _plural(t["confirmed"], "bolo confirmado", "bolos confirmados")),
+        stat("Gastos", t["expenses"], "de esos bolos"),
+        stat("Beneficio", t["net"], "ingresos menos gastos", theme["ok"] if t["net"] >= 0 else theme["danger"]),
+        stat("Por confirmar", t["pending_income"], _plural(t["pending"], "bolo pendiente", "bolos pendientes"),
+             theme["warn"]),
+    ], spacing=12, run_spacing=12)
 
-    if not cards:
-        cards.append(ft.Text("Todavía no hay expedientes. Se crean automáticamente al añadir bolos en StagePass.",
-                             size=12, italic=True, color=theme["text_secondary"]))
+    def amount(text, color=None, bold=False):
+        return ft.Text(text, size=14, width=COLS["money"], text_align=ft.TextAlign.RIGHT,
+                       color=color or theme["text_primary"], weight=ft.FontWeight.W_600 if bold else None)
 
-    summary = ft.Container(
-        content=ft.Row([
-            ft.Column([ft.Text("Ingresos totales", size=11, color=theme["text_secondary"]),
-                       ft.Text(fmt_eur(sum_income), size=16, weight=ft.FontWeight.BOLD, color=theme["ok"])]),
-            ft.Column([ft.Text("Gastos totales", size=11, color=theme["text_secondary"]),
-                       ft.Text(fmt_eur(sum_exp), size=16, weight=ft.FontWeight.BOLD, color=theme["danger"])]),
-            ft.Column([ft.Text("Beneficio neto", size=11, color=theme["text_secondary"]),
-                       ft.Text(fmt_eur(sum_income - sum_exp), size=16, weight=ft.FontWeight.BOLD,
-                               color=theme["accent"])]),
-        ], alignment=ft.MainAxisAlignment.SPACE_AROUND, wrap=True),
-        padding=12, bgcolor=theme["surface_bg"], border_radius=8, border=ft.border.all(1, theme["border_color"]),
-    )
+    def toggle(fin):
+        opened.symmetric_difference_update({fin["id"]})
+        render()
+
+    def finance_row(fin, compact):
+        evt = events.get(fin.get("event_id")) or {}
+        income, spent, net = ds.finance_totals(fin)
+        status = ds.finance_status(fin)
+        # Un bolo cancelado no deja caché ni neto
+        income_text, net_text = ("—", "—") if status == ds.CANCELLED else (fmt_eur(income), fmt_eur(net))
+        title = evt.get("title") or fin.get("title") or ""
+        date = fmt_date(evt.get("date"))
+        # Solo lo confirmado lleva color: es lo único que suma arriba
+        tone = theme["text_secondary"] if status != ds.CONFIRMED else theme["ok"] if net >= 0 else theme["danger"]
+        state = badge(theme, status, status_color(theme, status))
+        is_open = fin["id"] in opened
+        arrow = ft.Icon(ft.Icons.EXPAND_LESS if is_open else ft.Icons.EXPAND_MORE, size=20,
+                        color=theme["text_secondary"])
+        if compact:
+            row = ft.Row([two_lines(theme, title, date),
+                          ft.Column([ft.Text(net_text, size=14, weight=ft.FontWeight.W_600, color=tone), state],
+                                    spacing=4, tight=True, horizontal_alignment=ft.CrossAxisAlignment.END),
+                          arrow], spacing=10)
+        else:
+            row = ft.Row([two_lines(theme, title, date), ft.Container(state, width=COLS["status"],
+                                                                      alignment=ft.alignment.center_left),
+                          amount(income_text), amount(fmt_eur(spent)), amount(net_text, tone, True), arrow],
+                         spacing=12)
+        lines = [ft.Container(row, on_click=lambda e: toggle(fin), tooltip="Ver los gastos")]
+        if is_open and compact:         # en el móvil no hay columnas: el caché se ve al desplegar
+            lines.append(ft.Row([ft.Text("Caché", size=14, color=theme["text_secondary"], expand=True),
+                                 ft.Text(income_text, size=14, color=theme["text_primary"])]))
+        if is_open:
+            lines += [ft.Row([ft.Text(x["concept"], size=14, color=theme["text_secondary"], expand=True),
+                              ft.Text(fmt_eur(x["amount"]), size=14, color=theme["text_primary"])])
+                      for x in fin.get("expenses", [])] or [
+                ft.Text("Sin gastos. Se añaden al editar el bolo en StagePass.", size=14,
+                        color=theme["text_secondary"])]
+        return ft.Column(lines, spacing=8)
+
+    def header():
+        def head(text, **kw):
+            return ft.Text(text, size=13, color=theme["text_secondary"], **kw)
+        right = dict(width=COLS["money"], text_align=ft.TextAlign.RIGHT)
+        return ft.Row([head("Bolo", expand=True), head("Estado", width=COLS["status"]), head("Ingresos", **right),
+                       head("Gastos", **right), head("Neto", **right), ft.Container(width=20)], spacing=12)
+
+    def render():
+        compact = is_compact(page)
+        fins = sorted(data["finances"], reverse=True,
+                      key=lambda f: str((events.get(f.get("event_id")) or {}).get("date") or ""))
+        rows = [finance_row(f, compact) for f in fins]
+        list_box.content = rows_panel(theme, rows if compact else [header(), *rows]) if rows else empty_state(
+            theme, ft.Icons.ACCOUNT_BALANCE_WALLET_OUTLINED,
+            "Todavía no hay cuentas. Se crean solas al añadir bolos en StagePass.")
+        if ready["v"]:
+            list_box.update()
+
+    render()
+    ready["v"] = True
+    on_compact_change(page, render)
 
     return ft.View(
         route="/balance",
         bgcolor=theme["bg_main"],
         padding=0,
-        appbar=build_appbar(page, theme, "ArtistOS - Balance (Finanzas)"),
-        controls=[
-            ft.Container(
-                content=ft.Column([
-                    ft.Text("Expedientes financieros de giras y proyectos", size=18, weight=ft.FontWeight.BOLD,
-                            color=theme["text_primary"]),
-                    ft.Text("Sincronizado automáticamente con los eventos de StagePass.", size=12,
-                            color=theme["text_secondary"]),
-                    summary,
-                    ft.Divider(height=10, color=theme["border_color"]),
-                    *cards,
-                ], scroll=ft.ScrollMode.AUTO, expand=True, spacing=10),
-                padding=15, expand=True, bgcolor=ft.Colors.with_opacity(0.04, theme["tint"]),
-            )
-        ],
+        appbar=build_appbar(page, theme, "Balance", subtitle="Se calcula con los bolos de StagePass"),
+        controls=[ft.Container(
+            ft.Column([summary, list_box], scroll=ft.ScrollMode.AUTO, expand=True, spacing=16),
+            padding=ft.padding.symmetric(horizontal=PAGE_PAD, vertical=12), expand=True)],
     )
