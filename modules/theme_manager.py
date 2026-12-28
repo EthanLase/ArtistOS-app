@@ -168,7 +168,11 @@ def flet_theme(module_name="HUB", font=None):
         outline_variant=t["border_color"], surface_tint=t["surface_bg"], error=t["danger"])
     # `canvas_color`: el fondo de las filas `ListTile`, que si no sale de un tono azulado de Flet
     kw = {"font_family": font} if font else {}
-    return ft.Theme(color_scheme=scheme, canvas_color=t["card_bg"], **kw)
+    # Sin transición: la de serie vacía la ventana y agranda la pantalla nueva, y con la navegación fija (shell.py)
+    # cada cambio de módulo parecía abrir otra ventana
+    none = ft.PageTransitionTheme.NONE
+    still = ft.PageTransitionsTheme(android=none, ios=none, linux=none, macos=none, windows=none)
+    return ft.Theme(color_scheme=scheme, canvas_color=t["card_bg"], page_transitions=still, **kw)
 
 
 def theme_preview(mode):

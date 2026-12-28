@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -30,7 +31,7 @@ class Page:
         self.width, self.route = width, route
         self.data = {"cleanups": []}
         self.on_resized = None
-        self.routes, self.updates = [], 0
+        self.routes, self.updates, self.views = [], 0, []
 
     def update(self):
         self.updates += 1
@@ -161,6 +162,68 @@ class ShellTest(unittest.TestCase):
 
     def test_el_ancho_del_contenido_descuenta_la_barra_lateral(self):
         self.assertEqual([content_width(Page(w)) for w in (1280, 390, None)], [1072, 390, None])
+
+    def show(self, page, route):
+        """Abre una pantalla sin esperar al temporizador; devuelve (vista, función que retira la vieja)."""
+        view = ft.View()
+        with mock.patch.object(shell.threading, "Timer") as timer:
+            shell.show_view(page, view, route)
+        _delay, fn, args = timer.call_args.args
+        return view, lambda: fn(*args)
+
+    def test_la_pantalla_vieja_sigue_debajo_hasta_que_se_retira(self):
+        page = Page()
+        first, retire = self.show(page, "/")
+        self.assertEqual((page.views, page.updates), ([first], 1))
+        retire()
+        self.assertEqual(page.views, [first])                 # en Inicio, atrás cierra la app: no hay nada debajo
+        module, retire = self.show(page, "/roster")
+        self.assertEqual(page.views, [first, module])
+        retire()
+        self.assertEqual((len(page.views), page.views[0].route, page.views[1]), (2, "/", module))
+        home, retire = self.show(page, "/")
+        self.assertEqual(page.views, [module, home])
+        retire()
+        self.assertEqual(page.views, [home])
+
+    def test_navegar_deprisa_no_retira_la_pantalla_nueva_ni_acumula(self):
+        page = Page()
+        _first, retire_first = self.show(page, "/")
+        second, retire_second = self.show(page, "/roster")
+        third, retire_third = self.show(page, "/balance")
+        updates = page.updates
+        retire_first()
+        retire_second()
+        self.assertEqual((page.views, page.updates), ([second, third], updates))
+        retire_third()
+        self.assertEqual((len(page.views), page.views[-1]), (2, third))
+
+    def test_la_misma_ruta_dos_veces_no_repite_identificador(self):
+        page = Page()
+        self.show(page, "/settings")
+        self.show(page, "/settings")
+        self.assertEqual(len({v.route for v in page.views}), 2)
+
+    def test_si_la_ventana_ya_se_ha_cerrado_no_falla(self):
+        page = Page()
+        _view, retire = self.show(page, "/roster")
+        page.update = mock.Mock(side_effect=RuntimeError("cerrada"))
+        retire()
+
+    def test_atras_vuelve_a_inicio_y_en_inicio_no_hace_nada(self):
+        with mock.patch.object(main, "show_loading"), mock.patch.object(main, "install_snack"), \
+                mock.patch.object(main.native_audio, "install"), mock.patch.object(main.media_access, "install"):
+            page = Page(route="/roster")
+            page.overlay = []
+            main.main(page)
+        page.routes.clear()
+        page.on_view_pop(None)
+        page.route = "/"
+        page.on_view_pop(None)
+        self.assertEqual(page.routes, ["/"])
+        page.route, ds.STATE["settings_return"] = "/settings", "/balance"
+        page.on_view_pop(None)
+        self.assertEqual(page.routes, ["/", "/balance"])
 
 
 if __name__ == "__main__":

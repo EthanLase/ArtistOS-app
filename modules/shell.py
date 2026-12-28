@@ -8,7 +8,11 @@ título, la descripción y las acciones de la pantalla (`build_appbar` deja en `
 
 Nada se mueve entre contenedores al cambiar de tamaño: las dos versiones existen siempre y solo cambia `visible`
 (como en la barra del reproductor, ADR 0007).
+
+`show_view` enseña la vista: la nueva se pone encima de la que había y la vieja se retira un momento después.
 """
+import itertools
+import threading
 import flet as ft
 from modules import applog
 from modules import i18n
@@ -27,6 +31,9 @@ MODULES = (
     ("/roster", "Roster", ft.Icons.PEOPLE_OUTLINE),
 )
 ALIASES = {"/lyricraft": "/controlroom", None: "/", "": "/"}
+RETIRE_DELAY = 0.4      # segundos que la pantalla vieja sigue debajo de la nueva
+_views_lock = threading.Lock()
+_numbers = itertools.count(1)
 _KEY = "shell"          # en page.data: lo que decorate_view montó para la vista actual
 
 
@@ -152,3 +159,33 @@ def set_nav_visible(page, visible):
     if parts:
         parts["hidden"] = not visible
         _apply(page, parts)
+
+
+def show_view(page, view, route):
+    """Pone `view` en pantalla sin que la ventana se quede vacía.
+
+    Flet borra los controles de la pantalla vieja en cuanto sale de `page.views`, pero Flutter la sigue pintando: un
+    fotograma al abrir otra y unos 300 ms al cerrarla para ver la de debajo. Por eso la vieja se queda debajo de la
+    nueva y se retira pasado `RETIRE_DELAY`. Flutter identifica cada vista por su `route`, que no puede repetirse:
+    se numera, y la ruta de verdad es `page.route`.
+    """
+    view.route = f"{route}#{next(_numbers)}"
+    with _views_lock:
+        page.views[:] = page.views[-1:] + [view]
+        page.update()
+    timer = threading.Timer(RETIRE_DELAY, _retire_old_views, (page, view, route))
+    timer.daemon = True
+    timer.start()
+
+
+def _retire_old_views(page, view, route):
+    with _views_lock:
+        if not page.views or page.views[-1] is not view:
+            return                                       # ya se ha abierto otra: se encarga su propio temporizador
+        # Debajo de un módulo tiene que haber algo para que el botón atrás de Android no cierre la app
+        below = [] if route == "/" else [ft.View(route="/", bgcolor=get_theme_colors("HUB")["bg_main"])]
+        page.views[:] = below + [view]
+        try:
+            page.update()
+        except Exception:
+            _log.warning("No se pudo retirar la pantalla anterior", exc_info=True)

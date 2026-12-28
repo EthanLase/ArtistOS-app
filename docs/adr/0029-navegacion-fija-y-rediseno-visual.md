@@ -20,6 +20,8 @@ desplegables usaban el azul por defecto de Flet en lugar del color del módulo.
   de `build_appbar`; las acciones se dan como función porque cada cabecera necesita sus propios controles.
 - **El Hub pasa a ser «Inicio»**, con datos en cada mosaico, los proyectos y los próximos bolos. Debajo de un módulo
   queda una vista vacía, que basta para que funcione el botón atrás.
+- **Sin animación al cambiar de pantalla.** Con la navegación fija, la de serie parecía abrir otra ventana. La vista
+  nueva se pone encima y la vieja se retira después (`shell.show_view`).
 - **Un tema de Flet por módulo** (`theme_manager.flet_theme`) y piezas comunes en `ui_helpers` (`panel`, `rows_panel`,
   `badge`, `empty_state`, `segmented`…). Un solo botón destacado por pantalla.
 - Se mantienen los tres modos, la familia de color de cada módulo, las esquinas de 4 px y el logotipo.

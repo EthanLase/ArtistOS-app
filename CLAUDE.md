@@ -28,7 +28,7 @@ Hay un reproductor **global** que sigue sonando al cambiar de módulo.
 
 ## 2. Arquitectura en corto
 
-- `main.py` enruta: pila `[vista vacía, Módulo]`, `run_cleanups` de la vista anterior (anula `page.on_resized`) y, **después** de construir la vista, `shell.decorate_view` y `player.decorate_view`, en ese orden.
+- `main.py` enruta: pila `[vista vacía, Módulo]`, `run_cleanups` de la vista anterior (anula `page.on_resized`) y, **después** de construir la vista, `shell.decorate_view`, `player.decorate_view` y `shell.show_view`, en ese orden. No toques `page.views` a mano ni leas `view.route`: usa `page.route`.
 - `modules/shell.py` pone la navegación (barra lateral desde 900 px, inferior por debajo; ADR 0029). Los módulos miden con `ui_helpers.content_width(page)`, no con `page.width`.
 - `modules/data_store.py` es la **única** capa de datos: `get_data()` / `save_data()`, escritura atómica, rutas relativas (`to_stored_path` / `resolve_path`), `schema_version` con migraciones (esquema 2). Las claves del dispositivo van en `LOCAL_KEYS`.
 - Los módulos no se llaman entre sí. `modules/player.py` es el reproductor global: no romper su API pública.
