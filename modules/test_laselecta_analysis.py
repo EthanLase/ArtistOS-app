@@ -61,7 +61,9 @@ class Theme(dict):
 _stub("modules.musickeys", camelot=lambda k: "8A" if k else "", detect_key=lambda c: "Am")
 _stub("modules.theme_manager", get_theme_colors=lambda name="HUB": Theme(mode="Oscuro"))
 CLEANUPS = []
-_stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambda *a: None,
+_stub("modules.ui_helpers", PAGE_PAD=20, content_width=lambda page: page.width,
+      badge=lambda theme, text, color: fake_flet.Ctl(content=fake_flet.Ctl(value=text), color=color),
+      is_desktop=lambda page: True, open_with_system=lambda *a: None,
       register_cleanup=lambda page, fn: CLEANUPS.append(fn),
       snack=lambda page, msg: SNACKS.append(msg), btn=btn,
       field=lambda theme, hint, **kw: fake_flet.Ctl(hint=hint, **kw),
@@ -187,33 +189,28 @@ class AnalysisTests(LaSelectaCase):
 
     def test_button_in_library_layout(self):
         self.build()
-        first_row = self.col[0].controls[0].content    # en PC, los botones van encima del buscador
-        self.assertIn(BUTTONS["Analizar BPM y tonalidad"], first_row.controls)
-        self.assertIn(BUTTONS["Cancelar"], first_row.controls)
-        self.assertTrue(first_row.wrap)                      # en móvil los botones saltan de línea
+        actions = self.col[0].controls[1].content             # debajo del buscador, tras «Más»
+        self.assertIn(BUTTONS["Analizar BPM y tonalidad"], actions.controls)
+        self.assertTrue(actions.wrap)                        # en móvil los botones saltan de línea
+        # «Cancelar» va fuera: con «Más» cerrado también tiene que poder pulsarse
+        self.assertIn(BUTTONS["Cancelar"], [c for row in self.col for c in (row.controls or [])])
         self.assertIn(self.analysis_text, self.col); self.assertIn(self.analysis_bar, self.col)
 
-    def test_buttons_fold_behind_actions_on_a_phone(self):
-        """En el móvil los botones se pliegan tras «Acciones», debajo del buscador; en PC siguen a la vista."""
+    def test_buttons_fold_behind_more_and_the_state_survives_a_resize(self):
+        """Los botones de uso ocasional se pliegan tras «Más», en PC y en el móvil."""
         self.build()
-        top = self.col[0]
-        actions = top.controls[0]
-        toolbar = top.controls[1]
+        toolbar, actions = self.col[0].controls[:2]
         self.assertIn(BUTTONS["Refrescar"], actions.content.controls)
         fold = toolbar.controls[-1]
-        self.assertEqual(fold.text, "Acciones")
-        self.assertTrue(actions.visible); self.assertFalse(fold.visible)
-        self.page.width = 400
-        self.page.on_resized(None)
-        self.assertEqual(top.controls[:2], [toolbar, actions])   # buscador primero, botones debajo
+        self.assertTrue(fold.tooltip.startswith("Más"))
         self.assertTrue(fold.visible); self.assertFalse(actions.visible)
         fold.on_click(None)
         self.assertTrue(actions.visible)
+        self.page.width = 400
+        self.page.on_resized(None)
+        self.assertTrue(actions.visible)
         fold.on_click(None)
         self.assertFalse(actions.visible)
-        self.page.width = 1000
-        self.page.on_resized(None)
-        self.assertEqual(top.controls[0], actions); self.assertTrue(actions.visible); self.assertFalse(fold.visible)
 
     def test_full_analysis_caches_and_reuses(self):
         self.build()
@@ -383,7 +380,7 @@ class SpotifyDownloadTests(LaSelectaCase):
 
     def start(self, url):
         self.url_field.value = url
-        BUTTONS["INICIAR DESCARGA"].on_click(None)
+        BUTTONS["Descargar"].on_click(None)
 
     def log_text(self):
         return " ".join(c.value for c in self.log_list.controls)
@@ -399,7 +396,7 @@ class SpotifyDownloadTests(LaSelectaCase):
         self.assertTrue(first.subtitle.value.startswith("Recomendada"))
         self.assertIn("Ana - Topic", first.subtitle.value)
         self.assertFalse(self.cand_list.controls[1].subtitle.value.startswith("Recomendada"))
-        self.assertFalse(BUTTONS["INICIAR DESCARGA"].disabled)
+        self.assertFalse(BUTTONS["Descargar"].disabled)
 
     def test_choosing_a_candidate_downloads_that_youtube_video(self):
         self.start("spotify:track:4cOdK2wGLETKBW3PvgPWqT")
@@ -423,7 +420,7 @@ class SpotifyDownloadTests(LaSelectaCase):
         self.sm.find_candidates = fail
         self.start("https://open.spotify.com/album/5Z9iiGl2FcIfa3BMiv6OIw")
         self.assertTrue(wait(lambda: "Solo se admiten" in self.log_text()))
-        self.assertTrue(wait(lambda: not BUTTONS["INICIAR DESCARGA"].disabled))
+        self.assertTrue(wait(lambda: not BUTTONS["Descargar"].disabled))
         self.assertFalse(self.cand_box.visible)
         self.assertEqual(self.downloaded, [])
 
@@ -476,7 +473,7 @@ class DownloadWiringTests(LaSelectaCase):
         # La biblioteca se escanea al abrir: se espera a ese primer escaneo antes de descargar.
         self.assertTrue(wait(lambda: count_text.value == "0 / 0 pistas"), count_text.value)
         downloads_col[0].content.value = "https://www.youtube.com/watch?v=inventado"
-        BUTTONS["INICIAR DESCARGA"].on_click(None)
+        BUTTONS["Descargar"].on_click(None)
         log_list = downloads_col[-1].content
         self.assertTrue(wait(lambda: any("completada" in c.value for c in log_list.controls)))
         return count_text
@@ -525,11 +522,11 @@ class DownloadWiringTests(LaSelectaCase):
             first = la.build_laselecta_view(Page(), fake_flet.Ctl())
             first.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls[0].content.value = \
                 "https://www.youtube.com/watch?v=inventado"
-            BUTTONS["INICIAR DESCARGA"].on_click(None)
+            BUTTONS["Descargar"].on_click(None)
             for fn in CLEANUPS:
                 fn()
             second = la.build_laselecta_view(Page(), fake_flet.Ctl())
-            self.assertTrue(BUTTONS["INICIAR DESCARGA"].disabled)       # ya es el de la vista nueva
+            self.assertTrue(BUTTONS["Descargar"].disabled)       # ya es el de la vista nueva
             jobs.pop()()
             column = second.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls
             self.assertTrue(any("completada" in c.value for c in column[-1].content.controls))

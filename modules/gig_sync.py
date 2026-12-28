@@ -21,7 +21,7 @@ from modules import data_store as ds
 from modules import gig_lists
 from modules import i18n
 from modules import usb_copy as usb
-from modules.ui_helpers import btn, snack
+from modules.ui_helpers import PAGE_PAD, btn, snack
 
 _log = applog.get_logger("gig_sync")
 
@@ -234,47 +234,45 @@ class GigSyncTab:
         self._painting = threading.RLock()
 
         secondary = theme["text_secondary"]
-        self.dropdown = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
-                                    color=theme["text_primary"], border_color=theme["border_color"],
-                                    hint_text=i18n.t("gig.choose_playlist"), on_change=self.render)
+        self.dropdown = ft.Dropdown(options=[], width=260, height=48, text_size=14, content_padding=10, bgcolor=theme["dropdown_bg"],
+                                    color=theme["text_primary"], border_color=theme["border_color"], label=i18n.t("gig.choose_playlist"),
+                                    label_style=ft.TextStyle(color=secondary, size=14), on_change=self.render)
         self.dest_button = btn(theme, i18n.t("gig.pick_destination"), ft.Icons.USB, pick_destination,
                                bgcolor=theme["neutral_btn"])
         self.check_button = btn(theme, i18n.t("gig.check"), ft.Icons.FACT_CHECK, self.check,
                                 bgcolor=theme["neutral_btn"])
-        self.sync_button = btn(theme, i18n.t("gig.sync"), ft.Icons.SYNC, self.sync, bgcolor=theme["accent"])
+        self.sync_button = btn(theme, i18n.t("gig.sync"), ft.Icons.SYNC, self.sync)
         self.cancel_button = btn(theme, i18n.t("gig.cancel"), ft.Icons.CANCEL, self.cancel,
                                  bgcolor=theme["danger"], visible=False)
         self.find_all_button = btn(theme, i18n.t("relocate.find_all", n=0), ft.Icons.SEARCH, self._find_all,
                                    bgcolor=theme["neutral_btn"], visible=False,
                                    tooltip=i18n.t("relocate.find_all_tooltip"))
-        self.dest_text = ft.Text("", size=11)
+        self.dest_text = ft.Text("", size=13)
         self.lists_check = ft.Checkbox(value=bool(cfg.get("sync_lists")), on_change=self._toggle_lists)
-        self.lists_hint = ft.Text("", size=11, color=secondary)
-        self.status = ft.Text("", size=12, color=theme["accent"])
-        self.bar = ft.ProgressBar(value=0, visible=False, color=theme["accent"])
-        self.list = ft.ListView(expand=True, spacing=6, padding=4)
+        self.lists_hint = ft.Text("", size=13, color=secondary)
+        self.status = ft.Text("", size=14, color=theme["text_primary"])
+        self.bar = ft.ProgressBar(value=0, visible=False, color=theme["accent"], bar_height=4)
+        self.list = ft.ListView(expand=True, spacing=0, padding=0)
         self._show_destination_text()
         self._show_lists_option()
 
         self.container = ft.Container(
             content=ft.Column([
-                ft.Text(i18n.t("gig.title"), size=16, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-                ft.Text(i18n.t("gig.description"), size=12, color=secondary),
-                ft.Divider(height=10, color=theme["border_color"]),
+                ft.Text(i18n.t("gig.description"), size=13, color=secondary),
                 ft.Row([self.dropdown, self.dest_button, self.check_button, self.sync_button,
                         self.cancel_button, self.find_all_button], wrap=True, spacing=8, run_spacing=6),
-                ft.Row([ft.Text(i18n.t("gig.destination_label"), size=11, weight=ft.FontWeight.BOLD,
+                ft.Row([ft.Text(i18n.t("gig.destination_label"), size=13, weight=ft.FontWeight.BOLD,
                                 color=secondary), self.dest_text], wrap=True),
                 # El texto va aparte de la casilla para que pueda partirse en pantallas estrechas.
                 ft.Row([self.lists_check,
-                        ft.Text(i18n.t("gig.lists_option"), size=12, color=theme["text_primary"], expand=True)],
+                        ft.Text(i18n.t("gig.lists_option"), size=14, color=theme["text_primary"], expand=True)],
                        vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 self.lists_hint,
                 self.status,
                 self.bar,
-                ft.Divider(height=5, color=theme["border_color"]),
                 self.list,
-            ], spacing=10, expand=True), padding=15, expand=True)
+            ], spacing=10, expand=True),
+            padding=ft.padding.only(left=PAGE_PAD, right=PAGE_PAD, top=14, bottom=8), expand=True)
 
     # ---------------- selector y destino
     def refresh_playlists(self):
@@ -335,7 +333,7 @@ class GigSyncTab:
     def _message(self, status, hint=""):
         self.status.value = status
         # Lista nueva, nunca clear() + append(): está en pantalla y esto puede correr en otro hilo.
-        self.list.controls = [ft.Text(hint, size=12, italic=True,
+        self.list.controls = [ft.Text(hint, size=14,
                                       color=self.theme["text_secondary"])] if hint else []
         _upd(self.status, self.list)
 
@@ -359,12 +357,12 @@ class GigSyncTab:
         text, color, detail = view
         theme = self.theme
         lines = [
-            ft.Text(track["title"], size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
-            ft.Text(f"{self.artist_label(track['artist'])} · {track['file']}", size=11,
+            ft.Text(track["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"]),
+            ft.Text(f"{self.artist_label(track['artist'])} · {track['file']}", size=12,
                     color=theme["text_secondary"]),
         ]
         if detail:
-            lines.append(ft.Text(detail, size=11, color=theme["text_primary"]))
+            lines.append(ft.Text(detail, size=12, color=theme["text_primary"]))
         stored = track["stored"]
         if item.status == usb.MISSING and stored and self.find_original:
             lines.append(ft.TextButton(text=i18n.t("relocate.find"), icon=ft.Icons.SEARCH,
@@ -372,8 +370,8 @@ class GigSyncTab:
         return ft.Container(
             content=ft.Row([ft.Column(lines, spacing=2, expand=True), self.pill(theme, text, theme[color])],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            padding=6, bgcolor=theme["card_bg"], border_radius=8,
-            border=ft.border.all(1, theme["border_color"]),
+            padding=ft.padding.symmetric(horizontal=6, vertical=8),
+            border=ft.border.only(bottom=ft.BorderSide(1, theme["border_color"])),
         )
 
     def _show_rows(self, tracks, sources, items, view_of):

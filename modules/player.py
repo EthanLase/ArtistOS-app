@@ -590,25 +590,25 @@ class Player:
 
     def _build_bar(self, theme):
         ui = {}
-        ui["prev"] = ft.IconButton(ft.Icons.SKIP_PREVIOUS, icon_color=theme["text_secondary"], icon_size=22,
+        ui["prev"] = ft.IconButton(ft.Icons.SKIP_PREVIOUS, icon_color=theme["text_secondary"], icon_size=22, height=40,
                                    tooltip="Anterior", on_click=self.prev)
-        ui["play"] = ft.IconButton(ft.Icons.PLAY_ARROW, icon_color=theme["accent"], icon_size=30,
+        ui["play"] = ft.IconButton(ft.Icons.PLAY_ARROW, icon_color=theme["accent"], icon_size=28, height=40,
                                    tooltip="Reproducir / pausar", on_click=self.toggle_pause)
-        ui["next"] = ft.IconButton(ft.Icons.SKIP_NEXT, icon_color=theme["text_secondary"], icon_size=22,
+        ui["next"] = ft.IconButton(ft.Icons.SKIP_NEXT, icon_color=theme["text_secondary"], icon_size=22, height=40,
                                    tooltip="Siguiente", on_click=self.next)
-        ui["stop"] = ft.IconButton(ft.Icons.CLOSE, icon_color=theme["text_secondary"], icon_size=20,
+        ui["stop"] = ft.IconButton(ft.Icons.CLOSE, icon_color=theme["text_secondary"], icon_size=20, height=40,
                                    tooltip="Detener y cerrar", on_click=self.stop)
         # Título, subtítulo y barra de la canción: una copia para ancho (en la fila de arriba) y otra para
         # estrecho (segunda fila, a todo el ancho). Se mantienen sincronizadas en _apply_ui/_apply_position.
         ui["infos"] = []
 
         def info():
-            title = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
+            title = ft.Text("", size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
                             max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
-            sub = ft.Text("", size=11, color=theme["text_secondary"], max_lines=1,
+            sub = ft.Text("", size=12, color=theme["text_secondary"], max_lines=1,
                           overflow=ft.TextOverflow.ELLIPSIS)
-            clock = ft.Text("0:00 / 0:00", size=11, color=theme["text_secondary"])
-            slider = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True,
+            clock = ft.Text("0:00 / 0:00", size=12, color=theme["text_secondary"])
+            slider = ft.Slider(min=0, max=1, value=0, active_color=theme["accent"], expand=True, height=24,
                                on_change_start=self._drag_start, on_change_end=self._drag_end)
             ui["infos"].append((title, sub, slider, clock))
             return ft.Column([title, sub, ft.Row([slider, clock], spacing=6)], spacing=0)
@@ -624,7 +624,7 @@ class Player:
                                  on_click=self.toggle_mute)
             size = {"expand": True} if expand_slider else {"width": 100}
             vol = ft.Slider(min=0, max=100, divisions=20, value=round(self.volume * 100), label="{value}%",
-                            active_color=theme["accent"], on_change=self._vol_change,
+                            active_color=theme["accent"], height=32, on_change=self._vol_change,
                             on_change_end=self._vol_end, **size)
             ui["extras"].append((rep, mute, vol))
             return rep, mute, vol
@@ -650,8 +650,7 @@ class Player:
                 ui["narrow_row"],
             ], spacing=0),
             padding=ft.padding.symmetric(horizontal=10, vertical=4),
-            margin=ft.margin.only(left=10, right=10, bottom=8, top=4),
-            bgcolor=theme["surface_bg"], border_radius=theme.get("radius") or 10, border=ft.border.all(1, theme["border_color"]),
+            bgcolor=theme["surface_bg"], border=ft.border.only(top=ft.BorderSide(1, theme["border_color"])),
             visible=False)
         self.ui = ui
         self._apply_ui(send=False)

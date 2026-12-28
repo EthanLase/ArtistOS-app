@@ -20,18 +20,25 @@ Un único código que corre en **escritorio (Windows)** y empaquetado como **APK
 |---|---|
 | **ControlRoom** | Creación musical con dos pestañas: **Producer** (álbumes → carpetas → temas, ficha del proyecto con estado, fecha objetivo, notas y equipo) y **LyriCraft** (editor de letras, beat, última mezcla del tema, metrónomo con sonido, abrir el DAW y modo «Solo letra» para escribir con el teclado abierto). |
 | **LaSelecta** | Biblioteca de beats, análisis de BPM y tonalidad, descargas de YouTube y SoundCloud, tracklists exportables a M3U8, CSV y Serato (los archivos movidos se buscan por su nombre, todos a la vez o de uno en uno, y se confirman antes de guardar) y copia comprobada a un USB, que en Windows puede dejar allí las listas para Serato y en M3U8. Un enlace de Spotify no se descarga: se buscan versiones en YouTube y eliges tú (ver [Limitaciones](#limitaciones-conocidas)). |
-| **StagePass** | Bolos, caché y gastos. |
-| **Balance** | Finanzas vinculadas a los bolos. |
+| **StagePass** | Bolos próximos y pasados, con caché, gastos y equipo. |
+| **Balance** | Finanzas vinculadas a los bolos: solo suman los confirmados, y lo pendiente va aparte. |
 | **Roster** | CRM de contactos; los contactos se pueden vincular a bolos y a proyectos. |
 
 Un **reproductor global** sigue sonando al cambiar de módulo (volumen, silencio y repetición de cola o de un tema). La app tiene tres modos de tema con colores y tipografía propios (Oscuro, grafito y cian; Clásico, claro con violeta; y Vintage, crema y ciruela), y las pantallas de cada módulo se tiñen con su color ([identidad visual](docs/branding/)).
+
+| PC | Móvil |
+|---|---|
+| ![Inicio en PC, con la barra lateral, los módulos, los proyectos y los próximos bolos](docs/img/inicio-pc.png) | ![Biblioteca de LaSelecta en el móvil, con la barra inferior](docs/img/laselecta-movil.png) |
+
+<sub>Capturas de la versión web de Flet con datos inventados.</sub>
 
 ## Arquitectura
 
 ```mermaid
 flowchart TD
-    main["main.py<br/>enrutador: construye la pila Hub + módulo"] --> hub[Hub]
+    main["main.py<br/>enrutador: un módulo cada vez"] --> hub["Inicio (hub)"]
     main --> modules["Módulos<br/>ControlRoom · LaSelecta · StagePass · Balance · Roster"]
+    main --> shell["shell<br/>barra lateral (PC) o inferior (móvil)"]
     main --> player["Player global<br/>un ft.Audio por reproducción"]
     modules --> ui["ui_helpers · theme_manager"]
     modules --> store["data_store<br/>única capa de datos"]

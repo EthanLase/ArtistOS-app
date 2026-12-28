@@ -12,7 +12,7 @@ from modules import data_store as ds
 from modules import library_ops as lo
 from modules import applog
 from modules.player import get_player
-from modules.ui_helpers import snack, btn, field, form_dialog, confirm_dialog
+from modules.ui_helpers import btn, confirm_dialog, field, fmt_date, form_dialog, snack
 
 _log = applog.get_logger("producer")
 
@@ -137,14 +137,13 @@ def parse_destination(key):
 
 
 def project_summary(proj):
-    """Línea corta para el árbol: «Estado · AAAA-MM-DD»."""
-    return " · ".join(x for x in (proj.get("status") or "", proj.get("target_date") or "") if x)
+    """Línea corta para el árbol: «Estado · 1 mar 2027»."""
+    return " · ".join(x for x in (proj.get("status") or "", fmt_date(proj.get("target_date"))) if x)
 
 
 def build_producer_tab(page: ft.Page, theme, state):
     """Devuelve el contenido de la pestaña. `state` es el ControlRoomState compartido."""
     data = state.data
-    vintage = theme["light"]
     ready = {"v": False}
     current = state.current
     player = get_player(page)
@@ -159,7 +158,7 @@ def build_producer_tab(page: ft.Page, theme, state):
     def flush_pending():
         state.flush_pending()
 
-    tree_view = ft.ListView(expand=True, spacing=4, padding=4)
+    tree_view = ft.ListView(expand=True, spacing=8, padding=0)
 
     def select_track(pi, si, ti):
         state.select(pi, si, ti)
@@ -167,7 +166,8 @@ def build_producer_tab(page: ft.Page, theme, state):
 
     def render_tree():
         tree_view.controls.clear()
-        sel_bg = "#e5d5b5" if vintage else ft.Colors.with_opacity(0.15, theme["dark_accent"])
+        sel_bg = ft.Colors.with_opacity(0.15, theme["accent"])
+        flat = ft.RoundedRectangleBorder(radius=0)      # sin las líneas negras de Flet al desplegar
 
         def row_menu(target):
             """Menú «⋮» de la fila: actúa sobre ese elemento, sin tener que seleccionarlo antes."""
@@ -198,39 +198,39 @@ def build_producer_tab(page: ft.Page, theme, state):
             sel = (pi == current["proj_idx"] and si == current["sub_idx"] and ti == current["trk_idx"])
             return ft.Container(
                 content=ft.ListTile(
-                    dense=True,
-                    leading=ft.Icon(icon, size=16, color=theme["accent"] if sel else theme["text_secondary"]),
+                    dense=True, selected_tile_color=sel_bg,
+                    leading=ft.Icon(icon, size=18, color=theme["accent"] if sel else theme["text_secondary"]),
                     title=ft.Text(trk.get("title", "Tema"), size=size, color=theme["text_primary"],
                                   weight=ft.FontWeight.BOLD if sel else ft.FontWeight.NORMAL),
                     selected=sel,
                     trailing=row_menu(("trk", pi, si, ti)),
                     on_click=lambda e: select_track(pi, si, ti),
                 ),
-                bgcolor=sel_bg if sel else None,
                 border_radius=4,
             )
 
         if not data["projects"]:
-            tree_view.controls.append(ft.Text("Crea un álbum con «+ Álbum»", size=12, italic=True,
-                                              color=theme["text_secondary"]))
+            tree_view.controls.append(ft.Text("Crea un álbum con «+ Álbum»", size=14, color=theme["text_secondary"]))
 
         for p_i, proj in enumerate(data["projects"]):
-            tiles = [track_tile(t, p_i, None, t_i, ft.Icons.MUSIC_NOTE, 13) for t_i, t in enumerate(proj["tracks"])]
+            tiles = [track_tile(t, p_i, None, t_i, ft.Icons.MUSIC_NOTE, 14) for t_i, t in enumerate(proj["tracks"])]
             for s_i, sub in enumerate(proj["subfolders"]):
-                sub_tiles = [track_tile(t, p_i, s_i, st_i, ft.Icons.AUDIOTRACK, 12)
+                sub_tiles = [track_tile(t, p_i, s_i, st_i, ft.Icons.AUDIOTRACK, 14)
                              for st_i, t in enumerate(sub["tracks"])]
                 tiles.append(ft.ExpansionTile(
                     leading=ft.Icon(ft.Icons.FOLDER, size=18, color=theme["accent"]),
-                    title=titled(sub.get("name", "Carpeta"), 13, ("sub", p_i, s_i)),
-                    controls=sub_tiles, initially_expanded=True,
+                    title=titled(sub.get("name", "Carpeta"), 14, ("sub", p_i, s_i)),
+                    controls=sub_tiles, initially_expanded=True, shape=flat, collapsed_shape=flat,
+                    controls_padding=ft.padding.only(left=16),
                     icon_color=theme["accent"], collapsed_icon_color=theme["text_secondary"],
                 ))
             summary = project_summary(proj)
             tree_view.controls.append(ft.ExpansionTile(
                 leading=ft.Icon(ft.Icons.ALBUM, color=theme["accent"]),
-                title=titled(proj.get("name", "Álbum"), 14, ("proj", p_i)),
-                subtitle=ft.Text(summary, size=11, color=theme["text_secondary"]) if summary else None,
-                controls=tiles, initially_expanded=(p_i == current["proj_idx"]),
+                title=titled(proj.get("name", "Álbum"), 16, ("proj", p_i)),
+                subtitle=ft.Text(summary, size=13, color=theme["text_secondary"]) if summary else None,
+                controls=tiles, initially_expanded=(p_i == current["proj_idx"]), shape=flat, collapsed_shape=flat,
+                controls_padding=ft.padding.only(left=12), bgcolor=theme["card_bg"], collapsed_bgcolor=theme["card_bg"],
                 icon_color=theme["accent"], collapsed_icon_color=theme["text_secondary"],
             ))
         if ready["v"]:
@@ -721,10 +721,11 @@ def build_producer_tab(page: ft.Page, theme, state):
                      add_dd, role_in, add_btn, hint], "Guardar", ok, width=440)
 
     small = dict(height=36)
+    # Un solo botón principal: lo que más se crea es un tema
     hier_buttons = ft.Row([
-        btn(theme, "+ Álbum", ft.Icons.CREATE_NEW_FOLDER, add_album, **small),
-        btn(theme, "+ Carpeta", ft.Icons.FOLDER, add_folder, **small),
-        btn(theme, "+ Tema", ft.Icons.NOTE_ADD, add_track, **small),
+        btn(theme, "+ Tema", None, add_track, **small),
+        btn(theme, "+ Álbum", None, add_album, bgcolor=theme["neutral_btn"], **small),
+        btn(theme, "+ Carpeta", None, add_folder, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Ficha", ft.Icons.INFO_OUTLINE, open_project_card, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Equipo", ft.Icons.GROUPS, open_team_dialog, bgcolor=theme["neutral_btn"], **small),
         btn(theme, "Renombrar", ft.Icons.EDIT, rename_item, bgcolor=theme["neutral_btn"], **small),
@@ -732,10 +733,9 @@ def build_producer_tab(page: ft.Page, theme, state):
     ], wrap=True, spacing=6, run_spacing=6)
 
     panel = ft.Container(
-        content=ft.Column([hier_buttons, ft.Divider(height=8, color=theme["border_color"]), tree_view],
+        content=ft.Column([hier_buttons, ft.Container(height=2), tree_view],
                           expand=True),
-        expand=True, bgcolor=theme["surface_bg"], padding=10, border_radius=8,
-        border=ft.border.all(1.5, theme["border_color"]),
+        expand=True,
     )
 
     render_tree()

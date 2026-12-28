@@ -19,14 +19,14 @@ Todas las tipografías están en Google Fonts con licencia SIL Open Font License
 
 Los valores exactos están en `modules/theme_manager.py`.
 
-- **Esquinas:** 4 px en los tres modos (botones, campos, Hub, Ajustes y reproductor), a petición del usuario. No se han aplicado las esquinas redondas de Cursor, ni las medias y el contorno de 2 px de Cinta. El interior de los demás módulos conserva muchas de sus esquinas anteriores.
-- **Clásico:** fondo `#FFFFFF` y superficies `#F6F6F9`, en lugar del papel `#FAFAFB`; botones en `#7B5CFF`. No se usa el violeta de texto `#5B3BE8`.
-- **Oscuro:** los botones usan un cian más profundo, `#0E8A90`. No se usa IBM Plex Mono.
+- **Esquinas:** 4 px en los tres modos (botones, campos, Hub, Ajustes y reproductor), a petición del usuario. No se han aplicado las esquinas redondas de Cursor, ni las medias y el contorno de 2 px de Cinta. Desde el rediseño del 2026-12-28 (ADR 0029), también en el interior de los módulos.
+- **Clásico:** fondo `#FFFFFF` y superficies `#F6F6F9`, en lugar del papel `#FAFAFB`; botones en `#6D4AFF` (con `#7B5CFF` el texto blanco se quedaba en un contraste de 4,36). No se usa el violeta de texto `#5B3BE8`.
+- **Oscuro:** desde el 2026-12-28 los botones usan el color vivo del módulo con texto oscuro. No se usa IBM Plex Mono.
 - **Tipografías:** empaquetadas en `assets/fonts/` (unos 2,1 MB), con sus licencias en `assets/fonts/licenses/`. Sin verificar en el `.exe` ni en el APK.
 
 ## Colores de módulo
 
-Cada módulo conserva su familia de color; los tonos exactos salen de `modules/theme_manager.py` (el de LyriCraft se oscureció para distinguirlo de LaSelecta). Dentro de cada módulo, las superficies se tiñen un poco con su color. El color de marca se reserva para lo global (logo, Hub, barra del reproductor) y se eligió para no coincidir con ningún módulo:
+Cada módulo conserva su familia de color; los tonos exactos salen de `modules/theme_manager.py` (el de LyriCraft se oscureció para distinguirlo de LaSelecta). Dentro de cada módulo, las superficies se tiñen un poco con su color. El color de marca se reserva para lo global (logo, Inicio, barra del reproductor) y se eligió para no coincidir con ningún módulo:
 
 | Módulo | Familia |
 |---|---|

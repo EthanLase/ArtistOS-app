@@ -21,7 +21,7 @@ from modules import sync_net
 from modules import sync_session as ss
 from modules.sync_net import SyncError
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn, build_appbar, field, is_desktop, register_cleanup
+from modules.ui_helpers import PAGE_PAD, btn, build_appbar, field, is_desktop, panel, register_cleanup
 
 _log = applog.get_logger("sync_ui")
 
@@ -201,20 +201,19 @@ def build_sync_view(page: ft.Page):
         controls = [
             text("Pon los dos dispositivos en la misma wifi. Uno espera y enseña un código; el otro lo busca, "
                  "lo escribe y se juntan los datos de los dos."),
-            ft.Container(
-                content=ft.Column([
+            ft.ResponsiveRow([
+                panel(theme, ft.Column([
                     heading("Este dispositivo espera"),
                     text("Enseña un código de 6 cifras y se queda esperando al otro."),
                     btn(theme, "Esperar al otro dispositivo", ft.Icons.WIFI_TETHERING, lambda e: start_host()),
-                ], spacing=8), padding=14, bgcolor=theme["surface_bg"], border_radius=8,
-                border=ft.border.all(1, theme["border_color"])),
-            ft.Container(
-                content=ft.Column([
+                ], spacing=10), col={"xs": 12, "md": 6}),
+                panel(theme, ft.Column([
                     heading("Este dispositivo busca"),
                     text("Encuentra al que está esperando y se empareja con su código."),
-                    btn(theme, "Buscar el otro dispositivo", ft.Icons.SEARCH, lambda e: search()),
-                ], spacing=8), padding=14, bgcolor=theme["surface_bg"], border_radius=8,
-                border=ft.border.all(1, theme["border_color"])),
+                    btn(theme, "Buscar el otro dispositivo", ft.Icons.SEARCH, lambda e: search(),
+                        bgcolor=theme["neutral_btn"]),
+                ], spacing=10), col={"xs": 12, "md": 6}),
+            ], spacing=12, run_spacing=12),
             text("Los datos viajan sin cifrar por tu wifi: úsalo en casa, no en redes públicas. Antes de aplicar "
                  "cambios se guarda una copia de seguridad.", 12),
         ]
@@ -374,7 +373,7 @@ def build_sync_view(page: ft.Page):
             lines.append(text(newer[c.newer], 12))
         lines.append(group)
         return ft.Container(content=ft.Column(lines, spacing=4), padding=12, bgcolor=theme["surface_bg"],
-                            border_radius=8, border=ft.border.all(1, theme["danger"]))
+                            border_radius=4, border=ft.border.all(1, theme["danger"]))
 
     def show_preview():
         session = st["session"]
@@ -473,11 +472,11 @@ def build_sync_view(page: ft.Page):
             if st["alive"]:
                 show([heading("No se pudieron copiar los audios"), text(explain(ex, st["session"].address), 13,
                                                                        theme["danger"]),
-                      btn(theme, "Volver al Hub", ft.Icons.HOME, lambda e: page.go("/"))])
+                      btn(theme, "Volver al inicio", ft.Icons.HOME, lambda e: page.go("/"))])
             return
         if st["alive"]:
             show([heading("Audios")] + [text(t, 13, tone(k)) for t, k in files_result_lines(result)]
-                 + [btn(theme, "Volver al Hub", ft.Icons.HOME, lambda e: page.go("/"))])
+                 + [btn(theme, "Volver al inicio", ft.Icons.HOME, lambda e: page.go("/"))])
 
     def show_done(outcome, plan=None):
         controls = [heading("Sincronizado"),
@@ -498,7 +497,7 @@ def build_sync_view(page: ft.Page):
                 controls += [text(t, 13, tone(k)) for t, k in lines]
             if plan.pending:
                 controls.append(btn(theme, "Copiar audios", ft.Icons.AUDIOTRACK, lambda e: start_copy(plan)))
-        controls.append(btn(theme, "Volver al Hub", ft.Icons.HOME, lambda e: page.go("/")))
+        controls.append(btn(theme, "Volver al inicio", ft.Icons.HOME, lambda e: page.go("/")))
         show(controls)
 
     menu()
@@ -507,7 +506,9 @@ def build_sync_view(page: ft.Page):
         route="/sync",
         bgcolor=theme["bg_main"],
         padding=0,
-        appbar=build_appbar(page, theme, "Sincronizar con otro dispositivo", show_settings=False),
-        controls=[ft.Container(content=ft.Column([body], scroll=ft.ScrollMode.AUTO, expand=True), padding=20,
+        appbar=build_appbar(page, theme, "Sincronizar", show_settings=False,
+                            subtitle="Junta los datos del PC y del móvil por la wifi"),
+        controls=[ft.Container(content=ft.Column([body], scroll=ft.ScrollMode.AUTO, expand=True),
+                               padding=ft.padding.symmetric(horizontal=PAGE_PAD, vertical=12),
                                expand=True)],
     )

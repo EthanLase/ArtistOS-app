@@ -497,6 +497,51 @@ def finance_totals(fin):
     return income, total, income - total
 
 
+CONFIRMED, PENDING, CANCELLED = EVENT_STATUSES = ("Confirmado", "Pendiente", "Cancelado")
+
+
+def finance_status(fin):
+    """El estado del bolo de un expediente. Uno sin bolo (o sin estado) cuenta como confirmado, como hasta ahora."""
+    evt = next((e for e in get_data()["events"] if e.get("id") == fin.get("event_id")), None)
+    return (evt or {}).get("status") or CONFIRMED
+
+
+def balance_totals():
+    """Cuentas de todos los bolos, separadas por estado (ADR 0030).
+
+    Los ingresos, los gastos y el neto son solo de los confirmados; el caché de los pendientes va aparte y los
+    cancelados no suman. Antes se sumaba todo y el beneficio salía inflado.
+    """
+    out = {"income": 0.0, "expenses": 0.0, "confirmed": 0, "pending_income": 0.0, "pending": 0}
+    for fin in get_data()["finances"]:
+        income, spent, _net = finance_totals(fin)
+        status = finance_status(fin)
+        if status == CONFIRMED:
+            out["income"] += income
+            out["expenses"] += spent
+            out["confirmed"] += 1
+        elif status == PENDING:
+            out["pending_income"] += income
+            out["pending"] += 1
+    out["net"] = out["income"] - out["expenses"]
+    return out
+
+
+def split_events(events, today=None):
+    """(próximos, pasados) por fecha «AAAA-MM-DD»: los próximos del más cercano al más lejano, los pasados al revés.
+    Un bolo de hoy, o sin una fecha válida, es próximo: así no desaparece de la vista."""
+    today = today or datetime.date.today()
+
+    def is_past(evt):
+        try:
+            return datetime.date.fromisoformat(str(evt.get("date") or "")) < today
+        except ValueError:
+            return False
+
+    ordered = sorted(events, key=lambda e: str(e.get("date") or ""))
+    return [e for e in ordered if not is_past(e)], [e for e in reversed(ordered) if is_past(e)]
+
+
 # ----------------------------------------------------------------- proyectos
 def count_tracks(proj):
     n = len(proj.get("tracks", []))
