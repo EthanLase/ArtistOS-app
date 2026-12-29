@@ -106,7 +106,7 @@ Todo cambio entra por **rama y pull request**; `main` no recibe commits directos
 | **Release** ([release.yml](.github/workflows/release.yml)) | Al subir un tag `vX.Y.Z`: comprueba que coincide con `pyproject.toml` y que está en `main`, publica la Release con las notas y construye el instalador `ArtistOS-vX.Y.Z-windows-setup.exe` (Inno Setup) y `ArtistOS-vX.Y.Z.apk` con `flet build`. También se puede lanzar a mano para obtener el APK y la app de Windows de prueba sin publicar nada: los sube a una Release en borrador, que se borra después de probar. No usa artefactos de Actions, que tienen cuota de almacenamiento. |
 | **Datos privados** | `artist_os_data.json` y `logs/` están fuera de git y de los paquetes (`artist_os_data.example.json` es la plantilla con datos ficticios). |
 
-El APK va firmado con la clave de depuración: se instala, pero no es publicable en Google Play.
+El APK va firmado con una clave fija guardada en los secretos del repositorio, y el workflow comprueba la firma antes de publicarlo ([ADR 0028](docs/adr/0028-clave-fija-para-firmar-el-apk.md)). El instalador de Windows no está firmado.
 
 ## Limitaciones conocidas
 

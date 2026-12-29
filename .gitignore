@@ -25,3 +25,8 @@ venv/
 
 # Instalador de Windows (packaging/windows/artistos.iss)
 dist/
+
+# Claves de firma (ADR 0028): viven fuera del repositorio y en los secretos de GitHub
+*.p12
+*.jks
+*.keystore

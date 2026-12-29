@@ -101,6 +101,7 @@ Las decisiones de diseño se recogen en [docs/adr/](docs/adr/), una por archivo.
 - [0022](docs/adr/0022-listas-de-gig-sync.md) — Gig Sync deja las listas para Serato y M3U8 sin pisar lo que no escribió.
 - [0023](docs/adr/0023-instalador-de-windows-con-inno-setup.md) — la app de Windows se reparte con un instalador de Inno Setup (por usuario, sin administrador) además del `.zip` (el `.zip` lo retira el 0025).
 - [0027](docs/adr/0027-sonido-del-metronomo-fuera-del-reproductor.md) — el metrónomo suena con un WAV en bucle, por `winsound` en Windows y por la extensión en Android, sin tocar el `ft.Audio` del reproductor.
+- [0028](docs/adr/0028-clave-fija-para-firmar-el-apk.md) — el APK se firma con una clave fija del usuario, guardada en los secretos de GitHub; las versiones hasta la 0.11.0 hay que desinstalarlas una vez.
 - [0026](docs/adr/0026-la-ultima-mezcla-de-cada-tema.md) — cada tema guarda solo su última mezcla (`mix_path`), copiada sin pisar nada; viaja con los beats.
 - [0025](docs/adr/0025-dejar-de-publicar-el-zip-de-windows.md) — se deja de publicar el `.zip` de Windows: solo el instalador.
 - [0024](docs/adr/0024-reproductor-nativo-en-android.md) — en Android, el reproductor usa una extensión propia (`flutter_ext/artistos_audio`, just_audio + just_audio_background) con la cola en el lado nativo y notificación, y el APK se construye con la plantilla de arranque de Flet 0.25.0 parcheada. Spike probado por el usuario en su móvil el 2026-12-15; integración en las tareas 3a a 3c de `docs/modulos/movil-backlog.md`.
