@@ -40,9 +40,10 @@ class NativeAudio(ft.Control):
             _log.warning("Falló la llamada %s al audio nativo", method, exc_info=True)
 
     def set_queue(self, tracks, index=0, autoplay=True):
-        """tracks: [{"path", "title", "artist", "album"}]."""
+        """tracks: [{"path", "title", "artist", "album", "art"}]. `art` es la ruta de la carátula (puede no existir
+        todavía: la notificación la busca al empezar el tema)."""
         items = [{"path": t["path"], "title": t.get("title") or "", "artist": t.get("artist") or None,
-                  "album": t.get("album") or None} for t in tracks]
+                  "album": t.get("album") or None, "art": t.get("art") or None} for t in tracks]
         self._call("set_queue", items=json.dumps(items), index=index, autoplay="true" if autoplay else "false")
 
     def play(self):

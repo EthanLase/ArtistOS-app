@@ -9,6 +9,8 @@ artist_os_catalog.db*
 catalog_backups/
 # Registro de errores de la app (puede contener rutas del disco del usuario)
 logs/
+# Carátulas copiadas de los audios para la notificación (cover_art.py)
+cache/
 # Binarios locales (modo portable): ffmpeg se coloca junto al proyecto o en ./bin
 ffmpeg.exe
 ffprobe.exe

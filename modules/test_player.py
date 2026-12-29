@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -15,6 +16,7 @@ os.environ["FLET_APP_STORAGE_DATA"] = os.path.join(TMP, "store")  # JSON real, e
 
 import fake_flet  # noqa: E402
 ft = fake_flet.install()
+from modules import cover_art  # noqa: E402
 from modules import data_store as ds  # noqa: E402
 ds.BUNDLED_FILE = ds.DATA_FILE  # sin siembra: las pruebas no leen el artist_os_data.json real
 from modules import player as player_mod  # noqa: E402
@@ -565,6 +567,29 @@ class NativeAudioTests(unittest.TestCase):
         self.assertIs(self.pl.ctl, self.na)
         self.assertEqual(self.pl.current_path, self.q[1]["path"])
         self.assertEqual(self.na.last("set_loop"), ("set_loop", "off"))
+
+    def test_the_queue_carries_cover_paths_and_extracts_from_the_start(self):
+        """Tarea 3c: cada tema lleva la ruta de su carátula en la caché; se extrae desde el que empieza."""
+        seen, jobs = [], []
+        with mock.patch.object(cover_art, "extract", lambda path, folder: seen.append(path)), \
+                mock.patch.object(player_mod, "_spawn", jobs.append):
+            self.pl.play(self.q[2], self.q, "Lib", 2)
+            _, tracks, _ = self.na.last("set_queue")
+            self.assertEqual(seen, [self.q[2]["path"]])              # el primero, antes de mandar la cola
+            jobs[0]()
+        self.assertEqual(seen, [self.q[i]["path"] for i in (2, 3, 0, 1)])
+        folder = self.pl.covers_dir()
+        self.assertEqual([t["art"] for t in tracks], [cover_art.cache_path(t["path"], folder) for t in self.q])
+
+    def test_a_new_queue_stops_the_previous_cover_extraction(self):
+        seen, jobs = [], []
+        with mock.patch.object(cover_art, "extract", lambda path, folder: seen.append(path)), \
+                mock.patch.object(player_mod, "_spawn", jobs.append):
+            self.pl.play(self.q[0], self.q, "Lib", 0)
+            self.pl.play(self.q[3], self.q, "Lib", 3)
+            seen.clear()
+            jobs[0]()                                                # la de la primera cola ya no hace nada
+            self.assertEqual(seen, [])
 
     def test_missing_files_are_not_sent_and_indexes_map_back(self):
         os.remove(self.q[1]["path"])

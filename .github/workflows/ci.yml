@@ -96,6 +96,8 @@ jobs:
         run: python -m unittest -v modules.test_player
       - name: Pruebas del audio nativo de Android
         run: python -m unittest -v modules.test_native_audio
+      - name: Pruebas de las carátulas (cover_art)
+        run: python -m unittest -v modules.test_cover_art
       - name: Pruebas del análisis de LaSelecta
         run: python -m unittest -v modules.test_laselecta_analysis
       - name: Pruebas de la capa de datos

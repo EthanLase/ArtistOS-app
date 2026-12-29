@@ -97,7 +97,11 @@ class _NativeAudioControlState extends State<NativeAudioControl> {
                       id: it["path"] as String,
                       title: (it["title"] as String?) ?? "",
                       artist: it["artist"] as String?,
-                      album: it["album"] as String?))
+                      album: it["album"] as String?,
+                      // Carátula extraída por Python (cover_art.py); si aún no existe, sale sin imagen
+                      artUri: it["art"] == null
+                          ? null
+                          : Uri.file(it["art"] as String)))
           ];
           await player.setAudioSource(
               ConcatenatingAudioSource(children: sources),

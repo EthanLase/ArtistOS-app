@@ -71,6 +71,14 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 
 - **Qué:** lo que salga al usar 3b (carátula si el archivo la trae, texto del artista, qué pasa al cerrar la app).
 - **Hecho cuando:** lo decide el usuario al probar 3b.
+- **Carátula hecha el 2026-12-27 (falta que la pruebe el usuario):** el usuario dijo «sigue» sin detallar, y se
+  empezó por la carátula. `modules/cover_art.py` copia la imagen que trae el audio (ID3, MP4, FLAC u Ogg; prefiere la
+  portada) a `cache/covers` de la app, con un nombre sacado de la ruta, el tamaño y la fecha del audio. **No toca el
+  audio.** El reproductor manda la cola con esas rutas (`art` → `artUri` de `MediaItem`); la del primer tema se
+  extrae antes y las demás en un hilo, que se para si llega otra cola. La notificación carga la imagen al empezar
+  cada tema: si aún no está o el tema no tiene carátula, sale sin imagen. La caché guarda las 300 últimas.
+  El artista ya salía si el tema lo tiene. Queda sin decidir qué pasa al cerrar la app.
+  **Sin comprobar:** en el APK real; solo `dart analyze` y pruebas con archivos fabricados (MP3 y FLAC).
 
 ## 4. `feat: pantalla de carga en el primer arranque`
 

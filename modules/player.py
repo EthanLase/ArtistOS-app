@@ -17,9 +17,15 @@ import time
 import flet as ft
 from modules import data_store as ds
 from modules import applog
+from modules import cover_art
 from modules import native_audio
 
 _log = applog.get_logger("player")
+
+
+def _spawn(fn):
+    """Un hilo en segundo plano (las pruebas lo sustituyen por una llamada directa)."""
+    threading.Thread(target=fn, daemon=True).start()
 
 REPEAT_MODES = ("off", "queue", "one")
 NARROW_PX = 600  # por debajo de este ancho el volumen/repetición pasan a una segunda fila
@@ -105,6 +111,7 @@ class Player:
         # mandó (los que no existen no se mandan). En el resto, el único ft.Audio de siempre.
         self.native = native_audio.get(page)
         self._native_map = []
+        self._covers_gen = 0            # cada cola nueva deja atrás la extracción de carátulas de la anterior
         if self.native is not None:
             self.native.on_event = self._on_native_event
 
@@ -244,7 +251,8 @@ class Player:
         self.playing, self.duration_ms, self.position_ms = True, 0, 0
         self.native.set_loop(self.repeat)
         self.native.set_volume(self.volume)
-        self.native.set_queue([self.queue[i] for i in self._native_map], start)
+        tracks = [self.queue[i] for i in self._native_map]
+        self.native.set_queue(self._with_covers(tracks, start), start)
         self._apply_ui()
         self._notify()
         try:
@@ -252,6 +260,29 @@ class Player:
         except Exception:
             _log.debug("No se pudo refrescar la página al empezar a reproducir", exc_info=True)
         return True
+
+    def covers_dir(self):
+        return os.path.join(ds.BASE_DIR, "cache", "covers")
+
+    def _with_covers(self, tracks, start):
+        """La cola con la ruta de la carátula de cada tema (tarea 3c). La del primero se extrae ya; las demás, en un
+        hilo, desde ese tema hacia delante: la notificación carga la imagen al empezar cada tema."""
+        folder = self.covers_dir()
+        paths = [cover_art.cache_path(t["path"], folder) for t in tracks]
+        cover_art.extract(tracks[start]["path"], folder)
+        self._covers_gen += 1
+        gen = self._covers_gen
+        order = list(range(start + 1, len(tracks))) + list(range(start))
+
+        def work():
+            for i in order:
+                if gen != self._covers_gen:
+                    return                  # otra cola: lo que falte lo hará la siguiente extracción
+                cover_art.extract(tracks[i]["path"], folder)
+            cover_art.prune(folder)
+
+        _spawn(work)
+        return [dict(t, art=p) if p else t for t, p in zip(tracks, paths)]
 
     def _start(self, track):
         path = track.get("path")
