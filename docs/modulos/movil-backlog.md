@@ -125,3 +125,14 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
   que vale para los dos lados: el que copia y el que espera recibiendo. **Límite:** si el usuario apaga la pantalla con
   el botón, la red se puede cortar igual; para eso haría falta el WakeLock y WifiLock nativos de la propuesta.
   **Sin constancia** de que se probara apagando la pantalla con el botón.
+
+## 6. `feat(laselecta): los beats sincronizados se ven en la Biblioteca del móvil`
+
+- **Qué:** el usuario preguntó dónde quedan los beats al sincronizar y quiere encontrarlos desde la Biblioteca
+  (2026-12-27). En Android, «Copiar beats» los deja en `ds.MUSIC_DIR` (`<almacenamiento de la app>/Proyectos/<álbum>/
+  <tema>/`), una carpeta privada que no se ve desde el explorador de archivos y que la Biblioteca no escaneaba.
+- **Hecho el 2026-12-27 (falta que lo pruebe el usuario):** `laselecta.add_synced_beats_folder(cfg)` añade
+  `ds.MUSIC_DIR` como carpeta de la Biblioteca la primera vez que se abre LaSelecta en Android, y lo apunta en la clave
+  local `laselecta.synced_beats_folder`: si el usuario la quita, no vuelve. En el PC no cambia nada.
+  **Límite:** el escaneo de Android sigue pidiendo el permiso de audio aunque esta carpeta sea de la app.
+- **Hecho cuando:** el usuario ve en la Biblioteca del móvil los beats que acaba de sincronizar.

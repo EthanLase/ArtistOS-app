@@ -215,6 +215,31 @@ def prepare_catalog(cfg):
         return None
 
 
+def add_synced_beats_folder(cfg):
+    """En el móvil, la carpeta donde «Sincronizar» deja los beats (`ds.MUSIC_DIR`, privada de la app) entra en la
+    Biblioteca una sola vez, para que se encuentren desde allí. Si luego se quita, no se vuelve a añadir.
+
+    Devuelve True si la añadió. No escanea.
+    """
+    if cfg.get("synced_beats_folder"):
+        return False
+    added = False
+    try:
+        if ds.ensure_folder(ds.MUSIC_DIR):
+            catalog.add_folder(ds.MUSIC_DIR)
+            added = True
+    except catalog.FolderError as ex:
+        if ex.reason == "read_only":
+            return False                  # se intentará la próxima vez
+        _log.info("No se añadió la carpeta de los beats sincronizados: %s", ex.reason)
+    except Exception:
+        _log.warning("No se pudo añadir la carpeta de los beats sincronizados", exc_info=True)
+        return False
+    cfg["synced_beats_folder"] = True
+    ds.save_data()
+    return added
+
+
 def in_catalog(folder):
     """True si `folder` es una carpeta del catálogo o está dentro de una."""
     if not folder:
@@ -282,6 +307,8 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     cfg = get_cfg(desktop)
     inject_tool_paths()
     prepare_catalog(cfg)
+    if not desktop and media_access.is_android(page):
+        add_synced_beats_folder(cfg)
     # Las tracklists viven en el catálogo; la pantalla trabaja con el formato de siempre y las guarda enteras.
     try:
         lists = tl.catalog_load()
