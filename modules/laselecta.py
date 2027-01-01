@@ -534,9 +534,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             paths = []
         lib_folder_text.value = (i18n.t("library.folders", folders=" · ".join(paths)) if paths
                                  else i18n.t("library.no_folders"))
-        lib_folder_text.visible = not paths          # con carpetas, están en «Más › Carpetas»
-        if not paths:
-            lib_view.show_actions()
+        lib_folder_text.visible = not paths          # con carpetas, están en el botón «Carpetas»
         _upd(lib_folder_text)
 
     def load_library():
@@ -1286,12 +1284,15 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ============================================================ MONTAJE DE VISTAS
     tab_pad = ft.padding.only(left=PAGE_PAD, right=PAGE_PAD, top=14, bottom=8)
+    # Las carpetas van siempre a la vista: dentro de «Más» el usuario no las encontraba. El recuento comparte su fila.
+    folders_row = ft.Row([
+        btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library, visible=can_pick),
+        btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
+            bgcolor=theme["neutral_btn"], tooltip=i18n.t("library.folders_tooltip")),
+        count_text,
+    ], spacing=8, run_spacing=6, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
     lib_view.set_actions(
-            ft.Row([btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library,
-                        visible=can_pick),
-                    btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
-                        bgcolor=theme["neutral_btn"]),
-                    btn(theme, i18n.t("library.labels_button"), ft.Icons.LABEL_OUTLINE, labels.manage,
+            ft.Row([btn(theme, i18n.t("library.labels_button"), ft.Icons.LABEL_OUTLINE, labels.manage,
                         bgcolor=theme["neutral_btn"]),
                     btn(theme, i18n.t("samples.manage_button"), ft.Icons.LIBRARY_MUSIC, samples.manage,
                         bgcolor=theme["neutral_btn"]),
@@ -1306,7 +1307,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                    spacing=8, run_spacing=6, wrap=True))
     library_tab = ft.Container(
         content=ft.Column([
-            lib_view.top, lib_folder_text, count_text,
+            lib_view.top, folders_row, lib_folder_text,
             analysis_text, analysis_bar, access_text, scan_text, scan_bar,
             ft.Row([cancel_scan_btn, cancel_analysis_btn], spacing=8, wrap=True),   # solo mientras hay algo en marcha
             lib_view.selection_bar, lib_view.header,

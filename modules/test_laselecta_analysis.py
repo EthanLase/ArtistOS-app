@@ -178,7 +178,7 @@ class AnalysisTests(LaSelectaCase):
         tabs = view.controls[0].content
         lib_col = tabs.tabs[la.TAB_LIBRARY].content.content          # Column de la pestaña Biblioteca
         self.col = lib_col.controls
-        self.count_text, self.analysis_text, self.analysis_bar = self.col[2], self.col[3], self.col[4]
+        self.count_text, self.analysis_text, self.analysis_bar = self.col[1].controls[-1], self.col[3], self.col[4]
         BUTTONS["Refrescar"].on_click(None)
         self.assertTrue(wait(lambda: self.count_text.value == f"{len(self.names)} / {len(self.names)} pistas"))
         return view
@@ -211,6 +211,20 @@ class AnalysisTests(LaSelectaCase):
         self.assertTrue(actions.visible)
         fold.on_click(None)
         self.assertFalse(actions.visible)
+
+    def test_the_folder_buttons_are_in_sight_without_opening_more(self):
+        """Añadir y quitar carpetas no pasa por «Más», ni en PC ni en el móvil (el usuario no lo encontraba)."""
+        self.build()
+        row, more = self.col[1], self.col[0].controls[1]
+        for width in (1280, 390):
+            self.page.width = width
+            self.page.on_resized(None)
+            self.assertFalse(more.visible)
+            self.assertIsNot(row.visible, False)
+            self.assertEqual(row.controls, [BUTTONS["Añadir carpeta"], BUTTONS["Carpetas"], self.count_text])
+            self.assertTrue(row.wrap)                        # en el móvil, lo que no cabe salta de línea
+        for name in ("Añadir carpeta", "Carpetas"):
+            self.assertNotIn(BUTTONS[name], more.content.controls)
 
     def test_full_analysis_caches_and_reuses(self):
         self.build()
@@ -469,7 +483,7 @@ class DownloadWiringTests(LaSelectaCase):
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         tabs = view.controls[0].content.tabs
         downloads_col = tabs[la.TAB_DOWNLOADS].content.content.controls
-        count_text = tabs[la.TAB_LIBRARY].content.content.controls[2]
+        count_text = tabs[la.TAB_LIBRARY].content.content.controls[1].controls[-1]
         # La biblioteca se escanea al abrir: se espera a ese primer escaneo antes de descargar.
         self.assertTrue(wait(lambda: count_text.value == "0 / 0 pistas"), count_text.value)
         downloads_col[0].content.value = "https://www.youtube.com/watch?v=inventado"
@@ -530,7 +544,7 @@ class DownloadWiringTests(LaSelectaCase):
             jobs.pop()()
             column = second.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls
             self.assertTrue(any("completada" in c.value for c in column[-1].content.controls))
-            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[2]
+            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[1].controls[-1]
             self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
 
 
@@ -555,7 +569,7 @@ class TabOrderTests(LaSelectaCase):
 
     def build(self):
         self.tabs = la.build_laselecta_view(Page(), fake_flet.Ctl()).controls[0].content
-        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[2]
+        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[1].controls[-1]
 
     def test_the_order(self):
         self.build()
@@ -631,14 +645,14 @@ class UnknownMetaTests(LaSelectaCase):
         abre como al volver de Ajustes a Descargas, que no escanea nada."""
         with mock.patch.dict(ds.STATE, {"restore_view": "/laselecta", "laselecta_tab": la.TAB_DOWNLOADS}):
             self.build()
-        self.assertEqual(self.library[2].value, "")
+        self.assertEqual(self.library[1].controls[-1].value, "")
 
     def open_tab(self, index):
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=index)))
 
     def scan(self):
         BUTTONS["Refrescar"].on_click(None)
-        self.assertTrue(wait(lambda: self.library[2].value == "3 / 3 pistas"))
+        self.assertTrue(wait(lambda: self.library[1].controls[-1].value == "3 / 3 pistas"))
 
     def test_gig_sync_ensena_el_texto_traducido(self):
         self.playlist({"path": self.files["zeta.mp3"], "title": "zeta", "artist": "", "album": ""})
@@ -909,7 +923,7 @@ class AndroidFolderTests(LaSelectaCase):
             page.data["media_permissions"] = handler
         col = la.build_laselecta_view(page, self.picker).controls[0].content.tabs[la.TAB_LIBRARY].content.content
         self.col = col.controls
-        self.count_text = self.col[2]
+        self.count_text = self.col[1].controls[-1]
         self.access_text = self.col[5]
         self.list_view = self.col[-1]
 
@@ -1115,7 +1129,7 @@ class CatalogLibraryTests(LaSelectaCase):
         view = la.build_laselecta_view(Page(), self.picker)
         self.tabs = view.controls[0].content
         self.lib = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls
-        self.count_text, self.list_view = self.lib[2], self.lib[-1]
+        self.count_text, self.list_view = self.lib[1].controls[-1], self.lib[-1]
         self.scan_text = next(c for c in self.lib if getattr(c, "value", None) is not None
                               and c is not self.count_text and c in self.lib[6:8])
         self.tracklist = self.tabs.tabs[la.TAB_TRACKLIST].content.content.controls
