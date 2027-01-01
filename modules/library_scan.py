@@ -19,6 +19,7 @@ Escaneo de las carpetas del catálogo (tarea 8 de LaSelecta, ADR 0012). Sin inte
 - Un solo escaneo a la vez (`ScanBusy`). `start()` lo lanza en un hilo; el progreso llega con
   `progress(hechos, total, ruta)` desde ese hilo.
 """
+import contextlib
 import os
 import threading
 
@@ -54,6 +55,18 @@ def is_running():
     """Hay un escaneo en marcha, o uno de `start` que aún está dando su aviso final (`on_done`): ese aviso
     puede guardar en el catálogo, y quien espera a que acabe el escaneo no debe adelantarse."""
     return _busy.locked() or _threads > 0
+
+
+@contextlib.contextmanager
+def exclusive():
+    """`with exclusive():` impide que empiece un escaneo mientras se mueven archivos (`modules/organize.py`): los
+    daría por perdidos o crearía fichas repetidas. Lanza ScanBusy si ya hay uno."""
+    if not _busy.acquire(blocking=False):
+        raise ScanBusy()
+    try:
+        yield
+    finally:
+        _busy.release()
 
 
 # ------------------------------------------------------------------ etiquetas

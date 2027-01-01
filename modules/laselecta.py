@@ -3,9 +3,10 @@ ArtistOS - LaSelecta (Beats & Descargas & Gig Sync)
 
 Pestañas:
   1. Biblioteca  - búsqueda, orden (incl. rueda Camelot), análisis BPM/tonalidad, editor de género.
-  2. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
-  3. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
-  4. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
+  2. Géneros     - la música por géneros, clasificar la que no tiene y ordenar las carpetas (modules/genre_view.py).
+  3. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
+  4. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
+  5. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
                    Va la última para que quitarla (ADR 0019) no mueva las demás.
 
 El reproductor (con cola, anterior/siguiente) es común a las pestañas.
@@ -23,6 +24,7 @@ import flet as ft
 from modules import catalog
 from modules import data_store as ds
 from modules import downloads
+from modules import genre_view
 from modules import gig_sync
 from modules import legacy_import
 from modules import library_labels
@@ -39,6 +41,7 @@ from modules import tracklists as tl
 from modules import applog
 from modules import i18n
 from modules import media_access
+from modules import organize
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
 from modules.library_list import filter_tracks, sort_tracks  # noqa: F401  (las usan Tracklist y las pruebas)
@@ -271,7 +274,7 @@ def track_chips(theme, t):
 
 
 # Posición de cada pestaña. Se abre en la primera.
-TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS = range(4)
+TAB_LIBRARY, TAB_GENRES, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS = range(5)
 
 
 def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
@@ -282,6 +285,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     cfg = get_cfg(desktop)
     inject_tool_paths()
     prepare_catalog(cfg)
+    try:
+        organize.recover()           # si la app se cerró mientras ordenaba las carpetas
+    except Exception:
+        _log.warning("No se pudo revisar si quedó algo a medio ordenar", exc_info=True)
+    moves_seen = {"n": organize.changes()}
     # Las tracklists viven en el catálogo; la pantalla trabaja con el formato de siempre y las guarda enteras.
     try:
         lists = tl.catalog_load()
@@ -556,6 +564,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         lib["beat_type"] = next((k["id"] for k in kinds if k.get("builtin") == "beat"), None)
         lib_view.set_data(every, folders, kinds, tags)
         render_library()
+        genres.set_data(lib["tracks"])
 
     def set_scan_ui(running, text=""):
         cancel_scan_btn.visible = scan_bar.visible = running
@@ -579,7 +588,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         """Repinta y, lo último, el resumen: cuando se lee, la biblioteca y las tracklists ya están al día."""
         if state["alive"] and not isinstance(error, library_scan.ScanBusy):
             load_library()
-            if summary and (summary["relocated"] or summary["linked_entries"]):
+            moved = moves_seen["n"] != organize.changes()     # otra vista acabó de ordenar mientras se abría esta
+            if moved or summary and (summary["relocated"] or summary["linked_entries"]):
+                moves_seen["n"] = organize.changes()
                 reload_lists()
             else:
                 sync_tracklist_views()      # el BPM y la tonalidad de las tracklists salen de la biblioteca
@@ -1282,8 +1293,22 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         find_original=relocator.start if desktop else None,
         find_all=relocator.start_all if desktop else None, missing_count=missing_count)
 
-    # ============================================================ MONTAJE DE VISTAS
+    # ============================================================ GÉNEROS (en modules/genre_view.py)
     tab_pad = ft.padding.only(left=PAGE_PAD, right=PAGE_PAD, top=14, bottom=8)
+
+    def after_organize():
+        """Los archivos han cambiado de sitio: las fichas y las tracklists se releen del catálogo."""
+        if state["alive"]:
+            moves_seen["n"] = organize.changes()
+            load_library()
+            reload_lists()
+
+    genres = genre_view.GenreTab(
+        page, theme, player, suggested=DEFAULT_GENRES, artist_label=artist_label, can_move=desktop,
+        on_changed=lambda: load_library(), on_moved=after_organize, padding=tab_pad,
+        busy=lambda: i18n.t("genres.analysis_busy") if state["analyzing"] else "")
+
+    # ============================================================ MONTAJE DE VISTAS
     # Las carpetas van siempre a la vista: dentro de «Más» el usuario no las encontraba. El recuento comparte su fila.
     folders_row = ft.Row([
         btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library, visible=can_pick),
@@ -1342,6 +1367,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         ds.STATE["laselecta_tab"] = idx          # solo en memoria: para volver aquí tras pasar por Ajustes
         if idx != TAB_DOWNLOADS and not state["scanned"]:     # las demás usan la biblioteca
             scan_library()
+        genres.visible = idx == TAB_GENRES
+        if idx == TAB_GENRES:
+            genres.show()
         if idx == TAB_TRACKLIST:
             render_playlist()
         if idx == TAB_GIG:
@@ -1354,7 +1382,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     # Venimos de Ajustes: la misma pestaña que estabas viendo. Si no, se empieza en Biblioteca.
     restoring = ds.STATE.get("restore_view") == "/laselecta"
     start_tab = ds.STATE.get("laselecta_tab", TAB_LIBRARY) if restoring else TAB_LIBRARY
-    start_tab = start_tab if start_tab in (TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS) else TAB_LIBRARY
+    start_tab = start_tab if start_tab in (TAB_LIBRARY, TAB_GENRES, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS) else TAB_LIBRARY
     ds.STATE["laselecta_tab"] = start_tab
     tabs = ft.Tabs(
         selected_index=start_tab, animation_duration=200, expand=True, on_change=on_tab_change,
@@ -1362,6 +1390,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         unselected_label_color=theme["text_secondary"], divider_color=theme["border_color"],
         tabs=[
             ft.Tab(text="Biblioteca", content=library_tab),
+            ft.Tab(text=i18n.t("genres.tab"), content=genres.container),
             ft.Tab(text="Tracklist", content=tracklist_tab),
             ft.Tab(text="Gig Sync", content=gig.container),
             ft.Tab(text="Descargas", content=downloader.container),
@@ -1382,6 +1411,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     page.on_resized = on_resized
 
     register_cleanup(page, lambda: (state.update(alive=False), state["scan_cancel"].set()))
+    register_cleanup(page, genres.close)
     register_cleanup(page, gig.close)
     register_cleanup(page, relocator.close)
     register_cleanup(page, downloader.close)

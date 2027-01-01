@@ -164,6 +164,8 @@ jobs:
         run: python -m unittest -v modules.test_library_list
       - name: Pruebas de «Escribir en los archivos» (sin mutagen, solo lo que no escribe)
         run: python -m unittest -v modules.test_tag_writer
+      - name: Pruebas de ordenar por géneros (vista previa, mover y deshacer)
+        run: python -m unittest -v modules.test_organize
       - name: Pruebas de «Usar un beat en un tema»
         run: python -m unittest -v modules.test_beat_use
       - name: Pruebas de las fuentes de samples en pantalla

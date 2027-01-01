@@ -130,7 +130,7 @@ class LiveListTests(unittest.TestCase):
         self.page.views.append(view)
         self.page.update()
         self.tabs = find(view, ft.Tabs)
-        self.library_tab, self.tracklist_tab, self.gig_tab, self.downloads = [t.content for t in self.tabs.tabs]
+        self.library_tab, self.genres_tab, self.tracklist_tab, self.gig_tab, self.downloads = [t.content for t in self.tabs.tabs]
         self.library = find(self.library_tab, ft.ListView)
         self.search = find(self.library_tab, ft.TextField)
         find(self.library_tab, ft.ElevatedButton, lambda b: b.text == "Refrescar").on_click(None)
@@ -215,7 +215,7 @@ class LiveListTests(unittest.TestCase):
         self.assert_healthy(self.library)
 
     def test_player_notice_waits_for_the_repaint(self):
-        notice = get_player(self.page).listeners[-1]      # el que cambia los iconos de reproducir
+        notice = get_player(self.page).listeners[0]       # el que cambia los iconos; después va el de Géneros
         threads = self.during_next_library_render(notice)
         self.type_in(self.search, "beat")
         threads[0].join(10)
@@ -316,6 +316,66 @@ class LiveListTests(unittest.TestCase):
 
     # En estas dos, el hilo actualiza otro control antes de tocar la lista, así que al interrumpir una
     # actualización desde fuera se queda esperando y no se cruzan. Se comprueba la regla directamente.
+    # ---------------- Géneros (ADR 0031), con la app entera y archivos inventados
+    def click(self, text):
+        find(self.genres_tab, ft.ElevatedButton, lambda b: b.text and b.text.startswith(text)).on_click(None)
+
+    def confirm(self, text):
+        dialog = find(self.page, ft.AlertDialog, lambda d: d.open)
+        find(dialog, ft.ElevatedButton, lambda b: b.text == text).on_click(None)
+
+    def open_genres(self):
+        catalog = laselecta.catalog
+        self.ids = {os.path.basename(t["path"]): t["id"] for t in catalog.tracks()}
+        catalog.set_tracks_genre([self.ids["beat 000.mp3"], self.ids["beat 001.mp3"]], "Trap")
+        self.tabs.on_change(types.SimpleNamespace(
+            control=types.SimpleNamespace(selected_index=laselecta.TAB_GENRES)))
+        find(self.library_tab, ft.ElevatedButton, lambda b: b.text == "Refrescar").on_click(None)
+        wait_for(lambda: any(getattr(c, "value", None) == "Trap" for c in walk(self.genres_tab)), "no sale Trap")
+
+    def test_order_folders_by_genre_and_undo_from_the_screen(self):
+        self.open_genres()
+        self.click("Ordenar carpetas del PC")
+        self.click("Mover 2 canciones")
+        self.confirm("Mover")
+        moved = os.path.join(self.music, "Trap", "beat 000.mp3")
+        wait_for(lambda: os.path.exists(moved), "no se movió")
+        wait_for(lambda: any(isinstance(c, ft.ElevatedButton) and (c.text or "").startswith("Deshacer")
+                             for c in walk(self.genres_tab)), "no se ofrece deshacer")
+        self.assertEqual(len([t for t in laselecta.catalog.tracks() if t["missing"]]), 0)
+
+        def listed():
+            return laselecta.catalog.playlists_full()[0]["entries"][0]
+
+        self.assertEqual((listed()["track_id"], listed()["path"]), (self.ids["beat 000.mp3"], moved))
+        self.tabs.on_change(types.SimpleNamespace(
+            control=types.SimpleNamespace(selected_index=laselecta.TAB_TRACKLIST)))
+        self.assertFalse(any("no encontrado" in str(getattr(c, "value", "")) for c in walk(self.tracklist_tab)))
+        self.tabs.on_change(types.SimpleNamespace(
+            control=types.SimpleNamespace(selected_index=laselecta.TAB_GENRES)))
+        self.click("Deshacer")
+        self.confirm("Devolver")
+        wait_for(lambda: os.path.exists(self.paths[0]), "no volvió a su sitio")
+        wait_for(lambda: listed()["path"] == self.paths[0], "la tracklist no volvió a la ruta de antes")
+        # El hilo termina después de releer las listas: si sigue vivo, tocaría el catálogo de la prueba siguiente
+        wait_for(lambda: not any(t.name == "organize" for t in threading.enumerate()), "sigue ordenando")
+        self.assertFalse(os.path.exists(os.path.dirname(moved)))
+        self.page.update()
+
+    def test_genre_songs_survive_a_play_notice_during_an_update(self):
+        self.open_genres()
+        row = find(self.genres_tab, ft.Container,
+                   lambda c: c.on_click and any(getattr(x, "value", None) == "Sin género" for x in walk(c)))
+        row.on_click(None)
+        songs = find(self.genres_tab, ft.ListView)
+        self.assertEqual(len(songs.controls), min(TRACKS - 2, 100) + (1 if TRACKS - 2 > 100 else 0))
+        self.update_interrupted_by(songs, laselecta.genre_view.GenreTab._load_more.__get__(self.genre_tab()))
+        self.assertIs(find(self.genres_tab, ft.ListView), songs)      # la misma lista: no vuelve arriba
+        self.assert_healthy(songs)
+
+    def genre_tab(self):
+        return get_player(self.page).listeners[1].__self__
+
     def test_gig_sync_does_not_change_the_list_on_screen_in_place(self):
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=laselecta.TAB_GIG)))
         live_list = find(self.gig_tab, ft.ListView)

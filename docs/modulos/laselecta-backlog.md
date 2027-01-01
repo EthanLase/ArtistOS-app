@@ -560,6 +560,18 @@ biblioteca cargada también pudo crear tracklists.
   - **Sin comprobar:** Android (allí el selector puede dar una copia del archivo: las rutas relativas no se
     encontrarían y quedaría solo el emparejamiento por nombre).
 
+### 21. `feat(laselecta): ordenar la música por géneros`
+
+- **Qué:** pestaña «Géneros» y mover los archivos del PC a carpetas por género (pedido por el usuario el 2027-01-01;
+  ADR 0031).
+- **Hecho cuando:** nada se mueve sin confirmar; fichas y tracklists siguen valiendo; se puede deshacer; un cierre a
+  medias no pierde nada.
+- **Implementada el 2027-01-01.** `modules/organize.py` (sin Flet) y `modules/genre_view.py`.
+  - Pruebas: suite nueva `test_organize` (35) y 2 en `test_live_lists` con el Flet real (ordenar y deshacer desde la
+    pantalla). Mirada en Flet web a 1280 y 390 px, moviendo y devolviendo archivos inventados en Linux.
+  - **Sin comprobar:** Windows (sobre todo mover una canción que está sonando), el `.exe`, Android y una biblioteca
+    grande. Falta que el usuario la pruebe en PC, mejor con una copia de una carpeta.
+
 ---
 
 ## Después

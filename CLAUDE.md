@@ -61,6 +61,7 @@ Cada decisión que descarta alternativas es un ADR en `docs/adr/NNNN-titulo-en-m
 - **El `.exe` sin firmar** falló dos veces al primer arranque tras extraer el `.zip` (0.7.0: «no se encontró python312.dll»; Lab: `0xc0000022`) y se abrió al reintentar. En el segundo caso el `.zip` y la extracción estaban íntegros. Causa sin confirmar; **no proponer desactivar protecciones**.
 
 - **Solo `modules/tag_writer.py` modifica los archivos de audio del usuario**, y solo cuando pulsa «Escribir en los archivos» y confirma la vista previa (tarea 14, ADR 0013). Editar la ficha y analizar guardan solo en el catálogo: no vuelvas a escribir etiquetas desde otro sitio. Para probarlo, copias de archivos, nunca música real.
+- **Solo `modules/organize.py` mueve los archivos de audio del usuario**, y solo al confirmar la vista previa de «Ordenar carpetas del PC» (ADR 0031). Para probarlo, archivos inventados, nunca música real.
 - **El Gig Sync de la 0.6.0 daba verdes falsos** (decidía por el nombre). Corregido en la 0.7.0 (tareas 2 y 3 de LaSelecta); quien siga en la 0.6.0 no debe fiarse del verde.
 - **`ds.resolve_path` busca como último recurso por nombre de archivo** dentro de `Proyectos/`: puede devolver otro archivo que se llame igual. Desde el ADR 0020, Tracklist y Gig Sync no lo usan así; los beats de ControlRoom, sí.
 - **No hay verificación real de nada de UI** (ver la sección 5 de `docs/estado.md`). Todo se probó con `modules/fake_flet.py`, que es un molde simulado, no el comportamiento de Flet.

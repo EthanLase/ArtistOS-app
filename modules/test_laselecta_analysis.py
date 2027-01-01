@@ -65,10 +65,10 @@ _stub("modules.ui_helpers", PAGE_PAD=20, content_width=lambda page: page.width,
       badge=lambda theme, text, color: fake_flet.Ctl(content=fake_flet.Ctl(value=text), color=color),
       is_desktop=lambda page: True, open_with_system=lambda *a: None,
       register_cleanup=lambda page, fn: CLEANUPS.append(fn),
-      snack=lambda page, msg: SNACKS.append(msg), btn=btn,
+      snack=lambda page, msg, duration=None: SNACKS.append(msg), btn=btn,
       field=lambda theme, hint, **kw: fake_flet.Ctl(hint=hint, **kw),
       fmt_time=lambda s: "%d:%02d" % divmod(int(s or 0), 60),
-      build_appbar=lambda *a, **k: fake_flet.Ctl(),
+      build_appbar=lambda *a, **k: fake_flet.Ctl(), panel=lambda theme, content, **k: fake_flet.Ctl(content=content),
       form_dialog=lambda page, theme, title, controls, *a, **k: DIALOGS.append((title, controls)),
       confirm_dialog=lambda *a, **k: None)
 
@@ -319,7 +319,7 @@ class AnalysisTests(LaSelectaCase):
         for _ in range(3):                                  # tres visitas a LaSelecta
             CLEANUPS.clear()
             la.build_laselecta_view(page, fake_flet.Ctl())
-            self.assertEqual(len(player.listeners), base + 1)
+            self.assertEqual(len(player.listeners), base + 2)      # la Biblioteca y la pestaña Géneros
             for fn in CLEANUPS:
                 fn()                                        # equivale a salir de la vista
             self.assertEqual(len(player.listeners), base)
@@ -573,7 +573,7 @@ class TabOrderTests(LaSelectaCase):
 
     def test_the_order(self):
         self.build()
-        self.assertEqual([t.text for t in self.tabs.tabs], ["Biblioteca", "Tracklist", "Gig Sync", "Descargas"])
+        self.assertEqual([t.text for t in self.tabs.tabs], ["Biblioteca", "Géneros", "Tracklist", "Gig Sync", "Descargas"])
         self.assertEqual((la.TAB_LIBRARY, la.TAB_DOWNLOADS), (0, len(self.tabs.tabs) - 1))
 
     def test_it_opens_on_the_library_and_loads_it_without_touching_anything(self):
