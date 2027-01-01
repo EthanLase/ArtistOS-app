@@ -102,8 +102,8 @@ class LibraryList:
         self.order_btn = ft.IconButton(on_click=self._toggle_order, icon_color=theme["text_secondary"], width=36)
         compact = ft.ButtonStyle(color=theme["text_primary"], padding=ft.padding.symmetric(horizontal=8))
         self.filters_btn = ft.TextButton(icon=ft.Icons.FILTER_LIST, on_click=self._toggle_panel, style=compact)
-        # Los botones del módulo (Añadir carpeta, Refrescar…) van plegados tras «Más»: se usan de vez en cuando y,
-        # siempre a la vista, le quitaban el sitio a la lista. Sin carpetas en la Biblioteca salen abiertos.
+        # Los botones del módulo (Refrescar, catálogo…) van plegados tras «Más»: se usan de vez en cuando y,
+        # siempre a la vista, le quitaban el sitio a la lista. Los de carpetas no: van en su propia fila.
         self.actions_open = False
         self.actions_btn = ft.IconButton(ft.Icons.MORE_HORIZ, tooltip=i18n.t("library.actions"), width=40,
                                          icon_color=theme["text_primary"], on_click=self._toggle_actions,
@@ -450,13 +450,6 @@ class LibraryList:
         self.actions_btn.visible = has
         self.actions_btn.icon = ft.Icons.EXPAND_LESS if self.actions_open else ft.Icons.MORE_HORIZ
         self.actions_box.visible = has and self.actions_open
-
-    def show_actions(self):
-        """Deja «Más» abierto: con la Biblioteca vacía, lo primero que hace falta es «Añadir carpeta»."""
-        with self.lock:
-            self.actions_open = True
-            self._refresh_actions()
-        _upd(self.top)
 
     def _fit_toolbar(self):
         """En PC todo va en una fila y el buscador ocupa lo que sobre; en el móvil el buscador llena la primera."""
