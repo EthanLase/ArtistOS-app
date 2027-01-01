@@ -14,6 +14,7 @@ organizar toda su música (beats, temas propios, música para pinchar, samples),
 | Pestaña | Para qué | Cambio |
 |---|---|---|
 | **Biblioteca** | Encontrar y organizar la música | Rediseño: es el centro del módulo |
+| **Géneros** | Agrupar por género, clasificar lo que no tiene y ordenar las carpetas del PC | Añadida el 2027-01-01 (ADR 0031) |
 | **Tracklist** | Preparar listas | Se gestionan mejor |
 | **Gig Sync** | Copiar una lista a un USB o disco | Se mantiene; se arregla la copia (ADR 0018) |
 | **Descargas** | Traer música | Se mantiene sin funciones nuevas, aislada (ADR 0019); va la última |
@@ -72,7 +73,7 @@ etiquetas en segundo plano y vuelve a ser un explorador). Las carpetas quedan co
 ### Catálogo (ADR 0012 y 0014)
 
 - Se añaden **las carpetas que se quiera**. Los archivos **no se mueven, ni se copian ni se renombran**: «organizar» es
-  ordenar fichas.
+  ordenar fichas. Desde el ADR 0031 hay una excepción pedida por el usuario: «Ordenar carpetas del PC», en Géneros.
 - La app guarda una **huella del audio** de cada archivo (no de sus etiquetas). Al reescanear, si un archivo movido o
   renombrado coincide sin dudas, recupera su ficha.
 - Si hay varias candidatas, **pregunta**. Siempre se puede localizar a mano.
@@ -289,8 +290,8 @@ El idioma elegido, cuando haya más de uno, será del dispositivo (`LOCAL_KEYS`)
 
 ## 9. Qué NO hará
 
-- No mueve, copia ni renombra archivos para ordenarlos. Las excepciones son las copias pedidas a propósito: «Usar en un
-  tema» y Gig Sync.
+- No mueve, copia ni renombra archivos por su cuenta. Las excepciones se piden a propósito: «Usar en un tema», Gig Sync
+  y, desde el 2027-01-01, «Ordenar carpetas del PC» (ADR 0031), con vista previa, confirmación y deshacer.
 - No escribe en los archivos sin que se pida (desde la tarea 14; hasta entonces sigue como hoy).
 - No sincroniza el catálogo entre dispositivos en la primera versión.
 - No certifica licencias ni permisos.

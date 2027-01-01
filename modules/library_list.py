@@ -23,7 +23,8 @@ from modules.musickeys import camelot
 
 BATCH = 100          # filas por tanda (tarea 4: la primera tanda de 100 tardó 35 ms en PC y < 150 ms en el móvil)
 NARROW_PX = 600      # por debajo, filas sencillas y filtros detrás de un botón (el mismo corte que el reproductor)
-MEDIUM_PX = 900      # por debajo, sin las columnas de género y carpeta
+MEDIUM_PX = 900      # por debajo, sin las columnas de género, etiquetas y carpeta
+LARGE_PX = 1150      # por debajo, sin las de etiquetas y carpeta: el título se quedaba en unas pocas letras
 
 _TILDE = "\u0303"     # la virgulilla que separa NFKD de la ñ
 
@@ -157,12 +158,14 @@ def next_batch(shown, loaded, size=BATCH):
 
 
 def layout_for(width):
-    """«narrow» (filas sencillas), «medium» (columnas sin género ni carpeta) o «wide». Sin ancho: «wide»."""
+    """«narrow» (filas sencillas), «medium» y «large» (con menos columnas) o «wide». Sin ancho: «wide»."""
     width = width or 0
     if 0 < width < NARROW_PX:
         return "narrow"
     if 0 < width < MEDIUM_PX:
         return "medium"
+    if 0 < width < LARGE_PX:
+        return "large"
     return "wide"
 
 

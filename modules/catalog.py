@@ -1723,3 +1723,54 @@ def track_permissions():
     for track_id, permission in connection().execute("SELECT track_id, permission FROM sample_uses"):
         out.setdefault(track_id, set()).add(permission)
     return out
+
+
+# ------------------------------------------------------------------ géneros y orden en carpetas (ADR 0031)
+
+def set_tracks_genre(track_ids, genre):
+    """Pone el género de unas fichas ("" = sin género), todo o nada. Queda como escrito a mano: ningún escaneo lo
+    pisa, y al archivo solo llega con «Escribir en los archivos»."""
+    genre = _clean_name(genre)
+    conn = _writable()
+    now = _now()
+    with transaction(conn):
+        for track_id in track_ids:
+            conn.execute("UPDATE tracks SET genre = ?, manual_fields = ?, changed_at = ? WHERE id = ?",
+                         (genre, _set_manual(conn, track_id, "genre", True), now, track_id))
+
+
+def move_track(track_id, new_path):
+    """El archivo de una ficha ha cambiado de sitio (lo movió `modules/organize.py`): la ficha y sus entradas de
+    tracklist pasan a `new_path`, con su id y sus datos. Devuelve False si la ficha ya no existe.
+
+    Lanza sqlite3.IntegrityError si otra ficha ya tiene esa ruta.
+    """
+    conn = _writable()
+    key = path_key(new_path)
+    with transaction(conn):
+        row = conn.execute("SELECT path_key FROM tracks WHERE id = ?", (track_id,)).fetchone()
+        if row is None:
+            return False
+        conn.execute("UPDATE tracks SET path = ?, path_key = ?, missing = 0, changed_at = ? WHERE id = ?",
+                     (new_path, key, _now(), track_id))
+        conn.execute("UPDATE playlist_entries SET path = ?, path_key = ?, track_id = ? "
+                     "WHERE track_id = ? OR (track_id IS NULL AND path_key = ?)",
+                     (new_path, key, track_id, track_id, row[0]))
+    return True
+
+
+ORGANIZE_KEY = "organize_log"
+
+
+def organize_log():
+    """Lo que ha movido «Ordenar carpetas», del más antiguo al último (lo escribe `modules/organize.py`). Va en
+    `meta` y no en una tabla nueva: así no sube el esquema y una versión anterior de la app puede seguir escribiendo."""
+    row = connection().execute("SELECT value FROM meta WHERE key = ?", (ORGANIZE_KEY,)).fetchone()
+    return json.loads(row[0]) if row else []
+
+
+def save_organize_log(batches):
+    conn = _writable()
+    with transaction(conn):
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                     (ORGANIZE_KEY, json.dumps(batches, ensure_ascii=False)))

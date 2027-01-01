@@ -28,7 +28,8 @@ Hay un reproductor **global** que sigue sonando al cambiar de módulo.
 
 ## 2. Arquitectura en corto
 
-- `main.py` enruta: pila `[Hub, Módulo]`, `run_cleanups` de la vista anterior (anula `page.on_resized`) y `player.decorate_view` **después** de construir la vista.
+- `main.py` enruta: pila `[vista vacía, Módulo]`, `run_cleanups` de la vista anterior (anula `page.on_resized`) y, **después** de construir la vista, `shell.decorate_view`, `player.decorate_view` y `shell.show_view`, en ese orden. No toques `page.views` a mano ni leas `view.route`: usa `page.route`.
+- `modules/shell.py` pone la navegación (barra lateral desde 900 px, inferior por debajo; ADR 0029). Los módulos miden con `ui_helpers.content_width(page)`, no con `page.width`.
 - `modules/data_store.py` es la **única** capa de datos: `get_data()` / `save_data()`, escritura atómica, rutas relativas (`to_stored_path` / `resolve_path`), `schema_version` con migraciones (esquema 2). Las claves del dispositivo van en `LOCAL_KEYS`.
 - Los módulos no se llaman entre sí. `modules/player.py` es el reproductor global: no romper su API pública.
 - Textos con `from modules import i18n` e `i18n.t("clave.literal")`; `test_i18n` falla si una clave no existe.
@@ -60,6 +61,7 @@ Cada decisión que descarta alternativas es un ADR en `docs/adr/NNNN-titulo-en-m
 - **El `.exe` sin firmar** falló dos veces al primer arranque tras extraer el `.zip` (0.7.0: «no se encontró python312.dll»; Lab: `0xc0000022`) y se abrió al reintentar. En el segundo caso el `.zip` y la extracción estaban íntegros. Causa sin confirmar; **no proponer desactivar protecciones**.
 
 - **Solo `modules/tag_writer.py` modifica los archivos de audio del usuario**, y solo cuando pulsa «Escribir en los archivos» y confirma la vista previa (tarea 14, ADR 0013). Editar la ficha y analizar guardan solo en el catálogo: no vuelvas a escribir etiquetas desde otro sitio. Para probarlo, copias de archivos, nunca música real.
+- **Solo `modules/organize.py` mueve los archivos de audio del usuario**, y solo al confirmar la vista previa de «Ordenar carpetas del PC» (ADR 0031). Para probarlo, archivos inventados, nunca música real.
 - **El Gig Sync de la 0.6.0 daba verdes falsos** (decidía por el nombre). Corregido en la 0.7.0 (tareas 2 y 3 de LaSelecta); quien siga en la 0.6.0 no debe fiarse del verde.
 - **`ds.resolve_path` busca como último recurso por nombre de archivo** dentro de `Proyectos/`: puede devolver otro archivo que se llame igual. Desde el ADR 0020, Tracklist y Gig Sync no lo usan así; los beats de ControlRoom, sí.
 - **No hay verificación real de nada de UI** (ver la sección 5 de `docs/estado.md`). Todo se probó con `modules/fake_flet.py`, que es un molde simulado, no el comportamiento de Flet.

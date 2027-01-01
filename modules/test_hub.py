@@ -86,28 +86,28 @@ class HubBase(unittest.TestCase):
         self.page = Page()
         self.page.platform = platform
         self.view = hub.build_hub_view(self.page, picker)
-        self.projects_col = self.view.controls[0].content.controls[6].content
+        self.column = self.view.controls[0].content.content                  # SafeArea > Container > Column
+        self.header, self.modules_row, lists = self.column.controls
+        self.projects_col, self.gigs_col = (box.content.content.controls[1] for box in lists.controls)
         return self.view
 
     def cards(self):
-        """{nombre: (botón Abrir, textos de la segunda fila)}"""
+        """{nombre: (fila que se pulsa, [línea de datos, estado])}"""
         out = {}
-        for card in self.projects_col.controls:
-            first, second = card.content.content.controls
-            name, open_btn = first.controls
-            chip, count, summary = second.controls
-            out[name.value] = (open_btn, [chip.content.value, count.value, summary.value])
+        for row in self.projects_col.controls:
+            _icon, lines, status, _arrow = row.content.controls
+            name, info = lines.controls
+            out[name.value] = (row, [info.value, status.content.value])
         return out
 
 
 class HubTest(HubBase):
-    def test_lista_los_proyectos_con_controlroom_y_estado_fecha(self):
+    def test_lista_los_proyectos_con_sus_temas_su_fecha_y_su_estado(self):
         self.build()
         cards = self.cards()
         self.assertEqual(list(cards), ["Álbum A", "Single B"])
-        self.assertEqual(cards["Álbum A"][1], ["ControlRoom", "2 Temas", "Mezcla · 2027-03-01"])
-        self.assertEqual(cards["Single B"][1], ["ControlRoom", "0 Temas", "Activo"])
-        self.assertEqual(cards["Álbum A"][0].args[0], "Abrir")
+        self.assertEqual(cards["Álbum A"][1], ["2 temas · 1 mar 2027", "Mezcla"])
+        self.assertEqual(cards["Single B"][1], ["0 temas", "Activo"])
 
     def test_no_se_puede_crear_ni_borrar_desde_el_hub(self):
         self.build()
@@ -115,8 +115,6 @@ class HubTest(HubBase):
         self.assertNotIn("TextField", kinds)
         icons = [c.icon for c in walk(self.view) if type(c).__name__ == "IconButton"]
         self.assertNotIn(ft.Icons.DELETE_OUTLINE, icons)
-        texts = [c.args[0] for c in walk(self.view) if type(c).__name__ == "ElevatedButton" and c.args]
-        self.assertEqual(texts, ["Abrir", "Abrir"])
         self.assertFalse(hasattr(hub, "OPENABLE"))
 
     def test_abrir_lleva_a_producer_con_el_album_y_sin_escribir_el_json(self):
@@ -152,12 +150,11 @@ class HubTest(HubBase):
     def test_sin_proyectos_explica_donde_crearlos(self):
         self.write({"projects": []})
         self.build()
-        self.assertEqual([c.value for c in self.projects_col.controls], ["Crea tu primer proyecto en ControlRoom"])
+        self.assertEqual([c.content.value for c in self.projects_col.controls], ["Crea tu primer proyecto en ControlRoom"])
 
     def test_las_tarjetas_de_modulo_siguen_llevando_a_cada_modulo(self):
         self.build()
-        modules_row = self.view.controls[0].content.controls[3]
-        for tile in modules_row.controls:
+        for tile in self.modules_row.controls:
             tile.on_click(None)
         self.assertEqual(self.page.routes, ["/controlroom", "/laselecta", "/stagepass", "/balance", "/roster"])
 
@@ -169,8 +166,7 @@ class MarcaTest(HubBase):
         ds.get_data()["theme_mode"] = mode
 
     def wordmark(self):
-        header = self.view.controls[0].content.controls[0]            # Row: [Column(logotipo, subtítulo), botones]
-        return header.controls[0].controls[0]
+        return self.header.controls[0].content
 
     def partes(self):
         artist, os_part = self.wordmark().controls
@@ -210,7 +206,7 @@ class MarcaTest(HubBase):
         for mode in ("Oscuro", "Clasico", "Vintage"):
             self.set_mode(mode)
             self.build()
-            tiles = self.view.controls[0].content.controls[3].controls
+            tiles = self.modules_row.controls
             fills = [t.style.bgcolor["DEFAULT"] for t in tiles]
             self.assertEqual(fills, [module_tile_colors(m)["fill"] for m in names.values()], mode)
             self.assertEqual(len(set(fills)), 5, mode)
@@ -219,16 +215,16 @@ class MarcaTest(HubBase):
         for mode, texto in (("Oscuro", "#e9ecef"), ("Clasico", "#17171c"), ("Vintage", "#2a2024")):
             self.set_mode(mode)
             self.build()
-            for tile in self.view.controls[0].content.controls[3].controls:
+            for tile in self.modules_row.controls:
                 self.assertIn("DEFAULT", tile.style.side, mode)                  # recuadro
-                icono, nombre, desc = tile.content.controls
+                icono, nombre, desc = tile.content.controls[0].controls
                 self.assertEqual((icono.color, nombre.color, desc.color), (texto,) * 3, mode)
 
     def test_los_mosaicos_reaccionan_al_pasar_el_raton(self):
         for mode in ("Oscuro", "Clasico", "Vintage"):
             self.set_mode(mode)
             self.build()
-            style = self.view.controls[0].content.controls[3].controls[1].style
+            style = self.modules_row.controls[1].style
             self.assertNotEqual(style.bgcolor["HOVERED"], style.bgcolor["DEFAULT"], mode)
             self.assertNotEqual(repr(style.side["HOVERED"]), repr(style.side["DEFAULT"]), mode)
             self.assertIsNotNone(style.overlay_color)                               # velo al pulsar
@@ -247,11 +243,62 @@ class MarcaTest(HubBase):
                 la, lb = sorted((lum(c["fill"]), lum(c["text"])), reverse=True)
                 self.assertGreater((la + 0.05) / (lb + 0.05), 4.5, (mode, m))
 
-    def test_la_etiqueta_de_controlroom_es_una_pildora_y_no_un_chip_apagado(self):
+    def test_el_estado_es_una_etiqueta_legible_y_no_un_chip_apagado(self):
+        for mode in ("Oscuro", "Clasico", "Vintage"):
+            self.set_mode(mode)
+            self.build()
+            self.assertNotIn("Chip", [type(c).__name__ for c in walk(self.view)])
+            status = self.projects_col.controls[0].content.controls[2]
+            self.assertEqual(status.content.color, hub.get_theme_colors("HUB")["ok"])
+
+
+class InicioTest(HubBase):
+    """Lo que Inicio enseña de cada módulo y cómo cambia con el ancho (ADR 0029)."""
+
+    def setUp(self):
+        super().setUp()
+        day = hub.datetime.date.today()
+        self.day = lambda n: (day + hub.datetime.timedelta(days=n)).isoformat()
+
+    def info(self):
+        return [tile.content.controls[0].controls[2].value for tile in self.modules_row.controls]
+
+    def test_los_mosaicos_dicen_lo_que_hay_en_cada_modulo(self):
+        data = sample_data()
+        data["contacts"] = [{"id": "c1", "name": "Ana"}]
+        data["events"] = [{"id": "e1", "title": "Bolo", "date": self.day(3), "cache": 500, "status": "Confirmado"},
+                          {"id": "e2", "title": "Duda", "date": self.day(1), "cache": 900, "status": "Cancelado"}]
+        data["finances"] = [{"id": "f1", "event_id": "e1", "expenses": [{"concept": "Tren", "amount": 100}]},
+                            {"id": "f2", "event_id": "e2", "expenses": []}]
+        self.write(data)
         self.build()
-        chip = self.projects_col.controls[0].content.content.controls[1].controls[0]
-        self.assertEqual(type(chip).__name__, "Container")
-        self.assertEqual(chip.content.color, "WHITE")
+        self.assertEqual(self.info(), ["2 proyectos", "Biblioteca y tracklists",
+                                       f"Próximo: {hub.fmt_date(self.day(3))}", "400,00 € netos", "1 contacto"])
+
+    def test_los_proximos_bolos_salen_en_orden_sin_pasados_ni_cancelados(self):
+        data = sample_data()
+        data["events"] = [{"id": str(n), "title": f"Bolo {n}", "date": self.day(n), "status": status}
+                          for n, status in ((5, "Confirmado"), (-2, "Confirmado"), (1, "Pendiente"), (2, "Cancelado"))]
+        self.write(data)
+        self.build()
+        self.assertEqual([row.content.controls[1].controls[0].value for row in self.gigs_col.controls],
+                         ["Bolo 1", "Bolo 5"])
+        self.gigs_col.controls[0].on_click(None)
+        self.assertEqual(self.page.routes, ["/stagepass"])
+
+    def test_sin_bolos_lo_dice(self):
+        self.build()
+        self.assertIn("StagePass", self.gigs_col.controls[0].content.value)
+
+    def test_en_pc_la_barra_lateral_ya_trae_logotipo_sincronizar_y_ajustes(self):
+        self.build(Picker())
+        logo, title, buttons = self.header.controls
+        self.assertEqual([c.visible for c in (logo, title, buttons.controls[0], buttons.controls[-1])],
+                         [False, True, False, False])
+        self.page.width = 390
+        self.page.on_resized(None)
+        self.assertEqual([c.visible for c in (logo, title, buttons.controls[0], buttons.controls[-1])],
+                         [True, False, True, True])
 
 
 class Picker:
@@ -314,10 +361,7 @@ class ExportarImportarHubTest(HubBase):
         self.assertEqual(list(self.buttons()), ["Sincronizar con otro dispositivo", "Exportar datos", "Importar datos"])
         self.assertFalse(self.buttons()["Exportar datos"].disabled)
         self.assertFalse(self.buttons()["Importar datos"].disabled)
-        texts = [c.args[0] for c in walk(self.view) if type(c).__name__ == "ElevatedButton" and c.args]
-        self.assertEqual(texts, ["Abrir", "Abrir"])
-        top_row = self.view.controls[0].content.controls[0]            # la cabecera: título + botones
-        tooltips = [c.tooltip for c in top_row.controls[1].controls]
+        tooltips = [c.tooltip for c in self.header.controls[-1].controls]
         self.assertEqual(len(tooltips), 4)
         self.assertEqual(tooltips[-1], "Ajustes y Selector de Tema")   # Ajustes sigue al final
         self.assertEqual([t.split(" (")[0].split(" a ")[0].split(" de ")[0] for t in tooltips[:3]],

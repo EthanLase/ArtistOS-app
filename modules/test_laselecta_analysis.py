@@ -61,12 +61,14 @@ class Theme(dict):
 _stub("modules.musickeys", camelot=lambda k: "8A" if k else "", detect_key=lambda c: "Am")
 _stub("modules.theme_manager", get_theme_colors=lambda name="HUB": Theme(mode="Oscuro"))
 CLEANUPS = []
-_stub("modules.ui_helpers", is_desktop=lambda page: True, open_with_system=lambda *a: None,
+_stub("modules.ui_helpers", PAGE_PAD=20, content_width=lambda page: page.width,
+      badge=lambda theme, text, color: fake_flet.Ctl(content=fake_flet.Ctl(value=text), color=color),
+      is_desktop=lambda page: True, open_with_system=lambda *a: None,
       register_cleanup=lambda page, fn: CLEANUPS.append(fn),
-      snack=lambda page, msg: SNACKS.append(msg), btn=btn,
+      snack=lambda page, msg, duration=None: SNACKS.append(msg), btn=btn,
       field=lambda theme, hint, **kw: fake_flet.Ctl(hint=hint, **kw),
       fmt_time=lambda s: "%d:%02d" % divmod(int(s or 0), 60),
-      build_appbar=lambda *a, **k: fake_flet.Ctl(),
+      build_appbar=lambda *a, **k: fake_flet.Ctl(), panel=lambda theme, content, **k: fake_flet.Ctl(content=content),
       form_dialog=lambda page, theme, title, controls, *a, **k: DIALOGS.append((title, controls)),
       confirm_dialog=lambda *a, **k: None)
 
@@ -176,7 +178,7 @@ class AnalysisTests(LaSelectaCase):
         tabs = view.controls[0].content
         lib_col = tabs.tabs[la.TAB_LIBRARY].content.content          # Column de la pestaña Biblioteca
         self.col = lib_col.controls
-        self.count_text, self.analysis_text, self.analysis_bar = self.col[2], self.col[3], self.col[4]
+        self.count_text, self.analysis_text, self.analysis_bar = self.col[1].controls[-1], self.col[3], self.col[4]
         BUTTONS["Refrescar"].on_click(None)
         self.assertTrue(wait(lambda: self.count_text.value == f"{len(self.names)} / {len(self.names)} pistas"))
         return view
@@ -187,33 +189,42 @@ class AnalysisTests(LaSelectaCase):
 
     def test_button_in_library_layout(self):
         self.build()
-        first_row = self.col[0].controls[0].content    # en PC, los botones van encima del buscador
-        self.assertIn(BUTTONS["Analizar BPM y tonalidad"], first_row.controls)
-        self.assertIn(BUTTONS["Cancelar"], first_row.controls)
-        self.assertTrue(first_row.wrap)                      # en móvil los botones saltan de línea
+        actions = self.col[0].controls[1].content             # debajo del buscador, tras «Más»
+        self.assertIn(BUTTONS["Analizar BPM y tonalidad"], actions.controls)
+        self.assertTrue(actions.wrap)                        # en móvil los botones saltan de línea
+        # «Cancelar» va fuera: con «Más» cerrado también tiene que poder pulsarse
+        self.assertIn(BUTTONS["Cancelar"], [c for row in self.col for c in (row.controls or [])])
         self.assertIn(self.analysis_text, self.col); self.assertIn(self.analysis_bar, self.col)
 
-    def test_buttons_fold_behind_actions_on_a_phone(self):
-        """En el móvil los botones se pliegan tras «Acciones», debajo del buscador; en PC siguen a la vista."""
+    def test_buttons_fold_behind_more_and_the_state_survives_a_resize(self):
+        """Los botones de uso ocasional se pliegan tras «Más», en PC y en el móvil."""
         self.build()
-        top = self.col[0]
-        actions = top.controls[0]
-        toolbar = top.controls[1]
+        toolbar, actions = self.col[0].controls[:2]
         self.assertIn(BUTTONS["Refrescar"], actions.content.controls)
         fold = toolbar.controls[-1]
-        self.assertEqual(fold.text, "Acciones")
-        self.assertTrue(actions.visible); self.assertFalse(fold.visible)
-        self.page.width = 400
-        self.page.on_resized(None)
-        self.assertEqual(top.controls[:2], [toolbar, actions])   # buscador primero, botones debajo
+        self.assertTrue(fold.tooltip.startswith("Más"))
         self.assertTrue(fold.visible); self.assertFalse(actions.visible)
         fold.on_click(None)
         self.assertTrue(actions.visible)
+        self.page.width = 400
+        self.page.on_resized(None)
+        self.assertTrue(actions.visible)
         fold.on_click(None)
         self.assertFalse(actions.visible)
-        self.page.width = 1000
-        self.page.on_resized(None)
-        self.assertEqual(top.controls[0], actions); self.assertTrue(actions.visible); self.assertFalse(fold.visible)
+
+    def test_the_folder_buttons_are_in_sight_without_opening_more(self):
+        """Añadir y quitar carpetas no pasa por «Más», ni en PC ni en el móvil (el usuario no lo encontraba)."""
+        self.build()
+        row, more = self.col[1], self.col[0].controls[1]
+        for width in (1280, 390):
+            self.page.width = width
+            self.page.on_resized(None)
+            self.assertFalse(more.visible)
+            self.assertIsNot(row.visible, False)
+            self.assertEqual(row.controls, [BUTTONS["Añadir carpeta"], BUTTONS["Carpetas"], self.count_text])
+            self.assertTrue(row.wrap)                        # en el móvil, lo que no cabe salta de línea
+        for name in ("Añadir carpeta", "Carpetas"):
+            self.assertNotIn(BUTTONS[name], more.content.controls)
 
     def test_full_analysis_caches_and_reuses(self):
         self.build()
@@ -308,7 +319,7 @@ class AnalysisTests(LaSelectaCase):
         for _ in range(3):                                  # tres visitas a LaSelecta
             CLEANUPS.clear()
             la.build_laselecta_view(page, fake_flet.Ctl())
-            self.assertEqual(len(player.listeners), base + 1)
+            self.assertEqual(len(player.listeners), base + 2)      # la Biblioteca y la pestaña Géneros
             for fn in CLEANUPS:
                 fn()                                        # equivale a salir de la vista
             self.assertEqual(len(player.listeners), base)
@@ -383,7 +394,7 @@ class SpotifyDownloadTests(LaSelectaCase):
 
     def start(self, url):
         self.url_field.value = url
-        BUTTONS["INICIAR DESCARGA"].on_click(None)
+        BUTTONS["Descargar"].on_click(None)
 
     def log_text(self):
         return " ".join(c.value for c in self.log_list.controls)
@@ -399,7 +410,7 @@ class SpotifyDownloadTests(LaSelectaCase):
         self.assertTrue(first.subtitle.value.startswith("Recomendada"))
         self.assertIn("Ana - Topic", first.subtitle.value)
         self.assertFalse(self.cand_list.controls[1].subtitle.value.startswith("Recomendada"))
-        self.assertFalse(BUTTONS["INICIAR DESCARGA"].disabled)
+        self.assertFalse(BUTTONS["Descargar"].disabled)
 
     def test_choosing_a_candidate_downloads_that_youtube_video(self):
         self.start("spotify:track:4cOdK2wGLETKBW3PvgPWqT")
@@ -423,7 +434,7 @@ class SpotifyDownloadTests(LaSelectaCase):
         self.sm.find_candidates = fail
         self.start("https://open.spotify.com/album/5Z9iiGl2FcIfa3BMiv6OIw")
         self.assertTrue(wait(lambda: "Solo se admiten" in self.log_text()))
-        self.assertTrue(wait(lambda: not BUTTONS["INICIAR DESCARGA"].disabled))
+        self.assertTrue(wait(lambda: not BUTTONS["Descargar"].disabled))
         self.assertFalse(self.cand_box.visible)
         self.assertEqual(self.downloaded, [])
 
@@ -472,11 +483,11 @@ class DownloadWiringTests(LaSelectaCase):
         view = la.build_laselecta_view(Page(), fake_flet.Ctl())
         tabs = view.controls[0].content.tabs
         downloads_col = tabs[la.TAB_DOWNLOADS].content.content.controls
-        count_text = tabs[la.TAB_LIBRARY].content.content.controls[2]
+        count_text = tabs[la.TAB_LIBRARY].content.content.controls[1].controls[-1]
         # La biblioteca se escanea al abrir: se espera a ese primer escaneo antes de descargar.
         self.assertTrue(wait(lambda: count_text.value == "0 / 0 pistas"), count_text.value)
         downloads_col[0].content.value = "https://www.youtube.com/watch?v=inventado"
-        BUTTONS["INICIAR DESCARGA"].on_click(None)
+        BUTTONS["Descargar"].on_click(None)
         log_list = downloads_col[-1].content
         self.assertTrue(wait(lambda: any("completada" in c.value for c in log_list.controls)))
         return count_text
@@ -525,15 +536,15 @@ class DownloadWiringTests(LaSelectaCase):
             first = la.build_laselecta_view(Page(), fake_flet.Ctl())
             first.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls[0].content.value = \
                 "https://www.youtube.com/watch?v=inventado"
-            BUTTONS["INICIAR DESCARGA"].on_click(None)
+            BUTTONS["Descargar"].on_click(None)
             for fn in CLEANUPS:
                 fn()
             second = la.build_laselecta_view(Page(), fake_flet.Ctl())
-            self.assertTrue(BUTTONS["INICIAR DESCARGA"].disabled)       # ya es el de la vista nueva
+            self.assertTrue(BUTTONS["Descargar"].disabled)       # ya es el de la vista nueva
             jobs.pop()()
             column = second.controls[0].content.tabs[la.TAB_DOWNLOADS].content.content.controls
             self.assertTrue(any("completada" in c.value for c in column[-1].content.controls))
-            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[2]
+            count_text = second.controls[0].content.tabs[la.TAB_LIBRARY].content.content.controls[1].controls[-1]
             self.assertTrue(wait(lambda: count_text.value == "1 / 1 pistas"), count_text.value)
 
 
@@ -558,11 +569,11 @@ class TabOrderTests(LaSelectaCase):
 
     def build(self):
         self.tabs = la.build_laselecta_view(Page(), fake_flet.Ctl()).controls[0].content
-        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[2]
+        self.count_text = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls[1].controls[-1]
 
     def test_the_order(self):
         self.build()
-        self.assertEqual([t.text for t in self.tabs.tabs], ["Biblioteca", "Tracklist", "Gig Sync", "Descargas"])
+        self.assertEqual([t.text for t in self.tabs.tabs], ["Biblioteca", "Géneros", "Tracklist", "Gig Sync", "Descargas"])
         self.assertEqual((la.TAB_LIBRARY, la.TAB_DOWNLOADS), (0, len(self.tabs.tabs) - 1))
 
     def test_it_opens_on_the_library_and_loads_it_without_touching_anything(self):
@@ -634,14 +645,14 @@ class UnknownMetaTests(LaSelectaCase):
         abre como al volver de Ajustes a Descargas, que no escanea nada."""
         with mock.patch.dict(ds.STATE, {"restore_view": "/laselecta", "laselecta_tab": la.TAB_DOWNLOADS}):
             self.build()
-        self.assertEqual(self.library[2].value, "")
+        self.assertEqual(self.library[1].controls[-1].value, "")
 
     def open_tab(self, index):
         self.tabs.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=index)))
 
     def scan(self):
         BUTTONS["Refrescar"].on_click(None)
-        self.assertTrue(wait(lambda: self.library[2].value == "3 / 3 pistas"))
+        self.assertTrue(wait(lambda: self.library[1].controls[-1].value == "3 / 3 pistas"))
 
     def test_gig_sync_ensena_el_texto_traducido(self):
         self.playlist({"path": self.files["zeta.mp3"], "title": "zeta", "artist": "", "album": ""})
@@ -912,7 +923,7 @@ class AndroidFolderTests(LaSelectaCase):
             page.data["media_permissions"] = handler
         col = la.build_laselecta_view(page, self.picker).controls[0].content.tabs[la.TAB_LIBRARY].content.content
         self.col = col.controls
-        self.count_text = self.col[2]
+        self.count_text = self.col[1].controls[-1]
         self.access_text = self.col[5]
         self.list_view = self.col[-1]
 
@@ -1118,7 +1129,7 @@ class CatalogLibraryTests(LaSelectaCase):
         view = la.build_laselecta_view(Page(), self.picker)
         self.tabs = view.controls[0].content
         self.lib = self.tabs.tabs[la.TAB_LIBRARY].content.content.controls
-        self.count_text, self.list_view = self.lib[2], self.lib[-1]
+        self.count_text, self.list_view = self.lib[1].controls[-1], self.lib[-1]
         self.scan_text = next(c for c in self.lib if getattr(c, "value", None) is not None
                               and c is not self.count_text and c in self.lib[6:8])
         self.tracklist = self.tabs.tabs[la.TAB_TRACKLIST].content.content.controls

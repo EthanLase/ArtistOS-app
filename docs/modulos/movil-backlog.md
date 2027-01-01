@@ -21,6 +21,11 @@ se ha comprobado en Flet real ni en Android; nunca usar el `artist_os_data.json`
 - **Hecha el 2026-12-14:** pruebas en `test_laselecta_analysis` (pliegue, orden y vuelta al ancho de PC; botón oculto
   sin `librosa`). **Probada por el usuario en el móvil y en PC y fusionada** (PR #103).
 
+- **Cambio del 2027-01-01:** con el rediseño los botones se plegaron tras «⋯» también en PC y el usuario no encontraba
+  cómo añadir o quitar carpetas. «Añadir carpeta» y «Carpetas» salen de ahí y van siempre a la vista (`folders_row` en
+  `laselecta.py`), en la fila del recuento. Añadir y quitar, probados en Flet web a 1280 px con archivos inventados y el
+  selector de carpetas simulado. **Sin probar** en el `.exe` ni en Android.
+
 ## 2. `fix(player): «repetir uno» se quedaba parado`
 
 - **Qué:** en el móvil, con «repetir uno» el tema acababa y la reproducción se bloqueaba. Causa probable (leída en el

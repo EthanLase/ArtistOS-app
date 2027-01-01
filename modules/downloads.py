@@ -31,7 +31,7 @@ from modules import applog
 from modules import data_store as ds
 from modules import i18n
 from modules import spotify_match as sm
-from modules.ui_helpers import btn, field, fmt_time, snack
+from modules.ui_helpers import PAGE_PAD, btn, field, fmt_time, snack
 
 _log = applog.get_logger("downloads")
 
@@ -214,62 +214,65 @@ class DownloadsTab:
         theme, cfg = self._theme, self._cfg
         self._url_field = field(theme, "Pega enlace de YouTube, Spotify o SoundCloud...", text_size=14,
                                 border=ft.InputBorder.NONE, filled=True, bgcolor=theme["surface_bg"])
-        self._url_box = ft.Container(self._url_field, border=ft.border.all(2, theme["border_color"]),
-                                     border_radius=8)
-        self._platform_text = ft.Text("", size=12, color=theme["text_secondary"])
+        self._url_box = ft.Container(self._url_field, border=ft.border.all(1, theme["border_color"]),
+                                     border_radius=4)
+        self._platform_text = ft.Text("", size=13, color=theme["text_secondary"], visible=False)
         self._url_field.on_change = self._on_url_change
 
         self._quality_dd = ft.Dropdown(
             options=[ft.dropdown.Option(key=qv, text=f"{qv} kbps") for qv in ("128", "192", "320")],
-            value=cfg["quality"], width=140, content_padding=8, bgcolor=theme["dropdown_bg"],
+            value=cfg["quality"], width=140, height=48, text_size=14, content_padding=10, bgcolor=theme["dropdown_bg"],
             color=theme["text_primary"], border_color=theme["border_color"], on_change=self._on_quality_change)
-        self._full_playlist_sw = ft.Switch(label="Descargar lista de reproducción completa", value=False,
+        self._full_playlist_sw = ft.Switch(label="Lista completa", value=False,
                                            active_color=theme["accent"],
-                                           label_style=ft.TextStyle(size=13, color=theme["text_primary"]))
+                                           label_style=ft.TextStyle(size=14, color=theme["text_primary"]))
 
-        self._out_label = ft.Text(i18n.t("downloads.saving_in", folder=cfg["output_dir"]), size=12,
-                                  color=theme["text_secondary"])
+        self._out_label = ft.Text(i18n.t("downloads.saving_in", folder=cfg["output_dir"]), size=13, expand=True,
+                                  color=theme["text_secondary"], max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)
         self._folder_btn = btn(theme, i18n.t("downloads.output_folder"), ft.Icons.FOLDER_OPEN, self._choose_output,
-                                visible=self._pick_folder is not None)
-        cookie_text = ft.Text("", size=12, weight=ft.FontWeight.BOLD)
+                               bgcolor=theme["neutral_btn"], visible=self._pick_folder is not None)
+        cookie_text = ft.Text("", size=13)
         have_ffmpeg = shutil.which("ffmpeg") is not None
         ffmpeg_text = ft.Text(
             "ffmpeg detectado: se convierte a MP3" if have_ffmpeg
-            else "Sin ffmpeg: se guarda en el formato original.", size=12,
-            color=theme["ok"] if have_ffmpeg else theme["warn"])
+            else "Sin ffmpeg: se guarda en el formato original.", size=13,
+            color=theme["text_secondary"] if have_ffmpeg else theme["warn"])
         if cookie_file():
-            cookie_text.value = "🟢 Cookies activas (modo privado)"
+            cookie_text.value = "Cookies activas (modo privado)"
             cookie_text.color = theme["ok"]
         else:
-            cookie_text.value = "⚪ Sin cookies (modo público)"
+            cookie_text.value = "Sin cookies (modo público)"
             cookie_text.color = theme["text_secondary"]
 
         self._progress_bar = ft.ProgressBar(value=0, color=BLUE, bgcolor=ft.Colors.with_opacity(0.15, BLUE),
-                                            bar_height=10)
-        self._progress_text = ft.Text("", size=12, color=theme["text_secondary"])
+                                            bar_height=4)
+        self._progress_text = ft.Text("", size=13, color=theme["text_secondary"])
         self._log_list = ft.ListView(spacing=2, auto_scroll=True, padding=8)
-        log_box = ft.Container(self._log_list, height=260, bgcolor=theme["surface_bg"], border_radius=8,
+        log_box = ft.Container(self._log_list, height=220, bgcolor=theme["card_bg"], border_radius=4,
                                border=ft.border.all(1, theme["border_color"]))
 
-        self._download_btn = btn(theme, "INICIAR DESCARGA", ft.Icons.CLOUD_DOWNLOAD, None, height=44)
+        self._download_btn = btn(theme, "Descargar", ft.Icons.CLOUD_DOWNLOAD, None)
         self._cancel_btn = btn(theme, i18n.t("downloads.cancel"), ft.Icons.CANCEL, self._cancel,
-                               bgcolor=theme["danger"], height=44, visible=False)
+                               bgcolor=theme["danger"], visible=False)
 
         self._cand_title = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["text_primary"])
         self._cand_list = ft.Column([], spacing=2)
         self._cand_box = ft.Container(
-            ft.Column([self._cand_title, self._cand_list], spacing=6), visible=False, padding=10, border_radius=8,
-            border=ft.border.all(2, PLATFORM_COLORS["spotify"]), bgcolor=theme["surface_bg"])
+            ft.Column([self._cand_title, self._cand_list], spacing=6), visible=False, padding=10, border_radius=4,
+            border=ft.border.all(1, PLATFORM_COLORS["spotify"]), bgcolor=theme["surface_bg"])
 
         self._download_btn.on_click = self._start
         self._url_field.on_submit = self._start
 
         return ft.Container(
-            content=ft.Column([self._url_box, self._platform_text, self._cand_box, self._full_playlist_sw,
-                               self._quality_dd, self._out_label, self._folder_btn, cookie_text, ffmpeg_text,
+            content=ft.Column([self._url_box, self._platform_text, self._cand_box,
+                               ft.Row([self._quality_dd, self._full_playlist_sw], wrap=True, spacing=16),
+                               ft.Row([self._out_label, self._folder_btn], spacing=12),
                                ft.Row([self._download_btn, self._cancel_btn]), self._progress_bar,
-                               self._progress_text, log_box],
-                              spacing=10, scroll=ft.ScrollMode.AUTO), padding=15, expand=True)
+                               self._progress_text,
+                               ft.Row([ffmpeg_text, cookie_text], wrap=True, spacing=16, run_spacing=2), log_box],
+                              spacing=12, scroll=ft.ScrollMode.AUTO),
+            padding=ft.padding.only(left=PAGE_PAD, right=PAGE_PAD, top=14, bottom=8), expand=True)
 
     def close(self):
         """Al salir de la vista. Una descarga en marcha no se detiene."""
@@ -293,17 +296,18 @@ class DownloadsTab:
         with self._log_lock:
             # Se sustituye la lista: la que está en pantalla no se amplía en el sitio.
             lines = self._log_list.controls + [ft.Text(msg, size=13, color=color or self._theme["ok"],
-                                                       font_family="monospace", selectable=True)]
+                                                       selectable=True)]
             self._log_list.controls = lines[50:] if len(lines) > 300 else lines
             _upd(self._log_list)
 
     def _on_url_change(self, e):
         self._typed = e.data if isinstance(e.data, str) else (self._url_field.value or "")
         p = detect_platform(self._typed)
-        self._url_box.border = ft.border.all(2, PLATFORM_COLORS.get(p, self._theme["border_color"]))
+        self._url_box.border = ft.border.all(1, PLATFORM_COLORS.get(p, self._theme["border_color"]))
         names = {"youtube": "YouTube detectado", "soundcloud": "SoundCloud detectado",
                  "spotify": "Spotify detectado: se buscarán versiones en YouTube para que elijas"}
         self._platform_text.value = names.get(p, "")
+        self._platform_text.visible = bool(self._platform_text.value)
         _upd(self._url_box, self._platform_text)
 
     def _on_quality_change(self, e):

@@ -1,7 +1,26 @@
+import unicodedata
 import flet as ft
 from modules import data_store as ds
 from modules.theme_manager import get_theme_colors
-from modules.ui_helpers import btn, field, build_appbar, form_dialog, confirm_dialog
+from modules.ui_helpers import (
+    PAGE_PAD, btn, build_appbar, confirm_dialog, empty_state, field, form_dialog, is_compact, on_compact_change, radius,
+    rows_panel, two_lines,
+)
+
+
+def _known(value):
+    """Un dato que se dejó en blanco se guarda como «N/A»: para la pantalla es que no hay."""
+    return "" if value == "N/A" else value or ""
+
+
+def _plain(text):
+    """Para buscar sin acentos ni mayúsculas."""
+    text = unicodedata.normalize("NFD", str(text or "").casefold())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def initials(name):
+    return "".join(word[0] for word in str(name or "").split()[:2]).upper() or "?"
 
 
 def unlink_contact(data, contact_id):
@@ -21,54 +40,62 @@ def build_roster_view(page: ft.Page, file_picker: ft.FilePicker):
     ready = {"v": False}
 
     contacts_col = ft.Column(spacing=10)
+    search = field(theme, "Buscar por nombre o rol", prefix_icon=ft.Icons.SEARCH, on_change=lambda e: render_contacts())
+
+    def contact_row(c, compact):
+        phone, email = _known(c.get("phone")), _known(c.get("email"))
+
+        def text(value, missing):
+            return ft.Text(value or missing, size=14, width=180, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+                           color=theme["text_primary"] if value else theme["text_secondary"])
+
+        def action(icon, color, tooltip, on_click, shown=True):
+            # Las que no aplican dejan su hueco, para que los iconos queden en columna
+            if not shown:
+                return ft.Container(width=0 if compact else 40)
+            return ft.IconButton(icon, icon_size=20, width=40, height=40, icon_color=color, tooltip=tooltip,
+                                 on_click=on_click)
+
+        grey = theme["text_secondary"]
+        return ft.Row([
+            ft.Container(ft.Text(initials(c.get("name")), size=14, weight=ft.FontWeight.W_600, color=theme["accent"]),
+                         width=40, height=40, alignment=ft.alignment.center, border_radius=radius(theme, 4),
+                         bgcolor=ft.Colors.with_opacity(0.15, theme["accent"])),
+            two_lines(theme, c.get("name") or "", c.get("role") or ""),
+            *([] if compact else [text(phone, "Sin teléfono"), text(email, "Sin correo")]),
+            ft.Row([
+                action(ft.Icons.PHONE_OUTLINED, theme["accent"], "Llamar",
+                       lambda e: page.launch_url(f"tel:{phone.replace(' ', '')}"), bool(phone)),
+                action(ft.Icons.MAIL_OUTLINE, theme["accent"], "Enviar correo",
+                       lambda e: page.launch_url(f"mailto:{email}"), bool(email)),
+                action(ft.Icons.EDIT_OUTLINED, grey, "Editar", lambda e: contact_dialog(c)),
+                action(ft.Icons.DELETE_OUTLINE, grey, "Eliminar", lambda e: delete_contact(c)),
+            ], spacing=0, tight=True),
+        ], spacing=12)
 
     def render_contacts():
-        contacts_col.controls.clear()
-        if not data["contacts"]:
-            contacts_col.controls.append(ft.Text("Agenda vacía. Pulsa «Nuevo Contacto».", size=12, italic=True,
-                                                 color=theme["text_secondary"]))
-        for c in data["contacts"]:
-            phone = c.get("phone", "")
-            email = c.get("email", "")
-            has_phone = phone and phone != "N/A"
-            has_email = email and email != "N/A"
-            contacts_col.controls.append(ft.Card(
-                color=theme["card_bg"],
-                content=ft.Container(
-                    content=ft.Column([
-                        ft.Row([
-                            ft.Text(c.get("name"), weight=ft.FontWeight.BOLD, size=15, expand=True,
-                                    color=theme["text_primary"]),
-                            ft.Chip(label=ft.Text(c.get("role", ""), color=ft.Colors.WHITE),
-                                    bgcolor=theme["dark_accent"]),
-                        ]),
-                        ft.Text(f"📞 {phone} | ✉️ {email}", size=12, color=theme["text_secondary"]),
-                        ft.Row([
-                            ft.IconButton(ft.Icons.PHONE, icon_color=theme["accent"], tooltip="Llamar",
-                                          disabled=not has_phone,
-                                          on_click=lambda e, p=phone: page.launch_url(f"tel:{p.replace(' ', '')}")),
-                            ft.IconButton(ft.Icons.EMAIL, icon_color=theme["accent"], tooltip="Enviar correo",
-                                          disabled=not has_email,
-                                          on_click=lambda e, m=email: page.launch_url(f"mailto:{m}")),
-                            ft.IconButton(ft.Icons.EDIT, icon_color=theme["text_secondary"], tooltip="Editar",
-                                          on_click=lambda e, ct=c: contact_dialog(ct)),
-                            ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color=theme["danger"], tooltip="Eliminar",
-                                          on_click=lambda e, ct=c: delete_contact(ct)),
-                        ], spacing=0),
-                    ], spacing=4),
-                    padding=12, border=ft.border.all(1, theme["border_color"]), border_radius=8,
-                ),
-            ))
+        query, compact = _plain(search.value).split(), is_compact(page)
+        found = sorted((c for c in data["contacts"]
+                        if all(w in _plain(f"{c.get('name')} {c.get('role')}") for w in query)),
+                       key=lambda c: _plain(c.get("name")))
+        if found:
+            total = f"{len(found)} contacto{'' if len(found) == 1 else 's'}"
+            contacts_col.controls = [ft.Text(total, size=13, color=theme["text_secondary"]),
+                                     rows_panel(theme, [contact_row(c, compact) for c in found])]
+        else:
+            contacts_col.controls = [empty_state(
+                theme, ft.Icons.PEOPLE_OUTLINE, "Nadie coincide con la búsqueda." if data["contacts"]
+                else "Agenda vacía. Pulsa «Nuevo contacto» para añadir el primero.")]
         if ready["v"]:
             contacts_col.update()
 
     def contact_dialog(contact=None):
-        name_in = field(theme, "Nombre del Contacto...", value=contact.get("name", "") if contact else "",
+        name_in = field(theme, "Nombre", value=contact.get("name", "") if contact else "",
                         autofocus=True)
-        role_in = field(theme, "Rol (Técnico, Promotor, Beatmaker...)", value=contact.get("role", "") if contact else "")
+        role_in = field(theme, "Rol (técnico, promotor, beatmaker…)", value=contact.get("role", "") if contact else "")
         phone_in = field(theme, "Teléfono", keyboard_type=ft.KeyboardType.PHONE,
                          value=(contact.get("phone", "") if contact else "").replace("N/A", ""))
-        email_in = field(theme, "Correo Electrónico", keyboard_type=ft.KeyboardType.EMAIL,
+        email_in = field(theme, "Correo electrónico", keyboard_type=ft.KeyboardType.EMAIL,
                          value=(contact.get("email", "") if contact else "").replace("N/A", ""))
 
         def ok():
@@ -90,8 +117,8 @@ def build_roster_view(page: ft.Page, file_picker: ft.FilePicker):
             ds.save_data()
             render_contacts()
 
-        form_dialog(page, theme, "Editar Contacto" if contact else "Nuevo Contacto CRM",
-                    [name_in, role_in, phone_in, email_in], "Guardar en CRM", ok)
+        form_dialog(page, theme, "Editar contacto" if contact else "Nuevo contacto",
+                    [name_in, role_in, phone_in, email_in], "Guardar", ok)
 
     def delete_contact(contact):
         def do_delete():
@@ -101,28 +128,20 @@ def build_roster_view(page: ft.Page, file_picker: ft.FilePicker):
             render_contacts()
 
         confirm_dialog(page, theme, "Eliminar contacto",
-                       f"¿Eliminar a «{contact.get('name')}»? También se desvinculará de los bolos y de los proyectos.", do_delete)
+                       f"¿Eliminar a «{contact.get('name')}»? También se desvinculará de los bolos "
+                       "y de los proyectos.", do_delete)
 
     render_contacts()
     ready["v"] = True
+    on_compact_change(page, render_contacts)
 
     return ft.View(
         route="/roster",
         bgcolor=theme["bg_main"],
         padding=0,
-        appbar=build_appbar(page, theme, "ArtistOS - Roster (CRM & Contactos)"),
-        controls=[
-            ft.Container(
-                content=ft.Column([
-                    ft.Row([
-                        ft.Text("Agenda de Contactos Musicales", size=18, weight=ft.FontWeight.BOLD,
-                                color=theme["text_primary"]),
-                        btn(theme, "Nuevo Contacto", ft.Icons.PERSON_ADD, lambda _: contact_dialog()),
-                    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
-                    ft.Divider(height=10, color=theme["border_color"]),
-                    contacts_col,
-                ], scroll=ft.ScrollMode.AUTO, expand=True),
-                padding=15, expand=True, bgcolor=ft.Colors.with_opacity(0.04, theme["tint"]),
-            )
-        ],
+        appbar=build_appbar(page, theme, "Roster", subtitle="Tus contactos del oficio",
+                            actions=lambda: [btn(theme, "Nuevo contacto", ft.Icons.ADD, lambda _: contact_dialog())]),
+        controls=[ft.Container(
+            ft.Column([search, contacts_col], scroll=ft.ScrollMode.AUTO, expand=True, spacing=12),
+            padding=ft.padding.symmetric(horizontal=PAGE_PAD, vertical=12), expand=True)],
     )

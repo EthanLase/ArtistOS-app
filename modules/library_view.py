@@ -24,16 +24,16 @@ from modules import catalog
 from modules import library_list as ll
 from modules.library_samples import permission_label
 from modules.musickeys import camelot
-from modules.ui_helpers import field, fmt_time
+from modules.ui_helpers import PAGE_PAD, field, fmt_time
 
 _log = applog.get_logger("library_view")
 
 SELECT_W = 40                                # la casilla de selección de cada fila
-PLAY_W, MENU_W = 48, 48                      # lo que ocupan el botón de reproducir y el menú de cada fila
+PLAY_W, MENU_W = 48, 40                      # lo que ocupan el botón de reproducir y el menú de cada fila
 COLUMNS = (                                  # (clave, ancho) de las columnas fijas, por orden
     ("type", 110), ("bpm", 52), ("key", 92), ("duration", 56), ("genre", 120), ("tags", 140), ("folder", 150),
 )
-WIDE_ONLY = ("genre", "tags", "folder")     # en «medium» no caben
+HIDDEN = {"medium": ("genre", "tags", "folder"), "large": ("tags", "folder")}     # las que no caben
 UNSORTED = ("tags",)                        # columnas sin orden: su cabecera es solo un texto
 LOAD_MORE_MARGIN = 400                       # px antes del final a los que se pide la siguiente tanda
 
@@ -89,23 +89,28 @@ class LibraryList:
         self.shown, self.loaded = [], 0
         self.selected, self.bulk = set(), dict(bulk or {})
         self.layout = ll.layout_for(width)
-        self.panel_open = None                   # None: lo decide el ancho (abierto en PC, cerrado en móvil)
+        self.panel_open = False                  # cerrado al entrar: abierto dejaba una sola pista a la vista
 
         labels = sort_labels()
-        self.search_field = field(theme, i18n.t("library.search_hint"), text_size=13, width=300,
+        self.width = width
+        self.search_field = field(theme, i18n.t("library.search_hint"), text_size=14, content_padding=10, height=48,
                                   prefix_icon=ft.Icons.SEARCH, on_change=self._on_search)
         self.sort_dd = ft.Dropdown(options=[ft.dropdown.Option(k, labels[k]) for k in ll.SORT_KEYS],
-                                   value=self.query.sort, width=200, on_change=self._on_sort_dd)
-        self.order_btn = ft.IconButton(on_click=self._toggle_order, icon_color=theme["text_secondary"])
-        self.filters_btn = ft.TextButton(icon=ft.Icons.FILTER_LIST, on_click=self._toggle_panel)
-        # Los botones del módulo (Añadir carpeta, Refrescar…): siempre a la vista en PC; en el móvil, plegados
-        # tras «Acciones», porque ocupaban casi toda la pantalla y dejaban sitio para una sola fila de la lista.
-        self.actions_open = False                # solo cuenta en el móvil
-        self.actions_btn = ft.TextButton(text=i18n.t("library.actions"), icon=ft.Icons.MORE_HORIZ,
-                                         on_click=self._toggle_actions, visible=False)
+                                   value=self.query.sort, width=150, height=48, content_padding=10, text_size=14,
+                                   bgcolor=theme["dropdown_bg"], color=theme["text_primary"],
+                                   border_color=theme["border_color"], on_change=self._on_sort_dd)
+        self.order_btn = ft.IconButton(on_click=self._toggle_order, icon_color=theme["text_secondary"], width=36)
+        compact = ft.ButtonStyle(color=theme["text_primary"], padding=ft.padding.symmetric(horizontal=8))
+        self.filters_btn = ft.TextButton(icon=ft.Icons.FILTER_LIST, on_click=self._toggle_panel, style=compact)
+        # Los botones del módulo (Refrescar, catálogo…) van plegados tras «Más»: se usan de vez en cuando y,
+        # siempre a la vista, le quitaban el sitio a la lista. Los de carpetas no: van en su propia fila.
+        self.actions_open = False
+        self.actions_btn = ft.IconButton(ft.Icons.MORE_HORIZ, tooltip=i18n.t("library.actions"), width=40,
+                                         icon_color=theme["text_primary"], on_click=self._toggle_actions,
+                                         visible=False)
         self.actions_box = ft.Container(visible=False)
         self.toolbar = ft.Row([self.search_field, self.sort_dd, self.order_btn, self.filters_btn, self.actions_btn],
-                              spacing=8, run_spacing=6, wrap=True,
+                              spacing=8, run_spacing=6,
                               vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
         self.folder_boxes = ft.Column([], spacing=0)
@@ -137,10 +142,10 @@ class LibraryList:
                 ft.Row([self.unanalyzed_sw, self.missing_sw], wrap=True, spacing=16, run_spacing=4),
                 self.clear_btn,
             ], spacing=6),
-            padding=10, border_radius=8, bgcolor=theme["card_bg"], border=ft.border.all(1, theme["border_color"]))
-        self.top = ft.Column([self.actions_box, self.toolbar, self.panel], spacing=8)
+            padding=12, border_radius=4, bgcolor=theme["card_bg"], border=ft.border.all(1, theme["border_color"]))
+        self.top = ft.Column([self.toolbar, self.actions_box, self.panel], spacing=8)
 
-        self.count_text = ft.Text("", size=12, color=theme["text_secondary"])
+        self.count_text = ft.Text("", size=13, color=theme["text_secondary"])
         self.selected_text = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=theme["accent"])
         self.hidden_text = ft.Text("", size=12, color=theme["text_secondary"])
         actions = [(k, label, icon) for k, label, icon in (
@@ -157,10 +162,10 @@ class LibraryList:
                             ft.TextButton(i18n.t("library.clear_selection"), icon=ft.Icons.DESELECT,
                                           on_click=self.clear_selection)],
                            wrap=True, spacing=8, run_spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            padding=ft.padding.symmetric(horizontal=10, vertical=4), border_radius=8, visible=False,
+            padding=ft.padding.symmetric(horizontal=10, vertical=4), border_radius=4, visible=False,
             bgcolor=theme["card_bg"], border=ft.border.all(1, theme["accent"]))
         self.header = ft.Container(padding=ft.padding.symmetric(horizontal=6))
-        self.list_view = ft.ListView(expand=True, spacing=6, padding=4, on_scroll_interval=100,
+        self.list_view = ft.ListView(expand=True, spacing=0, padding=0, on_scroll_interval=100,
                                      on_scroll=self._on_scroll)
         self._refresh_toolbar()
         self._refresh_panel()
@@ -252,7 +257,7 @@ class LibraryList:
             self.count_text.value = i18n.t("library.count", shown=len(self.shown), total=self.total())
             self._refresh_toolbar()
             self._refresh_selection()
-            _upd(self.list_view, self.count_text, self.top, self.selection_bar)
+            _upd(self.header, self.list_view, self.count_text, self.top, self.selection_bar)
 
     def load_more(self, e=None):
         """Añade la siguiente tanda al final (otra lista, nunca `append`)."""
@@ -269,6 +274,10 @@ class LibraryList:
     def set_width(self, width):
         """Cambia entre filas con columnas y filas sencillas. Devuelve True si cambió (y repintó)."""
         layout = ll.layout_for(width)
+        resized, self.width = self.width != width, width
+        if resized and layout == self.layout == "narrow":
+            self._fit_toolbar()
+            _upd(self.search_field)
         if layout == self.layout and self.list_view.controls:
             return False
         with self.lock:
@@ -294,7 +303,7 @@ class LibraryList:
                                     weight=ft.FontWeight.BOLD if bold else None), width=width)
 
     def _columns(self):
-        return [(k, w) for k, w in COLUMNS if self.layout == "wide" or k not in WIDE_ONLY]
+        return [(k, w) for k, w in COLUMNS if k not in HIDDEN.get(self.layout, ())]
 
     def _row(self, t):
         theme, missing = self.theme, bool(t.get("missing"))
@@ -309,21 +318,21 @@ class LibraryList:
                 tooltip=i18n.t("library.select_tooltip"),
                 on_change=lambda e, tid=t.get("id"): self.toggle_select(tid, bool(e.control.value))), width=SELECT_W)
             lead = self.play_button(t)
-            menu = ft.PopupMenuButton(items=self.menu_items(t), icon=ft.Icons.MORE_VERT)
+            menu = ft.PopupMenuButton(items=self.menu_items(t), icon=ft.Icons.MORE_VERT,
+                                      icon_color=theme["text_secondary"])
         title = [ft.Text(t["title"], size=14, weight=ft.FontWeight.BOLD, color=theme["text_primary"],
                          max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                  ft.Text(self.artist_label(t.get("artist", "")), size=12, color=theme["text_secondary"],
                          max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)]
         if missing:
-            title.append(ft.Text(i18n.t("library.missing_badge"), size=11, color=theme["danger"]))
+            title.append(ft.Text(i18n.t("library.missing_badge"), size=12, color=theme["danger"]))
         if self.layout == "narrow":
             labels = " · ".join(x for x in (self._type_label(t), self._tags_label(t)) if x)
             if labels:
-                title.append(ft.Text(labels, size=11, color=theme["accent"], max_lines=1,
+                title.append(ft.Text(labels, size=12, color=theme["accent"], max_lines=1,
                                      overflow=ft.TextOverflow.ELLIPSIS))
             chips = self.chips(theme, t)
-            if chips:
-                title.append(ft.Row(chips, wrap=True, spacing=6))
+            title += chips
             cells = []
         else:
             values = {"type": self._type_label(t) or "—", "bpm": str(t.get("bpm") or "—"),
@@ -335,8 +344,8 @@ class LibraryList:
         return ft.Container(
             content=ft.Row([select, lead, self._title(t, title, missing), *cells, menu],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
-            padding=6, bgcolor=theme["card_bg"], border_radius=8, opacity=0.6 if missing else None,
-            border=ft.border.all(1, theme["border_color"]), data=t.get("id"))
+            padding=ft.padding.symmetric(horizontal=6, vertical=5), opacity=0.6 if missing else None,
+            border=ft.border.only(bottom=ft.BorderSide(1, theme["border_color"])), data=t.get("id"))
 
     def _title(self, t, lines, missing):
         """El título y lo que va debajo. Pulsarlo abre la ficha, si LaSelecta pasó `on_open`."""
@@ -380,19 +389,18 @@ class LibraryList:
                 if self.query.sort == key else None
             b = ft.TextButton(text, icon=arrow, on_click=lambda e: self.sort_by(key),
                               style=ft.ButtonStyle(color=theme["accent"] if arrow else theme["text_secondary"],
-                                                   padding=ft.padding.symmetric(horizontal=4)))
-            return ft.Container(b, width=width, expand=expand)
+                                                   padding=0, alignment=ft.alignment.center_left))
+            return ft.Container(b, width=width, expand=expand, alignment=ft.alignment.center_left)
 
         short.update(type=i18n.t("library.col_type"), tags=i18n.t("library.col_tags"))
 
         def plain(text, width):
-            return ft.Container(ft.Text(text, size=13, color=theme["text_secondary"]), width=width,
-                                padding=ft.padding.symmetric(horizontal=4))
+            return ft.Container(ft.Text(text, size=13, color=theme["text_secondary"]), width=width)
 
         cells = [plain(short[k], w) if k in UNSORTED else sort_btn(k, short.get(k, labels[k]), w)
                  for k, w in self._columns()]
-        self.header.content = ft.Row([ft.Container(width=SELECT_W + 8 + PLAY_W), sort_btn("title", labels["title"], expand=True),
-                                      *cells, ft.Container(width=MENU_W)], spacing=8)
+        self.header.content = ft.Row([ft.Container(width=SELECT_W + 8 + PLAY_W),
+                                      sort_btn("title", labels["title"], expand=True), *cells, ft.Container(width=MENU_W)], spacing=8)
         self.header.visible = self.layout != "narrow"
 
     # ------------------------------------------------------------ búsqueda, orden y filtros
@@ -425,7 +433,7 @@ class LibraryList:
         _upd(self.top)
 
     def set_actions(self, control):
-        """Los botones del módulo, que se enseñan encima del buscador (PC) o tras «Acciones» (móvil)."""
+        """Los botones del módulo, que se enseñan al pulsar «Más»."""
         with self.lock:
             self.actions_box.content = control
             self._refresh_actions()
@@ -437,14 +445,18 @@ class LibraryList:
         _upd(self.top)
 
     def _refresh_actions(self):
-        narrow = self.layout == "narrow"
+        self._fit_toolbar()
         has = self.actions_box.content is not None
-        self.actions_btn.visible = narrow and has
+        self.actions_btn.visible = has
         self.actions_btn.icon = ft.Icons.EXPAND_LESS if self.actions_open else ft.Icons.MORE_HORIZ
-        self.actions_box.visible = has and (self.actions_open or not narrow)
-        # Lista nueva, no cambio en el sitio (ver «No ampliar en el sitio una lista que está en pantalla»)
-        self.top.controls = ([self.toolbar, self.actions_box, self.panel] if narrow
-                             else [self.actions_box, self.toolbar, self.panel])
+        self.actions_box.visible = has and self.actions_open
+
+    def _fit_toolbar(self):
+        """En PC todo va en una fila y el buscador ocupa lo que sobre; en el móvil el buscador llena la primera."""
+        narrow = self.layout == "narrow"
+        self.toolbar.wrap = narrow
+        self.search_field.expand = None if narrow else True      # nunca `expand` en una fila que salta de línea
+        self.search_field.width = max(200, self.width - 2 * PAGE_PAD) if narrow and self.width else None
 
     def _on_unanalyzed(self, e=None):
         self.query.only_unanalyzed = bool(self.unanalyzed_sw.value)
@@ -536,7 +548,6 @@ class LibraryList:
         self.missing_sw.label = i18n.t("library.show_missing", n=missing)
         self.missing_sw.value, self.unanalyzed_sw.value = self.query.show_missing, self.query.only_unanalyzed
         self.missing_sw.visible = bool(missing) or self.query.show_missing
-        opened = self.panel_open if self.panel_open is not None else self.layout != "narrow"
-        self.panel.visible = opened
+        self.panel.visible = self.panel_open
         self._refresh_actions()
         self._refresh_toolbar()

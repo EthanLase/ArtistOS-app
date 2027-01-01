@@ -3,9 +3,10 @@ ArtistOS - LaSelecta (Beats & Descargas & Gig Sync)
 
 Pestañas:
   1. Biblioteca  - búsqueda, orden (incl. rueda Camelot), análisis BPM/tonalidad, editor de género.
-  2. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
-  3. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
-  4. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
+  2. Géneros     - la música por géneros, clasificar la que no tiene y ordenar las carpetas (modules/genre_view.py).
+  3. Tracklist   - listas reutilizables, reproducibles y exportables (M3U8, CSV, Serato .crate).
+  4. Gig Sync    - Sincronización inteligente de directos con discos externos o portátiles basada en Tracklists.
+  5. Descargas   - YouTube / SoundCloud / Spotify (yt-dlp). Está en modules/downloads.py.
                    Va la última para que quitarla (ADR 0019) no mueva las demás.
 
 El reproductor (con cola, anterior/siguiente) es común a las pestañas.
@@ -23,6 +24,7 @@ import flet as ft
 from modules import catalog
 from modules import data_store as ds
 from modules import downloads
+from modules import genre_view
 from modules import gig_sync
 from modules import legacy_import
 from modules import library_labels
@@ -39,12 +41,13 @@ from modules import tracklists as tl
 from modules import applog
 from modules import i18n
 from modules import media_access
+from modules import organize
 from modules.player import get_player
 from modules.musickeys import camelot, detect_key  # noqa: F401
 from modules.library_list import filter_tracks, sort_tracks  # noqa: F401  (las usan Tracklist y las pruebas)
 from modules.theme_manager import get_theme_colors
 from modules.ui_helpers import (
-    is_desktop, open_with_system, register_cleanup, snack, fmt_time,
+    PAGE_PAD, is_desktop, open_with_system, register_cleanup, snack, fmt_time, badge, content_width,
     btn, field, build_appbar, form_dialog, confirm_dialog,
 )
 
@@ -260,30 +263,18 @@ def _upd(*controls):
             _log.debug("No se pudo refrescar un control", exc_info=True)
 
 
-def pill(theme, text, color):
-    return ft.Container(
-        content=ft.Text(text, size=11, color=theme["text_primary"], weight=ft.FontWeight.BOLD),
-        padding=ft.padding.symmetric(horizontal=8, vertical=2),
-        bgcolor=ft.Colors.with_opacity(0.18, color), border_radius=10,
-    )
-
-
 def track_chips(theme, t):
-    cam = camelot(t.get("key", ""))
-    chips = []
-    if t.get("bpm"):
-        chips.append(pill(theme, f"{t['bpm']} BPM", theme["accent"]))
-    if t.get("key"):
-        chips.append(pill(theme, f"{t['key']} · {cam}" if cam else t["key"], theme["warn"]))
-    if t.get("duration"):
-        chips.append(pill(theme, fmt_time(t["duration"]), theme["text_secondary"]))
-    if t.get("genre"):
-        chips.append(pill(theme, t["genre"], theme["dark_accent"]))
-    return chips
+    """BPM, tonalidad, duración y género de una pista, en una sola línea (en una lista: vacía si no hay nada)."""
+    key, cam = t.get("key") or "", camelot(t.get("key", ""))
+    parts = [f"{t['bpm']} BPM" if t.get("bpm") else "", f"{key} · {cam}" if key and cam else key,
+             fmt_time(t["duration"]) if t.get("duration") else "", t.get("genre") or ""]
+    text = " · ".join(p for p in parts if p)
+    return [ft.Text(text, size=12, color=theme["text_secondary"], max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS)] if text else []
 
 
 # Posición de cada pestaña. Se abre en la primera.
-TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS = range(4)
+TAB_LIBRARY, TAB_GENRES, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS = range(5)
 
 
 def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
@@ -294,6 +285,11 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     cfg = get_cfg(desktop)
     inject_tool_paths()
     prepare_catalog(cfg)
+    try:
+        organize.recover()           # si la app se cerró mientras ordenaba las carpetas
+    except Exception:
+        _log.warning("No se pudo revisar si quedó algo a medio ordenar", exc_info=True)
+    moves_seen = {"n": organize.changes()}
     # Las tracklists viven en el catálogo; la pantalla trabaja con el formato de siempre y las guarda enteras.
     try:
         lists = tl.catalog_load()
@@ -459,7 +455,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     lib_view = library_view.LibraryList(
         page, theme, lists_lock, chips=lambda th, t: track_chips(th, t),
         play_button=lambda t: library_play_button(t), menu_items=lambda t: library_menu(t),
-        on_reset=lib_buttons.clear, artist_label=artist_label, width=page.width,
+        on_reset=lib_buttons.clear, artist_label=artist_label, width=content_width(page),
         bulk={"type": lambda ts: labels.choose_type(ts), "tags": lambda ts: labels.choose_tags(ts),
               "tracklist": lambda ts: pick_playlist_dialog(ts), "write": lambda ts: sheet.write_files(ts)},
         on_open=lambda t: sheet.open(t))
@@ -468,7 +464,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     samples = library_samples.SampleDialogs(page, theme, on_changed=lambda: load_library())
     sheet = library_sheet.SheetDialogs(page, theme, on_changed=lambda: load_library(),
                                        pick_file=pick_license_file if can_pick else None)
-    pl_list = ft.ListView(expand=True, spacing=6, padding=4)
+    pl_list = ft.ListView(expand=True, spacing=0, padding=0)
 
     @one_at_a_time
     def refresh_play_icons():
@@ -485,14 +481,14 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ============================================================ BIBLIOTECA
     count_text = lib_view.count_text
-    lib_folder_text = ft.Text("", size=11, color=theme["text_secondary"], max_lines=2,
+    lib_folder_text = ft.Text("", size=13, color=theme["text_secondary"], max_lines=2,
                               overflow=ft.TextOverflow.ELLIPSIS)
-    scan_text = ft.Text("", size=12, color=theme["accent"], visible=False)
-    scan_bar = ft.ProgressBar(value=None, color=theme["accent"], bar_height=6, visible=False)
-    analysis_text = ft.Text("", size=12, color=theme["accent"])
-    analysis_bar = ft.ProgressBar(value=0, color=theme["accent"], bar_height=6, visible=False)
+    scan_text = ft.Text("", size=13, color=theme["text_secondary"], visible=False)
+    scan_bar = ft.ProgressBar(value=None, color=theme["accent"], bar_height=4, visible=False)
+    analysis_text = ft.Text("", size=13, color=theme["text_secondary"])
+    analysis_bar = ft.ProgressBar(value=0, color=theme["accent"], bar_height=4, visible=False)
     access = {"level": media_access.ALL}
-    access_text = ft.Text("", size=12, color=theme["danger"], visible=False)
+    access_text = ft.Text("", size=13, color=theme["danger"], visible=False)
 
     def show_access(level):
         """Avisa de lo que el permiso de Android no deja leer (fuera de Android siempre es ALL)."""
@@ -513,7 +509,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
         playing = player.playing and t["path"] == player.current_path
         play_b = ft.IconButton(ft.Icons.PAUSE_CIRCLE if playing else ft.Icons.PLAY_CIRCLE,
-                               icon_color=theme["accent"], icon_size=34, on_click=play)
+                               icon_color=theme["accent"], icon_size=30, on_click=play)
         lib_buttons.setdefault(t["path"], []).append(play_b)
         return play_b
 
@@ -546,6 +542,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
             paths = []
         lib_folder_text.value = (i18n.t("library.folders", folders=" · ".join(paths)) if paths
                                  else i18n.t("library.no_folders"))
+        lib_folder_text.visible = not paths          # con carpetas, están en el botón «Carpetas»
         _upd(lib_folder_text)
 
     def load_library():
@@ -567,6 +564,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         lib["beat_type"] = next((k["id"] for k in kinds if k.get("builtin") == "beat"), None)
         lib_view.set_data(every, folders, kinds, tags)
         render_library()
+        genres.set_data(lib["tracks"])
 
     def set_scan_ui(running, text=""):
         cancel_scan_btn.visible = scan_bar.visible = running
@@ -590,7 +588,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         """Repinta y, lo último, el resumen: cuando se lee, la biblioteca y las tracklists ya están al día."""
         if state["alive"] and not isinstance(error, library_scan.ScanBusy):
             load_library()
-            if summary and (summary["relocated"] or summary["linked_entries"]):
+            moved = moves_seen["n"] != organize.changes()     # otra vista acabó de ordenar mientras se abría esta
+            if moved or summary and (summary["relocated"] or summary["linked_entries"]):
+                moves_seen["n"] = organize.changes()
                 reload_lists()
             else:
                 sync_tracklist_views()      # el BPM y la tonalidad de las tracklists salen de la biblioteca
@@ -598,7 +598,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                 set_scan_ui(False)
                 snack(page, i18n.t("library.scan_failed", error=error))
             else:
+                changed = summary["added"] or summary["relocated"] or summary["missing"]
                 text = i18n.t("library.scan_cancelled") if summary["cancelled"] else i18n.t(
+                    "library.scan_nothing_new") if not changed else i18n.t(
                     "library.scan_done", added=summary["added"], relocated=summary["relocated"],
                     missing=summary["missing"])
                 set_scan_ui(False, "" if summary["no_access"] else text)
@@ -728,7 +730,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     # ---- Análisis de BPM / tonalidad / duración (hilo aparte, cancelable, con caché en el JSON)
     analysis_text.visible = False
-    analyze_btn = btn(theme, "Analizar BPM y tonalidad", ft.Icons.GRAPHIC_EQ, None)
+    analyze_btn = btn(theme, "Analizar BPM y tonalidad", ft.Icons.GRAPHIC_EQ, None, bgcolor=theme["neutral_btn"])
     cancel_analysis_btn = btn(theme, "Cancelar", ft.Icons.CANCEL, None, bgcolor=theme["danger"], visible=False)
     if not have_librosa:
         analyze_btn.disabled = True
@@ -803,9 +805,9 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     cancel_analysis_btn.on_click = cancel_analysis
 
     # ============================================================ TRACKLIST
-    pl_info = ft.Text("", size=12, color=theme["text_secondary"])
-    pl_dd = ft.Dropdown(options=[], width=260, content_padding=8, bgcolor=theme["dropdown_bg"],
-                        color=theme["text_primary"], border_color=theme["border_color"])
+    pl_info = ft.Text("", size=13, color=theme["text_secondary"])
+    pl_dd = ft.Dropdown(options=[], width=260 if (page.width or 1000) >= 600 else max(150, page.width - 2 * PAGE_PAD - 196),
+                        content_padding=10, height=48, text_size=14, bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
 
     def save_lists():
         """Guarda las tracklists en el catálogo (y la elegida, que es un ajuste, en el JSON)."""
@@ -878,7 +880,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     def playlist_row(i, last, t, playlist):
         missing = t["missing"]
-        play_b = ft.IconButton(ft.Icons.PLAY_CIRCLE, icon_color=theme["accent"], icon_size=34, disabled=missing,
+        play_b = ft.IconButton(ft.Icons.PLAY_CIRCLE, icon_color=theme["accent"], icon_size=30, disabled=missing,
                                tooltip="Reproducir desde aquí",
                                on_click=lambda e: player.play(t, runtime_tracks(playlist),
                                                               f"Tracklist: {playlist['name']}", i))
@@ -914,7 +916,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                             tooltip=i18n.t("tracklist.drag")),
             content_feedback=ft.Container(
                 content=ft.Text(t["title"], size=13, color=theme["text_primary"], max_lines=1),
-                padding=8, bgcolor=theme["card_bg"], border_radius=8,
+                padding=8, bgcolor=theme["card_bg"], border_radius=4,
                 border=ft.border.all(1, theme["accent"])),
         )
 
@@ -931,17 +933,18 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                             max_lines=1,
                             overflow=ft.TextOverflow.ELLIPSIS,
                             color=theme["danger"] if missing else theme["text_secondary"]),
-                    ft.Row(chips, wrap=True, spacing=6, run_spacing=4) if chips else ft.Container(height=0),
+                    *chips,
                     *find,
                 ], spacing=2, expand=True),
-                ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=18, disabled=(i == 0), tooltip="Subir",
+                ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=18, width=36, disabled=(i == 0), tooltip="Subir",
                               icon_color=theme["text_secondary"], on_click=lambda e: move(-1)),
-                ft.IconButton(ft.Icons.ARROW_DOWNWARD, icon_size=18, disabled=last, tooltip="Bajar",
+                ft.IconButton(ft.Icons.ARROW_DOWNWARD, icon_size=18, width=36, disabled=last, tooltip="Bajar",
                               icon_color=theme["text_secondary"], on_click=lambda e: move(1)),
-                ft.IconButton(ft.Icons.CLOSE, icon_size=18, tooltip="Quitar de la tracklist",
-                              icon_color=theme["danger"], on_click=lambda e: remove()),
+                ft.IconButton(ft.Icons.CLOSE, icon_size=18, width=36, tooltip="Quitar de la tracklist",
+                              icon_color=theme["text_secondary"], on_click=lambda e: remove()),
             ], vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
-            padding=6, bgcolor=theme["card_bg"], border_radius=8, border=ft.border.all(1, theme["border_color"]),
+            padding=ft.padding.symmetric(horizontal=6, vertical=5),
+            border=ft.border.only(bottom=ft.BorderSide(1, theme["border_color"])),
         ))
 
     @one_at_a_time
@@ -951,8 +954,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
         p = active_playlist()
         if p is None:
             pl_info.value = "No hay tracklists creadas."
-            rows.append(ft.Text("Pulsa «Nueva» para crear la primera tracklist.", size=12,
-                                italic=True, color=theme["text_secondary"]))
+            rows.append(ft.Text("Pulsa «+» para crear la primera tracklist.", size=14, color=theme["text_secondary"]))
         else:
             tracks = runtime_tracks(p)
             n_missing = sum(1 for t in tracks if t["missing"])
@@ -960,7 +962,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                              + (f" · ⚠️ {n_missing} sin archivo" if n_missing else ""))
             if not tracks:
                 rows.append(ft.Text("Lista vacía. Usa «Añadir temas» o el menú ⋮ de la biblioteca.",
-                                    size=12, italic=True, color=theme["text_secondary"]))
+                                    size=14, color=theme["text_secondary"]))
             for i, t in enumerate(tracks):
                 rows.append(playlist_row(i, i == len(tracks) - 1, t, p))
         pl_list.controls = rows
@@ -1069,7 +1071,7 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     def add_tracks_dialog(e=None):
         p = active_playlist()
         if p is None:
-            snack(page, "Crea primero una tracklist con «Nueva».")
+            snack(page, "Crea primero una tracklist con «+».")
             return
         if not lib["tracks"]:
             load_library()
@@ -1287,22 +1289,40 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
 
     gig = gig_sync.GigSyncTab(
         page, theme, cfg, playlists=lambda: tl.get_playlists(lists), playlist=sync_playlist,
-        tracks_of=runtime_tracks, artist_label=artist_label, pill=pill, pick_destination=pick_sync_dest,
+        tracks_of=runtime_tracks, artist_label=artist_label, pill=badge, pick_destination=pick_sync_dest,
         find_original=relocator.start if desktop else None,
         find_all=relocator.start_all if desktop else None, missing_count=missing_count)
 
+    # ============================================================ GÉNEROS (en modules/genre_view.py)
+    tab_pad = ft.padding.only(left=PAGE_PAD, right=PAGE_PAD, top=14, bottom=8)
+
+    def after_organize():
+        """Los archivos han cambiado de sitio: las fichas y las tracklists se releen del catálogo."""
+        if state["alive"]:
+            moves_seen["n"] = organize.changes()
+            load_library()
+            reload_lists()
+
+    genres = genre_view.GenreTab(
+        page, theme, player, suggested=DEFAULT_GENRES, artist_label=artist_label, can_move=desktop,
+        on_changed=lambda: load_library(), on_moved=after_organize, padding=tab_pad,
+        busy=lambda: i18n.t("genres.analysis_busy") if state["analyzing"] else "")
+
     # ============================================================ MONTAJE DE VISTAS
+    # Las carpetas van siempre a la vista: dentro de «Más» el usuario no las encontraba. El recuento comparte su fila.
+    folders_row = ft.Row([
+        btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library, visible=can_pick),
+        btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
+            bgcolor=theme["neutral_btn"], tooltip=i18n.t("library.folders_tooltip")),
+        count_text,
+    ], spacing=8, run_spacing=6, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
     lib_view.set_actions(
-            ft.Row([btn(theme, i18n.t("library.add_folder"), ft.Icons.CREATE_NEW_FOLDER, pick_library,
-                        visible=can_pick),
-                    btn(theme, i18n.t("library.folders_button"), ft.Icons.FOLDER_OPEN, folders_dialog,
-                        bgcolor=theme["neutral_btn"]),
-                    btn(theme, i18n.t("library.labels_button"), ft.Icons.LABEL_OUTLINE, labels.manage,
+            ft.Row([btn(theme, i18n.t("library.labels_button"), ft.Icons.LABEL_OUTLINE, labels.manage,
                         bgcolor=theme["neutral_btn"]),
                     btn(theme, i18n.t("samples.manage_button"), ft.Icons.LIBRARY_MUSIC, samples.manage,
                         bgcolor=theme["neutral_btn"]),
-                    btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library),
-                    cancel_scan_btn, analyze_btn, cancel_analysis_btn,
+                    btn(theme, "Refrescar", ft.Icons.REFRESH, scan_library, bgcolor=theme["neutral_btn"]),
+                    analyze_btn,
                     btn(theme, i18n.t("catalog.export"), ft.Icons.UPLOAD_FILE, pick_catalog_export,
                         bgcolor=theme["neutral_btn"], disabled=not desktop,
                         tooltip=i18n.t("catalog.export_tooltip") if desktop
@@ -1312,38 +1332,44 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
                    spacing=8, run_spacing=6, wrap=True))
     library_tab = ft.Container(
         content=ft.Column([
-            lib_view.top, lib_folder_text, count_text,
-            analysis_text, analysis_bar, access_text, scan_text, scan_bar, lib_view.selection_bar, lib_view.header,
+            lib_view.top, folders_row, lib_folder_text,
+            analysis_text, analysis_bar, access_text, scan_text, scan_bar,
+            ft.Row([cancel_scan_btn, cancel_analysis_btn], spacing=8, wrap=True),   # solo mientras hay algo en marcha
+            lib_view.selection_bar, lib_view.header,
             list_view,
-        ], spacing=8), padding=15, expand=True)
+        ], spacing=8), padding=tab_pad, expand=True)
 
     tracklist_tab = ft.Container(
         content=ft.Column([
             ft.Row([
                 pl_dd,
-                btn(theme, "Nueva", ft.Icons.ADD, new_playlist_dialog),
-                ft.IconButton(ft.Icons.EDIT, icon_color=theme["text_secondary"], tooltip="Renombrar tracklist",
+                ft.IconButton(ft.Icons.ADD, width=40, icon_color=theme["accent"], tooltip="Nueva tracklist",
+                              on_click=new_playlist_dialog),
+                ft.IconButton(ft.Icons.EDIT, width=40, icon_color=theme["text_secondary"], tooltip="Renombrar tracklist",
                               on_click=rename_playlist_dialog),
-                ft.IconButton(ft.Icons.CONTENT_COPY, icon_color=theme["text_secondary"],
+                ft.IconButton(ft.Icons.CONTENT_COPY, width=40, icon_color=theme["text_secondary"],
                               tooltip=i18n.t("tracklist.duplicate"), on_click=duplicate_playlist_dialog),
-                ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_color=theme["danger"], tooltip="Eliminar tracklist",
+                ft.IconButton(ft.Icons.DELETE_OUTLINE, width=40, icon_color=theme["text_secondary"], tooltip="Eliminar tracklist",
                               on_click=delete_playlist),
             ], wrap=True, spacing=8, run_spacing=6),
             ft.Row([
-                btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, add_tracks_dialog, bgcolor=theme["neutral_btn"]),
                 btn(theme, "Reproducir lista", ft.Icons.PLAY_ARROW, lambda e: play_playlist(0, restart=True)),
+                btn(theme, "Añadir temas", ft.Icons.PLAYLIST_ADD, add_tracks_dialog, bgcolor=theme["neutral_btn"]),
                 btn(theme, "Exportar", ft.Icons.IOS_SHARE, export_dialog, bgcolor=theme["neutral_btn"]),
                 btn(theme, i18n.t("m3u.import"), ft.Icons.FILE_OPEN, pick_m3u, bgcolor=theme["neutral_btn"],
                     tooltip=i18n.t("m3u.import_tooltip")),
                 find_all_btn,
             ], wrap=True, spacing=8, run_spacing=6),
             pl_info, pl_list,
-        ], spacing=8), padding=15, expand=True)
+        ], spacing=8), padding=tab_pad, expand=True)
 
     def show_tab(idx):
         ds.STATE["laselecta_tab"] = idx          # solo en memoria: para volver aquí tras pasar por Ajustes
         if idx != TAB_DOWNLOADS and not state["scanned"]:     # las demás usan la biblioteca
             scan_library()
+        genres.visible = idx == TAB_GENRES
+        if idx == TAB_GENRES:
+            genres.show()
         if idx == TAB_TRACKLIST:
             render_playlist()
         if idx == TAB_GIG:
@@ -1356,17 +1382,18 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     # Venimos de Ajustes: la misma pestaña que estabas viendo. Si no, se empieza en Biblioteca.
     restoring = ds.STATE.get("restore_view") == "/laselecta"
     start_tab = ds.STATE.get("laselecta_tab", TAB_LIBRARY) if restoring else TAB_LIBRARY
-    start_tab = start_tab if start_tab in (TAB_LIBRARY, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS) else TAB_LIBRARY
+    start_tab = start_tab if start_tab in (TAB_LIBRARY, TAB_GENRES, TAB_TRACKLIST, TAB_GIG, TAB_DOWNLOADS) else TAB_LIBRARY
     ds.STATE["laselecta_tab"] = start_tab
     tabs = ft.Tabs(
         selected_index=start_tab, animation_duration=200, expand=True, on_change=on_tab_change,
         indicator_color=theme["accent"], label_color=theme["accent"],
-        unselected_label_color=theme["text_secondary"],
+        unselected_label_color=theme["text_secondary"], divider_color=theme["border_color"],
         tabs=[
-            ft.Tab(text="Biblioteca", icon=ft.Icons.LIBRARY_MUSIC, content=library_tab),
-            ft.Tab(text="Tracklist", icon=ft.Icons.QUEUE_MUSIC, content=tracklist_tab),
-            ft.Tab(text="Gig Sync", icon=ft.Icons.USB, content=gig.container),
-            ft.Tab(text="Descargas", icon=ft.Icons.CLOUD_DOWNLOAD, content=downloader.container),
+            ft.Tab(text="Biblioteca", content=library_tab),
+            ft.Tab(text=i18n.t("genres.tab"), content=genres.container),
+            ft.Tab(text="Tracklist", content=tracklist_tab),
+            ft.Tab(text="Gig Sync", content=gig.container),
+            ft.Tab(text="Descargas", content=downloader.container),
         ],
     )
 
@@ -1378,18 +1405,19 @@ def build_laselecta_view(page: ft.Page, file_picker: ft.FilePicker):
     gig.refresh_playlists()
 
     def on_resized(e=None):
-        lib_view.set_width(page.width)       # filas con columnas o sencillas; solo repinta si cambia
+        lib_view.set_width(content_width(page))       # filas con columnas o sencillas; solo repinta si cambia
 
     # main.run_cleanups lo anula al cambiar de ruta, y Player.decorate_view se encadena después
     page.on_resized = on_resized
 
     register_cleanup(page, lambda: (state.update(alive=False), state["scan_cancel"].set()))
+    register_cleanup(page, genres.close)
     register_cleanup(page, gig.close)
     register_cleanup(page, relocator.close)
     register_cleanup(page, downloader.close)
 
     return ft.View(
         route="/laselecta", bgcolor=theme["bg_main"], padding=0,
-        appbar=build_appbar(page, theme, "ArtistOS - LaSelecta (Beats, Descargas & Gig Sync)"),
-        controls=[ft.Container(content=tabs, expand=True, bgcolor=ft.Colors.with_opacity(0.04, theme["tint"]))],
+        appbar=build_appbar(page, theme, "LaSelecta", subtitle="Tu música, tus beats y tus sesiones"),
+        controls=[ft.Container(content=tabs, expand=True)],
     )

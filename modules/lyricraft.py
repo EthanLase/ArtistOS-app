@@ -13,8 +13,9 @@ from modules import applog
 from modules import beat_use
 from modules import i18n
 from modules import metronome_sound
+from modules import shell
 from modules.player import get_player
-from modules.ui_helpers import is_desktop, open_with_system, register_cleanup, snack, btn
+from modules.ui_helpers import content_width, is_desktop, open_with_system, register_cleanup, snack, btn
 
 _log = applog.get_logger("lyricraft")
 
@@ -172,40 +173,42 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     # ------------------------------------------------------------ controles
     track_title_field = ft.TextField(
-        hint_text="Título del tema...", text_size=14, text_style=ft.TextStyle(weight=ft.FontWeight.BOLD),
-        width=190, border_color=theme["border_color"], focused_border_color=theme["accent"],
+        label="Título", label_style=ft.TextStyle(color=theme["text_secondary"], size=14), text_size=14, text_style=ft.TextStyle(weight=ft.FontWeight.BOLD),
+        width=200, height=44, border_radius=4, border_color=theme["border_color"], focused_border_color=theme["accent"],
         color=theme["text_primary"], content_padding=8,
     )
     lyrics_field = ft.TextField(
         multiline=True, min_lines=8, hint_text="Escribe tus barras y estructura del tema aquí...",
-        hint_style=ft.TextStyle(color=theme["text_secondary"]), border_color=theme["border_color"],
+        hint_style=ft.TextStyle(color=theme["text_secondary"]), border_color=theme["border_color"], border_radius=4,
         focused_border_color=theme["accent"], text_size=16, color=theme["text_primary"],
         text_align=ft.TextAlign.LEFT, expand=True,
     )
 
     led_icon = ft.Icon(ft.Icons.CIRCLE, size=12, color=theme["ok"])
-    led_label = ft.Text("Guardado", size=12, color=theme["text_secondary"])
-    save_status = ft.Row([led_icon, led_label], spacing=5)
+    led_label = ft.Text("Guardado", size=13, color=theme["text_secondary"])
+    save_status = ft.Row([led_icon, led_label], spacing=6, expand=True)
 
     font_slider = ft.Slider(min=12, max=48, divisions=36, value=16, label="{value}px", width=120,
                             active_color=theme["accent"])
     color_dropdown = ft.Dropdown(
-        options=[ft.dropdown.Option(k) for k in color_map], value="Blanco", width=185, content_padding=5,
+        options=[ft.dropdown.Option(k) for k in color_map], value="Blanco", width=170, height=44, text_size=14, content_padding=8,
+        label="Color", label_style=ft.TextStyle(color=theme["text_secondary"], size=14), border_radius=4,
         bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
     align_dropdown = ft.Dropdown(
-        options=[ft.dropdown.Option(k) for k in ALIGN_MAP], value="Izquierda", width=120, content_padding=5,
+        options=[ft.dropdown.Option(k) for k in ALIGN_MAP], value="Izquierda", width=130, height=44, text_size=14, content_padding=8,
+        label="Alineación", label_style=ft.TextStyle(color=theme["text_secondary"], size=14), border_radius=4,
         bgcolor=theme["dropdown_bg"], color=theme["text_primary"], border_color=theme["border_color"])
 
-    beat_name_text = ft.Text("Sin beat cargado", size=12, color=theme["text_secondary"], italic=True,
+    beat_name_text = ft.Text("Sin beat cargado", size=14, color=theme["text_primary"],
                              max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
-    mix_name_text = ft.Text(i18n.t("lyricraft.mix_none"), size=12, color=theme["text_secondary"], italic=True,
+    mix_name_text = ft.Text(i18n.t("lyricraft.mix_none"), size=14, color=theme["text_primary"],
                             max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
 
     # ------------------------------------------------------------ estado guardado
     def set_unsaved():
         dirty["v"] = True
         led_icon.color = theme["warn"]
-        led_label.value = "Cambios pendientes..."
+        led_label.value = "Sin guardar"
         save_status.update() if ready["v"] else None
 
     def set_saved():
@@ -220,8 +223,8 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     # ------------------------------------------------------------ audio (reproductor GLOBAL)
     player = get_player(page)
-    play_btn = btn(theme, "Play Beat", ft.Icons.PLAY_ARROW)
-    mix_play_btn = btn(theme, i18n.t("lyricraft.mix_play"), ft.Icons.PLAY_ARROW)
+    play_btn = btn(theme, "Play Beat", ft.Icons.PLAY_ARROW, bgcolor=theme["neutral_btn"], height=36)
+    mix_play_btn = btn(theme, i18n.t("lyricraft.mix_play"), ft.Icons.PLAY_ARROW, bgcolor=theme["neutral_btn"], height=36)
 
     def current_beat():
         trk = get_current_track()
@@ -273,7 +276,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
 
     # ------------------------------------------------------------ metrónomo
     metro_led = ft.Icon(ft.Icons.CIRCLE, size=14, color=ft.Colors.GREY_500)
-    metro_bpm_input = ft.TextField(value="120", width=64, text_size=12, keyboard_type=ft.KeyboardType.NUMBER,
+    metro_bpm_input = ft.TextField(value="120", width=64, height=36, text_size=14, border_radius=4, keyboard_type=ft.KeyboardType.NUMBER,
                                    content_padding=5, color=theme["text_primary"], border_color=theme["border_color"])
     metronome = MetronomeController(metro_led, metro_bpm_input, metronome_sound.MetronomeSound(page),
                                     ds.STATE.get(METRO_SOUND_KEY, True))
@@ -282,10 +285,10 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         running = metronome.toggle()
         metro_btn.icon = ft.Icons.STOP if running else ft.Icons.AV_TIMER
         metro_btn.text = "Stop" if running else "Tempo"
-        metro_btn.bgcolor = ft.Colors.RED_800 if running else theme["button_bg"]
+        metro_btn.bgcolor = ft.Colors.with_opacity(0.25, theme["danger"]) if running else theme["neutral_btn"]
         page.update()
 
-    metro_btn = btn(theme, "Tempo", ft.Icons.AV_TIMER, toggle_metronome)
+    metro_btn = btn(theme, "Tempo", ft.Icons.AV_TIMER, toggle_metronome, bgcolor=theme["neutral_btn"], height=36)
     metro_sound_btn = ft.IconButton(icon_color=theme["accent"])
 
     def paint_metro_sound():
@@ -303,9 +306,9 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     paint_metro_sound()
     metronome_widget = ft.Row([
         metro_led,
-        ft.Text("BPM:", size=12, color=theme["text_secondary"], weight=ft.FontWeight.BOLD),
+        ft.Text("BPM", size=14, color=theme["text_secondary"]),
         metro_bpm_input, metro_btn, metro_sound_btn,
-    ], spacing=6)
+    ], spacing=8, tight=True)
 
     # ------------------------------------------------------------ guardado
     def save_current_track(e=None, silent=False):
@@ -503,10 +506,10 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     # ------------------------------------------------------------ selector de tema
     # Dos vistas del mismo dato: lista lateral (ancho) y desplegable (móvil). No se mueven
     # controles entre contenedores: solo se cambia cuál es visible.
-    sel_bg = "#e5d5b5" if vintage else ft.Colors.with_opacity(0.15, theme["dark_accent"])
+    sel_bg = ft.Colors.with_opacity(0.15, theme["accent"])
     side_list = ft.ListView(expand=True, spacing=2, padding=4)
     track_dd = ft.Dropdown(
-        hint_text="Elige un tema", content_padding=5, bgcolor=theme["dropdown_bg"],
+        hint_text="Elige un tema", content_padding=10, height=48, text_size=14, border_radius=4, bgcolor=theme["dropdown_bg"],
         color=theme["text_primary"], border_color=theme["border_color"], visible=False)
 
     def selected_key():
@@ -522,16 +525,15 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     def side_tile(key, title, path, sel):
         return ft.Container(
             content=ft.ListTile(
-                dense=True,
-                title=ft.Text(title, size=13, color=theme["text_primary"], max_lines=1,
+                dense=True, selected_tile_color=sel_bg,
+                title=ft.Text(title, size=14, color=theme["text_primary"], max_lines=1,
                               overflow=ft.TextOverflow.ELLIPSIS,
                               weight=ft.FontWeight.BOLD if sel else ft.FontWeight.NORMAL),
-                subtitle=ft.Text(path, size=11, color=theme["text_secondary"], max_lines=1,
+                subtitle=ft.Text(path, size=12, color=theme["text_secondary"], max_lines=1,
                                  overflow=ft.TextOverflow.ELLIPSIS),
                 selected=sel,
                 on_click=lambda e: choose(key),
             ),
-            bgcolor=sel_bg if sel else None,
             border_radius=4,
         )
 
@@ -540,7 +542,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         current_key = selected_key()
         side_list.controls = [side_tile(k, t, p, k == current_key) for k, t, p in choices]
         if not choices:
-            side_list.controls = [ft.Text("Sin temas: créalos en la pestaña Producer.", size=12, italic=True,
+            side_list.controls = [ft.Text("Sin temas: créalos en la pestaña Producer.", size=14,
                                           color=theme["text_secondary"])]
         track_dd.options = [ft.dropdown.Option(key=k, text=f"{p} › {t}") for k, t, p in choices]
         track_dd.value = current_key
@@ -563,42 +565,47 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
             ft.Divider(height=8, color=theme["border_color"]),
             side_list,
         ], expand=True),
-        width=240, bgcolor=theme["surface_bg"], padding=10, border_radius=8,
-        border=ft.border.all(1.5, theme["border_color"]),
+        width=230, bgcolor=theme["card_bg"], padding=10, border_radius=4,
+        border=ft.border.all(1, theme["border_color"]),
     )
 
     # ------------------------------------------------------------ layout
-    beat_toolbar = ft.Row([
-        btn(theme, "Cargar Beat", ft.Icons.FOLDER_OPEN, load_beat_click),
-        ft.Container(beat_name_text, width=150),
-        play_btn,
-        ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
-                      on_click=open_beat_external, visible=desktop),
-        btn(theme, "Abrir en DAW", ft.Icons.LAUNCH, open_in_daw_click,
-            bgcolor="#6b21a8" if vintage else ft.Colors.PURPLE_800, visible=desktop),
-        ft.IconButton(ft.Icons.LINK, icon_color=theme["accent"], tooltip="Vincular proyecto de DAW",
-                      on_click=link_daw_click, visible=desktop),
-    ], spacing=8, wrap=True, run_spacing=6)
+    def audio_card(icon, title, name, load_tip, on_load, play, on_open):
+        """Una tarjeta con el audio del tema (beat o mezcla): cuál es, reproducirlo y cambiarlo."""
+        return ft.Container(ft.Row([
+            ft.Icon(icon, size=20, color=theme["accent"]),
+            ft.Column([ft.Text(title, size=12, color=theme["text_secondary"]), name], spacing=0, expand=True),
+            play,
+            ft.IconButton(ft.Icons.FOLDER_OPEN, icon_size=20, width=36, height=36, icon_color=theme["text_secondary"],
+                          tooltip=load_tip, on_click=on_load),
+            ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_size=20, width=36, height=36, icon_color=theme["text_secondary"],
+                          tooltip="Abrir con reproductor del sistema", on_click=on_open, visible=desktop),
+        ], spacing=8), padding=ft.padding.symmetric(horizontal=10, vertical=6), bgcolor=theme["card_bg"], border_radius=4,
+            border=ft.border.all(1, theme["border_color"]), col={"xs": 12, "lg": 6})
 
-    mix_toolbar = ft.Row([
-        btn(theme, i18n.t("lyricraft.mix_load"), ft.Icons.MIC, load_mix_click),
-        ft.Container(mix_name_text, width=150),
-        mix_play_btn,
-        ft.IconButton(ft.Icons.OPEN_IN_NEW, icon_color=theme["accent"], tooltip="Abrir con reproductor del sistema",
-                      on_click=open_mix_external, visible=desktop),
-    ], spacing=8, wrap=True, run_spacing=6)
+    audio_cards = ft.ResponsiveRow([
+        audio_card(ft.Icons.MUSIC_NOTE, "Beat", beat_name_text, "Cargar beat", load_beat_click, play_btn,
+                   open_beat_external),
+        audio_card(ft.Icons.MIC, i18n.t("lyricraft.mix_label"), mix_name_text, i18n.t("lyricraft.mix_load"),
+                   load_mix_click, mix_play_btn, open_mix_external),
+    ], spacing=8, run_spacing=8)
+
+    tempo_toolbar = ft.Row([
+        metronome_widget,
+        btn(theme, "Abrir en DAW", ft.Icons.LAUNCH, open_in_daw_click, bgcolor=theme["neutral_btn"], height=36,
+            visible=desktop),
+        ft.IconButton(ft.Icons.LINK, icon_color=theme["text_secondary"], tooltip="Vincular proyecto de DAW",
+                      on_click=link_daw_click, visible=desktop),
+    ], spacing=16, wrap=True, run_spacing=6)
 
     format_toolbar = ft.Row([
-        ft.Text("Tema:", size=12, color=theme["text_secondary"], weight=ft.FontWeight.BOLD),
-        track_title_field,
-        ft.Text("Tamaño:", size=12, color=theme["text_secondary"]), font_slider,
-        ft.Text("Color:", size=12, color=theme["text_secondary"]), color_dropdown,
-        ft.Text("Alineación:", size=12, color=theme["text_secondary"]), align_dropdown,
-    ], spacing=8, wrap=True, run_spacing=6)
+        track_title_field, color_dropdown, align_dropdown,
+        ft.Row([ft.Text("Tamaño", size=14, color=theme["text_secondary"]), font_slider], spacing=0, tight=True),
+    ], spacing=10, wrap=True, run_spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
-    # Las cuatro barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
+    # Las barras van en un panel plegable: en el móvil, abiertas, dejaban sin sitio a la letra
     # (sobre todo con el reproductor o el teclado en pantalla). Se oculta con `visible`, sin mover controles.
-    tools_box = ft.Column([beat_toolbar, mix_toolbar, metronome_widget, format_toolbar], spacing=6)
+    tools_box = ft.Column([audio_cards, tempo_toolbar, format_toolbar], spacing=8)
 
     focus = {"on": False}  # modo «Solo letra»: solo el campo de letra, para escribir con el teclado abierto
 
@@ -628,10 +635,10 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
     bottom_row = ft.Row([
         save_status,
         ft.Row([
-            btn(theme, "Exportar TXT", ft.Icons.DOWNLOAD, export_txt, bgcolor=theme["neutral_btn"]),
-            btn(theme, "Guardar Tema", ft.Icons.SAVE, save_current_track),
-        ], spacing=10, wrap=True),
-    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True)
+            btn(theme, "Exportar", ft.Icons.DOWNLOAD, export_txt, bgcolor=theme["neutral_btn"]),
+            btn(theme, "Guardar", ft.Icons.SAVE, save_current_track),
+        ], spacing=8, tight=True),
+    ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
 
     editor_area = ft.Container(
         content=ft.Column([
@@ -642,15 +649,14 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
             lyrics_field,
             bottom_row,
         ], expand=True),
-        expand=True, padding=10, bgcolor=theme["surface_bg"], border_radius=8,
-        border=ft.border.all(1.5, theme["border_color"]),
+        expand=True,
     )
 
     body = ft.Row([side_panel, editor_area], expand=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
     layout = {"mobile": None}
 
     def is_mobile():
-        return (page.width or 1000) < MOBILE_BREAKPOINT
+        return (content_width(page) or 1000) < MOBILE_BREAKPOINT
 
     def apply_layout():
         mobile = is_mobile()
@@ -664,7 +670,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         set_tools(ds.STATE.get(TOOLS_STATE_KEY, not mobile))
 
     def set_focus(on):
-        """Entra o sale de «Solo letra». También oculta o muestra la barra del reproductor (el audio sigue)."""
+        """Entra o sale de «Solo letra». También oculta o muestra la navegación y el reproductor (el audio sigue)."""
         focus["on"] = on
         apply_layout()
         tools_btn.visible = editor_divider.visible = bottom_row.visible = not on
@@ -672,6 +678,7 @@ def build_lyricraft_tab(page: ft.Page, file_picker: ft.FilePicker, theme, state)
         solo_btn.text = "Salir" if on else "Solo letra"
         solo_btn.icon = ft.Icons.FULLSCREEN_EXIT if on else ft.Icons.FULLSCREEN
         player.set_bar_visible(not on)
+        shell.set_nav_visible(page, not on)
         refresh()
 
     solo_btn.on_click = lambda e=None: set_focus(not focus["on"])

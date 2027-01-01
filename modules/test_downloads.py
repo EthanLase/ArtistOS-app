@@ -349,8 +349,8 @@ class SpotifyTests(Base):
 # ---------------------------------------------------------------- lista completa
 LIST = "https://www.youtube.com/watch?v=inventado&list=PLinventada"
 NO_LIST = ("⚠ No se ha podido leer la lista de este enlace: solo aparece un vídeo. No se ha descargado nada. "
-           "Si quieres solo ese vídeo, desactiva «Descargar lista de reproducción completa» y vuelve a pulsar "
-           "«INICIAR DESCARGA».")
+           "Si quieres solo ese vídeo, desactiva «Lista completa» y vuelve a pulsar "
+           "«Descargar».")
 
 
 class PlaylistLinkTests(unittest.TestCase):

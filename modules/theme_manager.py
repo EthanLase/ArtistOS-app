@@ -10,7 +10,7 @@ LIGHT_MODES = ("Clasico", "Vintage")
 # módulo las superficies se tiñen un poco con el color del módulo.
 BRAND = {
     "Oscuro": {"accent": "#19C2C9", "tint": "#19C2C9", "dark_accent": "#0e8a90", "classic_btn": "#0e8a90"},
-    "Clasico": {"accent": "#6D4AFF", "tint": "#8A6CFF", "dark_accent": "#7B5CFF", "classic_btn": "#7B5CFF"},
+    "Clasico": {"accent": "#6D4AFF", "tint": "#8A6CFF", "dark_accent": "#7B5CFF", "classic_btn": "#6D4AFF"},
     "Vintage": {"accent": "#6B2D5C", "tint": "#6B2D5C", "dark_accent": "#6B2D5C", "classic_btn": "#6B2D5C"},
 }
 # Tipografías de cada modo (docs/branding): «head» para titulares y marca, «body» para textos y cifras.
@@ -33,7 +33,7 @@ FONT_FILES = {
 # Esquinas de botones, campos y tarjetas globales. Es la forma de los botones de «Sesión» para todos los modos.
 RADIUS = 4
 # Cuánto se tiñen fondo, superficies y bordes con el color del módulo (0 = nada, 1 = todo el color)
-TINT_BG, TINT_SURFACE, TINT_BORDER = 0.03, 0.06, 0.20
+TINT_BG, TINT_SURFACE, TINT_BORDER = 0.025, 0.015, 0.05
 
 
 def _mix(base, tint, amount):
@@ -56,7 +56,6 @@ def set_theme_mode(mode_name):
 
 # Colores de módulo. Sobre fondo oscuro, los vivos; sobre fondo claro, los profundos.
 def _module_colors(light):
-    C = ft.Colors
     if light:
         return {
             "LyriCraft": {"accent": "#b45309", "tint": "#d97706", "dark_accent": "#a16207", "classic_btn": "#a16207"},
@@ -66,17 +65,17 @@ def _module_colors(light):
             "Roster": {"accent": "#1d4ed8", "tint": "#2979ff", "dark_accent": "#1e40af", "classic_btn": "#1d4ed8"},
         }
     return {
-        "LyriCraft": {"accent": C.YELLOW_ACCENT, "tint": "#ffd600", "dark_accent": "#b8860b", "classic_btn": "#d4a017"},
-        "LaSelecta": {"accent": C.ORANGE_ACCENT, "tint": "#ff6d00", "dark_accent": "#e65100", "classic_btn": "#c2410c"},
-        "StagePass": {"accent": C.RED_ACCENT, "tint": "#ff1744", "dark_accent": "#c62828", "classic_btn": "#b91c1c"},
-        "Balance": {"accent": C.GREEN_ACCENT, "tint": "#00e676", "dark_accent": "#2e7d32", "classic_btn": "#15803d"},
-        "Roster": {"accent": C.BLUE_ACCENT, "tint": "#2979ff", "dark_accent": "#1565c0", "classic_btn": "#1d4ed8"},
+        "LyriCraft": {"accent": "#f2c230", "tint": "#ffd600", "dark_accent": "#b8860b", "classic_btn": "#d4a017"},
+        "LaSelecta": {"accent": "#ff8a3d", "tint": "#ff6d00", "dark_accent": "#e65100", "classic_btn": "#c2410c"},
+        "StagePass": {"accent": "#ff6b6b", "tint": "#ff1744", "dark_accent": "#c62828", "classic_btn": "#b91c1c"},
+        "Balance": {"accent": "#3dd68c", "tint": "#00e676", "dark_accent": "#2e7d32", "classic_btn": "#15803d"},
+        "Roster": {"accent": "#6ba6ff", "tint": "#2979ff", "dark_accent": "#1565c0", "classic_btn": "#1d4ed8"},
     }
 
 
 # Superficies base de cada modo (sin teñir): fondo, superficie, tarjeta, barra, desplegable y borde
 _SURFACES = {
-    "Oscuro": dict(text_primary="#e9ecef", text_secondary="#8a9099", bg_main="#0e1013", surface_bg="#1b1d21",
+    "Oscuro": dict(text_primary="#e9ecef", text_secondary="#a0a7b1", bg_main="#0e1013", surface_bg="#1b1d21",
                    card_bg="#16181c", appbar_bg="#1b1d21", dropdown_bg="#1b1d21", border_color="#2a2d33"),
     "Clasico": dict(text_primary="#17171c", text_secondary="#5e5e6b", bg_main="#ffffff", surface_bg="#f6f6f9",
                     card_bg="#ffffff", appbar_bg="#ffffff", dropdown_bg="#ffffff", border_color="#e2e2e9"),
@@ -90,7 +89,6 @@ _TINT_AMOUNT = {"bg_main": TINT_BG, "surface_bg": TINT_SURFACE, "card_bg": TINT_
 def get_theme_colors(module_name="HUB"):
     mode = get_theme_mode()
     light = mode in LIGHT_MODES
-    C = ft.Colors
 
     pantones = _module_colors(light)
     pantones["HUB"] = BRAND[mode]
@@ -102,7 +100,9 @@ def get_theme_colors(module_name="HUB"):
     t = dict(_SURFACES[mode])
     for key, amount in _TINT_AMOUNT.items():
         t[key] = _mix(t[key], pantone["tint"], amount * k)
-    t["button_bg"] = pantone["classic_btn"] if light else pantone["dark_accent"]
+    # Botón principal: relleno del color del módulo con el texto que mejor se lee encima (ADR 0029)
+    t["button_bg"] = pantone["classic_btn"] if light else pantone["accent"]
+    t["on_button"] = "#ffffff" if light else "#0e1013"
 
     t.update(
         mode=mode,
@@ -115,10 +115,12 @@ def get_theme_colors(module_name="HUB"):
         tint=pantone["tint"],
         dark_accent=pantone["dark_accent"],
         # Colores semánticos (legibles en cada tema)
-        ok="#15803d" if light else C.GREEN_ACCENT,
-        danger="#b91c1c" if light else C.RED_ACCENT,
-        warn="#c2410c" if light else C.ORANGE_ACCENT,
-        neutral_btn="#4b5563" if light else C.BLUE_GREY_700,
+        ok="#15803d" if light else "#3dd68c",
+        danger="#b91c1c" if light else "#ff6b6b",
+        warn="#b45309" if light else "#f2b84b",
+        # Botón secundario: se apoya en la superficie y no compite con el principal
+        neutral_btn={"Oscuro": "#23262c", "Clasico": "#ececf2", "Vintage": "#e4d8bf"}[mode],
+        side_bg={"Oscuro": "#121418", "Clasico": "#f6f6f9", "Vintage": "#e4d8bf"}[mode],
     )
     return t
 
@@ -132,7 +134,7 @@ def module_tile_colors(module_name):
         vivid = t["tint"]
         return dict(fill=_mix(vivid, "#ffffff", 0.20), text=t["text_primary"], border=_mix(vivid, "#000000", 0.35),
                     hover_fill=_mix(vivid, "#ffffff", 0.30), hover_border=t["text_primary"])
-    vivid = t["button_bg"]       # en oscuro el color vivo va en el recuadro y el relleno es su versión profunda
+    vivid = t["dark_accent"]     # en oscuro el color vivo va en el recuadro y el relleno es su versión profunda
     return dict(fill=_mix(vivid, "#000000", 0.40), text=t["text_primary"], border=vivid,
                 hover_fill=_mix(vivid, "#000000", 0.20), hover_border=t["text_primary"])
 
@@ -154,3 +156,27 @@ def get_player_colors(module_name="HUB"):
         t.update(surface_bg=t["brand"], border_color=t["brand"], text_primary="#f7f1e3", text_secondary="#d9c3d3",
                  accent="#f7f1e3")
     return t
+
+
+def flet_theme(module_name="HUB", font=None):
+    """El `ft.Theme` de la pantalla. Sin esquema propio, los controles que no reciben color (casillas, botones de
+    texto, desplegables) salían con el azul de Flet, ajeno a los módulos."""
+    t = get_theme_colors(module_name)
+    scheme = ft.ColorScheme(
+        primary=t["accent"], on_primary=t["on_button"], secondary=t["accent"], surface=t["surface_bg"],
+        on_surface=t["text_primary"], on_surface_variant=t["text_secondary"], outline=t["text_secondary"],
+        outline_variant=t["border_color"], surface_tint=t["surface_bg"], error=t["danger"])
+    # `canvas_color`: el fondo de las filas `ListTile`, que si no sale de un tono azulado de Flet
+    kw = {"font_family": font} if font else {}
+    # Sin transición: la de serie vacía la ventana y agranda la pantalla nueva, y con la navegación fija (shell.py)
+    # cada cambio de módulo parecía abrir otra ventana
+    none = ft.PageTransitionTheme.NONE
+    still = ft.PageTransitionsTheme(android=none, ios=none, linux=none, macos=none, windows=none)
+    return ft.Theme(color_scheme=scheme, canvas_color=t["card_bg"], page_transitions=still, **kw)
+
+
+def theme_preview(mode):
+    """Los colores de un modo sin activarlo, para su muestra en Ajustes."""
+    s = _SURFACES[mode]
+    return dict(bg=s["bg_main"], text=s["text_primary"], line=s["border_color"], accent=BRAND[mode]["accent"],
+                font=FONTS[mode]["head"])
